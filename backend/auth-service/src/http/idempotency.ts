@@ -1,6 +1,6 @@
 import type { Firestore } from 'firebase-admin/firestore';
 import { createHash } from 'node:crypto';
-import { RideDomainError } from '../errors.js';
+import { RideDomainError } from '../rides/types.js';
 
 const IDEM = 'idempotencyRecords';
 const IN_FLIGHT_TTL_MS = 10 * 60 * 1000;
