@@ -1,12 +1,45 @@
 import type { Firestore } from 'firebase-admin/firestore';
+import { FieldValue } from 'firebase-admin/firestore';
 import { OperatorError } from './operators_service';
+import {
+  DriverLifecycleError,
+  applyReviewTransition,
+  requireExpectedApplicationVersion,
+} from '../drivers/driver_lifecycle';
+import type { RedisGeoProjectionService } from '../redis/geo_projection';
+import { DRIVER_VEHICLE_CATEGORIES } from '../drivers/driver_onboarding_service';
 
 const USERS = 'users';
 const DRIVERS = 'drivers';
 const RIDES = 'rides';
+const RATINGS = 'ratings';
+const NOTES = 'adminUserNotes';
+const CATEGORIES = 'categories';
 
 const DRIVER_LIST_LIMIT = 50;
 const APPLICATION_QUEUE_LIMIT = 50;
+const DRIVER_RIDES_LIMIT = 25;
+const DRIVER_RATINGS_LIMIT = 25;
+const DRIVER_NOTES_LIMIT = 50;
+
+/** Active (non-terminal) ride states for activeRideId lookup (rides state machine). */
+const ACTIVE_RIDE_STATES = [
+  'SEARCHING',
+  'OFFERS_AVAILABLE',
+  'DRIVER_ASSIGNED',
+  'DRIVER_EN_ROUTE',
+  'DRIVER_ARRIVED',
+  'RIDE_STARTED',
+  'RETURNING',
+];
+
+/** Maps shared-lifecycle errors onto the Admin layer's error type. */
+function toOperatorError(err: unknown): never {
+  if (err instanceof DriverLifecycleError) {
+    throw new OperatorError(err.code, err.httpStatus, err.message);
+  }
+  throw err;
+}
 
 /**
  * Review lifecycle lives on drivers.driverStatus (authoritative for admin
@@ -76,7 +109,10 @@ function vehicleLabel(d: FirebaseFirestore.DocumentData | undefined): string {
 }
 
 export class AdminDriversService {
-  constructor(private readonly db: Firestore) {}
+  constructor(
+    private readonly db: Firestore,
+    private readonly geo: RedisGeoProjectionService | null = null,
+  ) {}
 
   private async usersFor(ids: string[]) {
     const map = new Map<string, FirebaseFirestore.DocumentData>();
@@ -87,10 +123,18 @@ export class AdminDriversService {
     return map;
   }
 
-  /** Directory + stats. Filters: status (effective), q (fullName prefix or uid). */
+  /**
+   * Directory + stats. Filters (spec §3.1): driverStatus, availabilityState,
+   * homeCity, category (vehicle.category), q (fullName prefix or uid).
+   * Non-status filters apply post-fetch on the bounded result set — they are
+   * drivers-doc fields and avoid composite-index requirements.
+   */
   async list(opts: {
     status?: string;
     q?: string;
+    availabilityState?: string;
+    homeCity?: string;
+    category?: string;
     limit?: number;
   }): Promise<DriverDirectoryResult> {
     const limit = Math.min(opts.limit ?? DRIVER_LIST_LIMIT, 100);
@@ -268,10 +312,41 @@ export class AdminDriversService {
     });
 
     return {
-      drivers,
+      drivers: this.applyDirectoryFilters(drivers, opts, snap.docs),
       stats: { total, approved, underReview: pending + infoReq, suspended },
       nextCursor: null,
     };
+  }
+
+  /** Post-fetch directory filters — availability/city/category (drivers-doc fields). */
+  private applyDirectoryFilters(
+    drivers: DriverDirectoryItem[],
+    opts: { availabilityState?: string; homeCity?: string; category?: string },
+    rawDocs: FirebaseFirestore.QueryDocumentSnapshot[],
+  ): DriverDirectoryItem[] {
+    if (!opts.availabilityState && !opts.homeCity && !opts.category) return drivers;
+    const vehicleById = new Map(
+      rawDocs.map((d) => [
+        d.id,
+        (d.data().vehicle as Record<string, unknown> | undefined)?.category,
+      ]),
+    );
+    return drivers.filter((d) => {
+      if (opts.availabilityState && d.availabilityState !== opts.availabilityState)
+        return false;
+      if (
+        opts.homeCity &&
+        String(d.homeCity).toLowerCase() !== opts.homeCity.trim().toLowerCase()
+      )
+        return false;
+      if (
+        opts.category &&
+        String(vehicleById.get(d.driverId) ?? '').toLowerCase() !==
+          opts.category.trim().toLowerCase()
+      )
+        return false;
+      return true;
+    });
   }
 
   /** Review queue: applications awaiting a decision, oldest first. */
@@ -340,27 +415,43 @@ export class AdminDriversService {
     return items.slice(0, APPLICATION_QUEUE_LIMIT);
   }
 
-  /** Driver detail (360): profile + status + vehicle + review fields + counts. */
+  /** Driver detail (360): profile + status + availability + vehicle + stats +
+   *  activeRideId + review/suspension metadata + notes (spec §3.1). */
   async detail(driverId: string, unmaskPii: boolean) {
-    const [dSnap, uSnap, ridesCount, completedCount] = await Promise.all([
-      this.db.collection(DRIVERS).doc(driverId).get(),
-      this.db.collection(USERS).doc(driverId).get(),
-      this.db
-        .collection(RIDES)
-        .where('driverId', '==', driverId)
-        .count()
-        .get()
-        .then((s) => s.data().count)
-        .catch(() => 0),
-      this.db
-        .collection(RIDES)
-        .where('driverId', '==', driverId)
-        .where('state', '==', 'RIDE_COMPLETED')
-        .count()
-        .get()
-        .then((s) => s.data().count)
-        .catch(() => 0),
-    ]);
+    const [dSnap, uSnap, ridesCount, completedCount, activeRideSnap, notesSnap] =
+      await Promise.all([
+        this.db.collection(DRIVERS).doc(driverId).get(),
+        this.db.collection(USERS).doc(driverId).get(),
+        this.db
+          .collection(RIDES)
+          .where('assignedDriverId', '==', driverId)
+          .count()
+          .get()
+          .then((s) => s.data().count)
+          .catch(() => 0),
+        this.db
+          .collection(RIDES)
+          .where('assignedDriverId', '==', driverId)
+          .where('state', 'in', ['RIDE_COMPLETED', 'RIDE_CLOSED'])
+          .count()
+          .get()
+          .then((s) => s.data().count)
+          .catch(() => 0),
+        this.db
+          .collection(RIDES)
+          .where('assignedDriverId', '==', driverId)
+          .where('state', 'in', ACTIVE_RIDE_STATES)
+          .limit(1)
+          .get()
+          .catch(() => null),
+        this.db
+          .collection(NOTES)
+          .where('targetType', '==', 'driver')
+          .where('targetId', '==', driverId)
+          .limit(DRIVER_NOTES_LIMIT)
+          .get()
+          .catch(() => null),
+      ]);
     if (!dSnap.exists && !uSnap.exists) {
       throw new OperatorError('NOT_FOUND', 404, 'Driver not found.');
     }
@@ -375,6 +466,10 @@ export class AdminDriversService {
       homeCity: d.homeCity ?? '—',
       status: effectiveStatus(d, u),
       availabilityState: d.availabilityState ?? 'offline',
+      activeRideId: activeRideSnap?.docs[0]?.id ?? null,
+      preferredCategories: Array.isArray(d.preferredCategories)
+        ? d.preferredCategories
+        : [],
       rating: typeof d.rating === 'number' ? d.rating : null,
       totalRides: ridesCount,
       completedRides: completedCount,
@@ -403,40 +498,66 @@ export class AdminDriversService {
         suspensionReason: d.suspensionReason ?? null,
         suspendedAt: d.suspendedAt ?? null,
       },
+      notes: (notesSnap?.docs ?? [])
+        .map((n) => ({
+          noteId: n.id,
+          body: n.data().body ?? '',
+          createdBy: n.data().createdBy ?? null,
+          createdAt: n.data().createdAt ?? null,
+        }))
+        .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))),
       createdAt: d.createdAt ?? null,
       updatedAt: d.updatedAt ?? null,
     };
   }
 
-  /** Shared version guard for review mutations. */
-  private assertVersion(
-    doc: FirebaseFirestore.DocumentData,
-    expected: unknown,
-  ): void {
-    const current =
-      typeof doc.applicationVersion === 'number' ? doc.applicationVersion : 1;
-    if (expected !== undefined && expected !== null && expected !== current) {
-      throw new OperatorError(
-        'VERSION_CONFLICT',
-        409,
-        `Application version mismatch (expected ${expected}, current ${current}). Refresh and retry.`,
-      );
-    }
+  /** Removes the driver's online marker via the shared availability path (geo cleanup). */
+  private async geoOffline(driverId: string, homeCity: unknown): Promise<void> {
+    if (!this.geo) return;
+    await this.geo
+      .removeDriverOnOffline({ driverId, homeCity })
+      .catch(() => undefined);
   }
 
-  private async txUpdate(
+  /**
+   * Review mutations — all through the shared lifecycle module (D-03):
+   * required expectedApplicationVersion → STALE_APPLICATION_VERSION /
+   * STATE_CONFLICT / SELF_ACTION_DENIED; drivers+users patched atomically.
+   */
+  private async reviewMutation(
+    action: 'approve' | 'reject' | 'request_info' | 'reopen',
+    actorUid: string,
     driverId: string,
-    driverPatch: Record<string, unknown>,
-    userPatch: Record<string, unknown>,
-  ) {
-    const dRef = this.db.collection(DRIVERS).doc(driverId);
-    const uRef = this.db.collection(USERS).doc(driverId);
-    await this.db.runTransaction(async (tx) => {
-      const dSnap = await tx.get(dRef);
-      if (dSnap.exists) tx.update(dRef, driverPatch);
-      else tx.set(dRef, driverPatch);
-      tx.set(uRef, userPatch, { merge: true });
-    });
+    body: Record<string, unknown>,
+  ): Promise<void> {
+    try {
+      const expectedApplicationVersion = requireExpectedApplicationVersion(body);
+      const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
+      const note = typeof body.note === 'string' ? body.note.trim() : '';
+      if (action === 'reject' && reason.length < 3) {
+        throw new DriverLifecycleError(
+          'VALIDATION_ERROR',
+          400,
+          'reason is required (min 3 chars).',
+        );
+      }
+      if (action === 'request_info' && note.length < 3) {
+        throw new DriverLifecycleError(
+          'VALIDATION_ERROR',
+          400,
+          'note is required (min 3 chars).',
+        );
+      }
+      await this.db.runTransaction((tx) =>
+        applyReviewTransition(this.db, tx, action, actorUid, driverId, new Date().toISOString(), {
+          expectedApplicationVersion,
+          ...(reason ? { reason } : {}),
+          ...(note ? { note } : {}),
+        }),
+      );
+    } catch (err) {
+      toOperatorError(err);
+    }
   }
 
   async approve(
@@ -444,31 +565,7 @@ export class AdminDriversService {
     driverId: string,
     body: Record<string, unknown>,
   ): Promise<void> {
-    const dRef = this.db.collection(DRIVERS).doc(driverId);
-    const snap = await dRef.get();
-    if (!snap.exists) throw new OperatorError('NOT_FOUND', 404, 'Driver not found.');
-    this.assertVersion(snap.data()!, body.expectedApplicationVersion);
-    const nowIso = new Date().toISOString();
-    await this.txUpdate(
-      driverId,
-      {
-        driverStatus: 'approved',
-        approvedBy: actorUid,
-        approvedAt: nowIso,
-        reviewedBy: actorUid,
-        reviewedAt: nowIso,
-        ...(typeof body.note === 'string' && body.note.trim()
-          ? { reviewNote: body.note.trim().slice(0, 500) }
-          : {}),
-        updatedAt: nowIso,
-      },
-      {
-        driverStatus: 'approved',
-        role: 'driver',
-        driverApprovalSource: 'admin',
-        updatedAt: nowIso,
-      },
-    );
+    await this.reviewMutation('approve', actorUid, driverId, body);
   }
 
   async reject(
@@ -476,32 +573,7 @@ export class AdminDriversService {
     driverId: string,
     body: Record<string, unknown>,
   ): Promise<void> {
-    const reason =
-      typeof body.reason === 'string' ? body.reason.trim() : '';
-    if (reason.length < 3) {
-      throw new OperatorError(
-        'VALIDATION_ERROR',
-        400,
-        'reason is required (min 3 chars).',
-      );
-    }
-    const dRef = this.db.collection(DRIVERS).doc(driverId);
-    const snap = await dRef.get();
-    if (!snap.exists) throw new OperatorError('NOT_FOUND', 404, 'Driver not found.');
-    this.assertVersion(snap.data()!, body.expectedApplicationVersion);
-    const nowIso = new Date().toISOString();
-    await this.txUpdate(
-      driverId,
-      {
-        driverStatus: 'rejected',
-        rejectionReason: reason.slice(0, 500),
-        reviewedBy: actorUid,
-        reviewedAt: nowIso,
-        canResubmit: true,
-        updatedAt: nowIso,
-      },
-      { driverStatus: 'none', updatedAt: nowIso },
-    );
+    await this.reviewMutation('reject', actorUid, driverId, body);
   }
 
   async requestInfo(
@@ -509,31 +581,7 @@ export class AdminDriversService {
     driverId: string,
     body: Record<string, unknown>,
   ): Promise<void> {
-    const note = typeof body.note === 'string' ? body.note.trim() : '';
-    if (note.length < 3) {
-      throw new OperatorError(
-        'VALIDATION_ERROR',
-        400,
-        'note is required (min 3 chars).',
-      );
-    }
-    const dRef = this.db.collection(DRIVERS).doc(driverId);
-    const snap = await dRef.get();
-    if (!snap.exists) throw new OperatorError('NOT_FOUND', 404, 'Driver not found.');
-    this.assertVersion(snap.data()!, body.expectedApplicationVersion);
-    const nowIso = new Date().toISOString();
-    await this.txUpdate(
-      driverId,
-      {
-        driverStatus: 'info_requested',
-        infoRequestNote: note.slice(0, 500),
-        infoRequestedAt: nowIso,
-        reviewedBy: actorUid,
-        reviewedAt: nowIso,
-        updatedAt: nowIso,
-      },
-      { driverStatus: 'pending', updatedAt: nowIso },
-    );
+    await this.reviewMutation('request_info', actorUid, driverId, body);
   }
 
   async reopen(
@@ -541,30 +589,7 @@ export class AdminDriversService {
     driverId: string,
     body: Record<string, unknown>,
   ): Promise<void> {
-    const dRef = this.db.collection(DRIVERS).doc(driverId);
-    const snap = await dRef.get();
-    if (!snap.exists) throw new OperatorError('NOT_FOUND', 404, 'Driver not found.');
-    const cur = snap.data()!;
-    this.assertVersion(cur, body.expectedApplicationVersion);
-    const st = cur.driverStatus;
-    if (st !== 'rejected' && st !== 'info_requested') {
-      throw new OperatorError(
-        'INVALID_STATE',
-        409,
-        `Cannot reopen an application in state "${st ?? 'unknown'}".`,
-      );
-    }
-    const nowIso = new Date().toISOString();
-    await this.txUpdate(
-      driverId,
-      {
-        driverStatus: 'pending',
-        reopenedBy: actorUid,
-        reopenedAt: nowIso,
-        updatedAt: nowIso,
-      },
-      { driverStatus: 'pending', updatedAt: nowIso },
-    );
+    await this.reviewMutation('reopen', actorUid, driverId, body);
   }
 
   async suspend(
@@ -581,19 +606,29 @@ export class AdminDriversService {
         'reason is required (min 3 chars).',
       );
     }
+    const suspendedUntil =
+      typeof body.suspendedUntil === 'string' && body.suspendedUntil.trim()
+        ? body.suspendedUntil.trim()
+        : null;
     const nowIso = new Date().toISOString();
-    await this.txUpdate(
-      driverId,
-      {
+    const dRef = this.db.collection(DRIVERS).doc(driverId);
+    const uRef = this.db.collection(USERS).doc(driverId);
+    const dSnap = await dRef.get();
+    await this.db.runTransaction(async (tx) => {
+      const patch: Record<string, unknown> = {
         driverStatus: 'suspended',
         suspensionReason: reason.slice(0, 500),
         suspendedBy: actorUid,
         suspendedAt: nowIso,
+        ...(suspendedUntil ? { suspendedUntil } : { suspendedUntil: FieldValue.delete() }),
         availabilityState: 'offline',
         updatedAt: nowIso,
-      },
-      { driverStatus: 'suspended', updatedAt: nowIso },
-    );
+      };
+      if (dSnap.exists) tx.update(dRef, patch);
+      else tx.set(dRef, patch);
+      tx.set(uRef, { driverStatus: 'suspended', updatedAt: nowIso }, { merge: true });
+    });
+    await this.geoOffline(driverId, dSnap.data()?.homeCity);
   }
 
   async reactivate(actorUid: string, driverId: string): Promise<void> {
@@ -601,15 +636,232 @@ export class AdminDriversService {
     const snap = await dRef.get();
     if (!snap.exists) throw new OperatorError('NOT_FOUND', 404, 'Driver not found.');
     const nowIso = new Date().toISOString();
-    await this.txUpdate(
-      driverId,
-      {
+    const uRef = this.db.collection(USERS).doc(driverId);
+    await this.db.runTransaction(async (tx) => {
+      tx.update(dRef, {
         driverStatus: 'approved',
         reactivatedBy: actorUid,
         reactivatedAt: nowIso,
+        suspensionReason: FieldValue.delete(),
+        suspendedBy: FieldValue.delete(),
+        suspendedAt: FieldValue.delete(),
+        suspendedUntil: FieldValue.delete(),
         updatedAt: nowIso,
-      },
-      { driverStatus: 'approved', updatedAt: nowIso },
-    );
+      });
+      tx.set(uRef, { driverStatus: 'approved', updatedAt: nowIso }, { merge: true });
+    });
+  }
+
+  /** POST /force-offline — online driver → offline, no status change (§3.3). */
+  async forceOffline(actorUid: string, driverId: string): Promise<void> {
+    const dRef = this.db.collection(DRIVERS).doc(driverId);
+    const snap = await dRef.get();
+    if (!snap.exists) throw new OperatorError('NOT_FOUND', 404, 'Driver not found.');
+    const d = snap.data()!;
+    if (d.availabilityState === 'online') {
+      await dRef.update({
+        availabilityState: 'offline',
+        forcedOfflineBy: actorUid,
+        forcedOfflineAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      });
+    }
+    await this.geoOffline(driverId, d.homeCity);
+  }
+
+  /**
+   * PATCH /:driverId — operational fields only (§3.3): homeCity,
+   * vehicle.category, preferredCategories. Identity/document fields rejected.
+   */
+  async patchFields(
+    actorUid: string,
+    driverId: string,
+    body: Record<string, unknown>,
+  ): Promise<{ changed: Record<string, unknown> }> {
+    const dRef = this.db.collection(DRIVERS).doc(driverId);
+    const snap = await dRef.get();
+    if (!snap.exists) throw new OperatorError('NOT_FOUND', 404, 'Driver not found.');
+    const d = snap.data()!;
+
+    const validCategories = await this.validCategories();
+    const patch: Record<string, unknown> = {};
+    const changed: Record<string, unknown> = {};
+
+    if (body.homeCity !== undefined) {
+      if (typeof body.homeCity !== 'string' || !body.homeCity.trim()) {
+        throw new OperatorError('VALIDATION_ERROR', 400, 'homeCity must be a non-empty string.');
+      }
+      patch.homeCity = body.homeCity.trim();
+      changed.homeCity = patch.homeCity;
+    }
+    if (body.vehicleCategory !== undefined) {
+      const cat = String(body.vehicleCategory).trim().toLowerCase();
+      if (!validCategories.includes(cat)) {
+        throw new OperatorError(
+          'VALIDATION_ERROR',
+          400,
+          `vehicleCategory must be one of ${validCategories.join(', ')}.`,
+        );
+      }
+      patch['vehicle.category'] = cat;
+      changed.vehicleCategory = cat;
+    }
+    if (body.preferredCategories !== undefined) {
+      if (!Array.isArray(body.preferredCategories)) {
+        throw new OperatorError('VALIDATION_ERROR', 400, 'preferredCategories must be an array.');
+      }
+      const cats = body.preferredCategories.map((c) =>
+        String(c).trim().toLowerCase(),
+      );
+      for (const c of cats) {
+        if (!validCategories.includes(c)) {
+          throw new OperatorError(
+            'VALIDATION_ERROR',
+            400,
+            `Invalid category in preferredCategories: ${c}.`,
+          );
+        }
+      }
+      patch.preferredCategories = cats;
+      changed.preferredCategories = cats;
+    }
+    if (Object.keys(patch).length === 0) {
+      throw new OperatorError('VALIDATION_ERROR', 400, 'No updatable fields supplied.');
+    }
+    patch.updatedAt = new Date().toISOString();
+    patch.updatedBy = actorUid;
+    await dRef.update(patch);
+    return { changed };
+  }
+
+  /** Categories catalog with const fallback while `categories` seeds (D-19). */
+  private async validCategories(): Promise<string[]> {
+    const snap = await this.db
+      .collection(CATEGORIES)
+      .where('active', '==', true)
+      .get()
+      .catch(() => null);
+    if (snap && !snap.empty) {
+      return snap.docs.map((d) => d.id.toLowerCase());
+    }
+    return [...DRIVER_VEHICLE_CATEGORIES];
+  }
+
+  /** GET /:driverId/rides — ride history, createdAt-desc cursor (§3.3). */
+  async driverRides(driverId: string, cursor?: string) {
+    let q = this.db
+      .collection(RIDES)
+      .where('assignedDriverId', '==', driverId)
+      .orderBy('createdAt', 'desc')
+      .orderBy('rideId', 'desc')
+      .limit(DRIVER_RIDES_LIMIT);
+    if (cursor) {
+      // cursor encodes "createdAt|rideId" — matches the deployed composite index ordering.
+      const [cat, rid] = cursor.split('|');
+      if (cat && rid) q = q.startAfter(cat, rid);
+    }
+    const snap = await q.get();
+    const rides = snap.docs.map((d) => {
+      const r = d.data();
+      return {
+        rideId: d.id,
+        state: r.state ?? null,
+        serviceType: r.serviceType ?? null,
+        category: r.category ?? null,
+        city: r.city ?? null,
+        fareMinor: r.agreedFareMinor ?? r.passengerOfferMinor ?? null,
+        currency: r.agreedFareCurrency ?? 'PKR',
+        passengerId: r.passengerId ?? null,
+        createdAt: r.createdAt ?? null,
+        completedAt: r.completedAt ?? null,
+      };
+    });
+    return {
+      rides,
+      nextCursor:
+        snap.size === DRIVER_RIDES_LIMIT
+          ? `${rides[rides.length - 1]?.createdAt}|${rides[rides.length - 1]?.rideId}`
+          : null,
+    };
+  }
+
+  /** GET /:driverId/ratings — ratings received (ratedId + passenger_rates_driver). */
+  async driverRatings(driverId: string) {
+    const snap = await this.db
+      .collection(RATINGS)
+      .where('ratedId', '==', driverId)
+      .where('ratingType', '==', 'passenger_rates_driver')
+      .limit(DRIVER_RATINGS_LIMIT)
+      .get()
+      .catch(() => null);
+    const ratings = (snap?.docs ?? [])
+      .map((d) => {
+        const r = d.data();
+        return {
+          ratingId: d.id,
+          rideId: r.rideId ?? null,
+          stars: typeof r.stars === 'number' ? r.stars : null,
+          raterId: r.raterId ?? null,
+          createdAt: r.createdAt ?? null,
+        };
+      })
+      .sort((a, b) =>
+        String(b.createdAt).localeCompare(String(a.createdAt)),
+      );
+    const stars = ratings
+      .map((r) => r.stars)
+      .filter((s): s is number => typeof s === 'number');
+    return {
+      ratings,
+      averageStars:
+        stars.length > 0
+          ? Math.round((stars.reduce((a, b) => a + b, 0) / stars.length) * 10) / 10
+          : null,
+    };
+  }
+
+  /** GET /:driverId/notes — adminUserNotes (targetType driver). */
+  async notes(driverId: string) {
+    const snap = await this.db
+      .collection(NOTES)
+      .where('targetType', '==', 'driver')
+      .where('targetId', '==', driverId)
+      .limit(DRIVER_NOTES_LIMIT)
+      .get()
+      .catch(() => null);
+    return {
+      notes: (snap?.docs ?? [])
+        .map((n) => ({
+          noteId: n.id,
+          body: n.data().body ?? '',
+          createdBy: n.data().createdBy ?? null,
+          createdAt: n.data().createdAt ?? null,
+        }))
+        .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))),
+    };
+  }
+
+  /** POST /:driverId/notes — append-only note (D-12). */
+  async addNote(
+    actorUid: string,
+    driverId: string,
+    body: Record<string, unknown>,
+  ): Promise<{ noteId: string }> {
+    const text = typeof body.body === 'string' ? body.body.trim() : '';
+    if (text.length < 1 || text.length > 2000) {
+      throw new OperatorError(
+        'VALIDATION_ERROR',
+        400,
+        'body is required (1–2000 chars).',
+      );
+    }
+    const ref = await this.db.collection(NOTES).add({
+      targetType: 'driver',
+      targetId: driverId,
+      body: text,
+      createdBy: actorUid,
+      createdAt: new Date().toISOString(),
+    });
+    return { noteId: ref.id };
   }
 }

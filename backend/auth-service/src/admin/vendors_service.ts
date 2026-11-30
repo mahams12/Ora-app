@@ -1,0 +1,583 @@
+import type { Firestore } from 'firebase-admin/firestore';
+import { OperatorError } from './operators_service';
+import {
+  VendorLifecycleError,
+  applyVendorReviewTransition,
+  requireVendorExpectedVersion,
+  vendorStatusOf,
+  type VendorApplicationStatus,
+  type VendorKind,
+} from '../vendors/vendor_lifecycle';
+
+const VENDORS = 'vendors';
+const VENDOR_PRIVATE = 'vendorPrivate';
+const USERS = 'users';
+const NOTES = 'adminUserNotes';
+
+const VENDOR_LIST_LIMIT = 50;
+const APPLICATION_QUEUE_LIMIT = 50;
+const VENDOR_NOTES_LIMIT = 50;
+
+const REVIEW_QUEUE_STATUSES: VendorApplicationStatus[] = [
+  'pending',
+  'under_review',
+  'info_requested',
+];
+
+/** Maps shared-lifecycle errors onto the Admin layer's error type. */
+function toOperatorError(err: unknown): never {
+  if (err instanceof VendorLifecycleError) {
+    throw new OperatorError(err.code, err.httpStatus, err.message, err.details);
+  }
+  throw err;
+}
+
+function maskPhone(phone: unknown, unmask: boolean): string | null {
+  if (typeof phone !== 'string' || !phone) return null;
+  if (unmask) return phone;
+  const digits = phone.replace(/\D/g, '');
+  if (digits.length < 4) return '•••';
+  return `•••${digits.slice(-4)}`;
+}
+
+function maskCnic(cnic: unknown, unmask: boolean): string | null {
+  if (typeof cnic !== 'string' || !cnic) return null;
+  return unmask ? cnic : `•••••••••${cnic.slice(-4)}`;
+}
+
+export interface VendorDirectoryItem {
+  vendorId: string;
+  ownerUid: string;
+  kind: VendorKind;
+  displayName: string;
+  businessName: string | null;
+  city: string;
+  status: VendorApplicationStatus;
+  applicationVersion: number;
+  submittedAt: string | null;
+}
+
+function directoryItem(
+  doc: FirebaseFirestore.QueryDocumentSnapshot,
+): VendorDirectoryItem {
+  const d = doc.data();
+  return {
+    vendorId: doc.id,
+    ownerUid: typeof d.ownerUid === 'string' ? d.ownerUid : '',
+    kind: (typeof d.kind === 'string' ? d.kind : 'rental') as VendorKind,
+    displayName: typeof d.displayName === 'string' ? d.displayName : '—',
+    businessName:
+      typeof d.businessName === 'string' ? d.businessName : null,
+    city: typeof d.city === 'string' ? d.city : '—',
+    status: vendorStatusOf(d),
+    applicationVersion:
+      typeof d.applicationVersion === 'number' ? d.applicationVersion : 1,
+    submittedAt:
+      typeof d.onboardingSubmittedAt === 'string'
+        ? d.onboardingSubmittedAt
+        : null,
+  };
+}
+
+/**
+ * Marketplace vendor admin service (API spec §vendors, D-02).
+ * All review mutations go through the shared vendor lifecycle module —
+ * Admin layer adds auth/audit only, never its own status machine.
+ */
+export class AdminVendorsService {
+  constructor(private readonly db: Firestore) {}
+
+  /**
+   * GET /v1/admin/vendors — directory + stats.
+   * Filters: kind, status, city, q (displayName prefix or vendorId).
+   */
+  async list(opts: {
+    kind?: string;
+    status?: string;
+    city?: string;
+    q?: string;
+    limit?: number;
+  }) {
+    const limit = Math.min(opts.limit ?? VENDOR_LIST_LIMIT, 100);
+
+    const [
+      total,
+      approved,
+      pending,
+      underReview,
+      infoRequested,
+      suspended,
+      rejected,
+    ] = await Promise.all([
+      this.db
+        .collection(VENDORS)
+        .count()
+        .get()
+        .then((s) => s.data().count)
+        .catch(() => 0),
+      this.countWhere('status', 'approved'),
+      this.countWhere('status', 'pending'),
+      this.countWhere('status', 'under_review'),
+      this.countWhere('status', 'info_requested'),
+      this.countWhere('status', 'suspended'),
+      this.countWhere('status', 'rejected'),
+    ]);
+
+    let snap: FirebaseFirestore.QuerySnapshot;
+    if (opts.q && opts.q.trim()) {
+      const q = opts.q.trim();
+      const byId = await this.db.collection(VENDORS).doc(q).get();
+      if (byId.exists) {
+        snap = {
+          docs: [byId],
+          size: 1,
+        } as unknown as FirebaseFirestore.QuerySnapshot;
+      } else {
+        snap = await this.db
+          .collection(VENDORS)
+          .where('displayName', '>=', q)
+          .where('displayName', '<=', q + '￯')
+          .limit(limit)
+          .get();
+      }
+    } else {
+      let query = this.db.collection(VENDORS) as FirebaseFirestore.Query;
+      if (opts.kind && opts.kind !== 'all') {
+        query = query.where('kind', '==', opts.kind);
+      }
+      if (opts.status && opts.status !== 'all') {
+        query = query.where('status', '==', opts.status);
+      }
+      snap = await query.limit(limit).get();
+    }
+
+    let vendors = snap.docs.map(directoryItem);
+    if (opts.city && opts.city.trim()) {
+      const city = opts.city.trim().toLowerCase();
+      vendors = vendors.filter(
+        (v) => v.city.toLowerCase() === city,
+      );
+    }
+
+    return {
+      vendors,
+      stats: {
+        total,
+        approved,
+        underReview: pending + underReview + infoRequested,
+        suspended,
+        rejected,
+      },
+      nextCursor: null,
+    };
+  }
+
+  private async countWhere(field: string, value: string): Promise<number> {
+    return this.db
+      .collection(VENDORS)
+      .where(field, '==', value)
+      .count()
+      .get()
+      .then((s) => s.data().count)
+      .catch(() => 0);
+  }
+
+  /**
+   * GET /v1/admin/vendors/applications — review queue (oldest first).
+   * Optional kind filter.
+   */
+  async applications(opts: { kind?: string } = {}) {
+    let query = this.db
+      .collection(VENDORS)
+      .where('status', 'in', REVIEW_QUEUE_STATUSES);
+    if (opts.kind && opts.kind !== 'all') {
+      query = query.where('kind', '==', opts.kind);
+    }
+    const snap = await query.limit(APPLICATION_QUEUE_LIMIT).get();
+    return snap.docs
+      .map(directoryItem)
+      .sort((a, b) =>
+        (a.submittedAt ?? '') < (b.submittedAt ?? '') ? -1 : 1,
+      );
+  }
+
+  /**
+   * GET /v1/admin/vendors/applications/:vendorId — full application.
+   * vendorPrivate fields masked unless caller holds vendors.review.pii.
+   */
+  async applicationDetail(vendorId: string, unmaskPii: boolean) {
+    const [vSnap, pSnap] = await Promise.all([
+      this.db.collection(VENDORS).doc(vendorId).get(),
+      this.db.collection(VENDOR_PRIVATE).doc(vendorId).get(),
+    ]);
+    if (!vSnap.exists) {
+      throw new OperatorError('NOT_FOUND', 404, 'Vendor not found.');
+    }
+    const v = vSnap.data()!;
+    const p = pSnap.exists ? pSnap.data()! : {};
+    const uSnap = await this.db
+      .collection(USERS)
+      .doc(typeof v.ownerUid === 'string' ? v.ownerUid : '')
+      .get();
+    const u = uSnap.exists ? uSnap.data()! : {};
+
+    return {
+      vendorId,
+      ownerUid: typeof v.ownerUid === 'string' ? v.ownerUid : null,
+      kind: v.kind ?? null,
+      status: vendorStatusOf(v),
+      applicationVersion:
+        typeof v.applicationVersion === 'number' ? v.applicationVersion : 1,
+      displayName: v.displayName ?? null,
+      businessName: v.businessName ?? null,
+      city: v.city ?? null,
+      serviceAreas: Array.isArray(v.serviceAreas) ? v.serviceAreas : [],
+      publicContactConsent: v.publicContactConsent === true,
+      accountPhone: maskPhone(u.phoneNumber, unmaskPii),
+      private: {
+        legalName: unmaskPii ? (p.legalName ?? null) : p.legalName ? '•••••' : null,
+        cnicNumber: maskCnic(p.cnicNumber, unmaskPii),
+        phone: maskPhone(p.phone, unmaskPii),
+        email: unmaskPii ? (p.email ?? null) : p.email ? '•••@•••' : null,
+        businessRegNo: unmaskPii
+          ? (p.businessRegNo ?? null)
+          : p.businessRegNo
+            ? '•••••'
+            : null,
+      },
+      review: {
+        submittedAt: v.onboardingSubmittedAt ?? null,
+        approvedBy: v.approvedBy ?? null,
+        approvedAt: v.approvedAt ?? null,
+        rejectionReason: v.rejectionReason ?? null,
+        infoRequestNote: v.infoRequestNote ?? null,
+        reviewedBy: v.reviewedBy ?? null,
+        reviewedAt: v.reviewedAt ?? null,
+        canResubmit: v.canResubmit === true,
+      },
+      createdAt: v.createdAt ?? null,
+      updatedAt: v.updatedAt ?? null,
+    };
+  }
+
+  /**
+   * GET /v1/admin/vendors/:vendorId — vendor 360: application detail +
+   * operational stats + internal notes.
+   */
+  async detail(vendorId: string, unmaskPii: boolean) {
+    const [app, notesSnap] = await Promise.all([
+      this.applicationDetail(vendorId, unmaskPii),
+      this.db
+        .collection(NOTES)
+        .where('targetType', '==', 'vendor')
+        .where('targetId', '==', vendorId)
+        .limit(VENDOR_NOTES_LIMIT)
+        .get()
+        .catch(() => null),
+    ]);
+    const v = (
+      await this.db.collection(VENDORS).doc(vendorId).get()
+    ).data()!;
+    return {
+      ...app,
+      stats: {
+        ratingAvg: typeof v.ratingAvg === 'number' ? v.ratingAvg : 0,
+        ratingCount: typeof v.ratingCount === 'number' ? v.ratingCount : 0,
+        completedJobs:
+          typeof v.completedJobs === 'number' ? v.completedJobs : 0,
+      },
+      suspension: {
+        suspendedBy: v.suspendedBy ?? null,
+        suspendedAt: v.suspendedAt ?? null,
+        suspensionReason: v.suspensionReason ?? null,
+      },
+      notes: (notesSnap?.docs ?? [])
+        .map((n) => ({
+          noteId: n.id,
+          body: n.data().body ?? '',
+          createdBy: n.data().createdBy ?? null,
+          createdAt: n.data().createdAt ?? null,
+        }))
+        .sort((a, b) =>
+          String(b.createdAt).localeCompare(String(a.createdAt)),
+        ),
+    };
+  }
+
+  /**
+   * Review mutations — all through the shared lifecycle (D-02/D-03):
+   * expectedApplicationVersion required → STALE_APPLICATION_VERSION /
+   * STATE_CONFLICT / SELF_ACTION_DENIED. vendors doc + statusEvents row
+   * written atomically.
+   */
+  private async reviewMutation(
+    action: 'approve' | 'reject' | 'request_info' | 'reopen' | 'suspend' | 'reactivate',
+    actorUid: string,
+    vendorId: string,
+    body: Record<string, unknown>,
+  ): Promise<void> {
+    try {
+      const expectedApplicationVersion = requireVendorExpectedVersion(body);
+      const reason =
+        typeof body.reason === 'string' ? body.reason.trim() : '';
+      const note = typeof body.note === 'string' ? body.note.trim() : '';
+      if (action === 'reject' && reason.length < 3) {
+        throw new VendorLifecycleError(
+          'VALIDATION_ERROR',
+          400,
+          'reason is required (min 3 chars).',
+        );
+      }
+      if (action === 'request_info' && note.length < 3) {
+        throw new VendorLifecycleError(
+          'VALIDATION_ERROR',
+          400,
+          'note is required (min 3 chars).',
+        );
+      }
+      if (action === 'suspend' && reason.length < 3) {
+        throw new VendorLifecycleError(
+          'VALIDATION_ERROR',
+          400,
+          'reason is required (min 3 chars).',
+        );
+      }
+      await this.db.runTransaction((tx) =>
+        applyVendorReviewTransition(
+          this.db,
+          tx,
+          action,
+          actorUid,
+          vendorId,
+          new Date().toISOString(),
+          {
+            expectedApplicationVersion,
+            ...(reason ? { reason } : {}),
+            ...(note ? { note } : {}),
+            ...(typeof body.requestId === 'string'
+              ? { requestId: body.requestId }
+              : {}),
+          },
+        ),
+      );
+    } catch (err) {
+      toOperatorError(err);
+    }
+  }
+
+  async approve(
+    actorUid: string,
+    vendorId: string,
+    body: Record<string, unknown>,
+  ): Promise<void> {
+    await this.reviewMutation('approve', actorUid, vendorId, body);
+  }
+
+  async reject(
+    actorUid: string,
+    vendorId: string,
+    body: Record<string, unknown>,
+  ): Promise<void> {
+    await this.reviewMutation('reject', actorUid, vendorId, body);
+  }
+
+  async requestInfo(
+    actorUid: string,
+    vendorId: string,
+    body: Record<string, unknown>,
+  ): Promise<void> {
+    await this.reviewMutation('request_info', actorUid, vendorId, body);
+  }
+
+  async reopen(
+    actorUid: string,
+    vendorId: string,
+    body: Record<string, unknown>,
+  ): Promise<void> {
+    await this.reviewMutation('reopen', actorUid, vendorId, body);
+  }
+
+  async suspend(
+    actorUid: string,
+    vendorId: string,
+    body: Record<string, unknown>,
+  ): Promise<void> {
+    await this.reviewMutation('suspend', actorUid, vendorId, body);
+  }
+
+  async reactivate(
+    actorUid: string,
+    vendorId: string,
+    body: Record<string, unknown>,
+  ): Promise<void> {
+    await this.reviewMutation('reactivate', actorUid, vendorId, body);
+  }
+
+  /**
+   * PATCH /v1/admin/vendors/:vendorId — operational fields only:
+   * displayName, businessName, city, serviceAreas. Identity/private/status
+   * fields rejected (spec §vendors PATCH row).
+   */
+  async patchFields(
+    actorUid: string,
+    vendorId: string,
+    body: Record<string, unknown>,
+  ): Promise<{ changed: Record<string, unknown> }> {
+    const vRef = this.db.collection(VENDORS).doc(vendorId);
+    const snap = await vRef.get();
+    if (!snap.exists) {
+      throw new OperatorError('NOT_FOUND', 404, 'Vendor not found.');
+    }
+
+    const allowed = new Set([
+      'displayName',
+      'businessName',
+      'city',
+      'serviceAreas',
+    ]);
+    const extra = Object.keys(body).filter((k) => !allowed.has(k));
+    if (extra.length > 0) {
+      throw new OperatorError(
+        'VALIDATION_ERROR',
+        400,
+        `body contains disallowed fields: ${extra.join(', ')}.`,
+      );
+    }
+    if (Object.keys(body).length === 0) {
+      throw new OperatorError(
+        'VALIDATION_ERROR',
+        400,
+        'body must contain at least one editable field.',
+      );
+    }
+
+    const patch: Record<string, unknown> = {};
+    const changed: Record<string, unknown> = {};
+    if (body.displayName !== undefined) {
+      if (
+        typeof body.displayName !== 'string' ||
+        body.displayName.trim().length < 2 ||
+        body.displayName.trim().length > 64
+      ) {
+        throw new OperatorError(
+          'VALIDATION_ERROR',
+          400,
+          'displayName must be 2–64 characters.',
+        );
+      }
+      patch.displayName = body.displayName.trim();
+      changed.displayName = patch.displayName;
+    }
+    if (body.businessName !== undefined) {
+      if (
+        body.businessName !== null &&
+        (typeof body.businessName !== 'string' ||
+          body.businessName.trim().length > 80)
+      ) {
+        throw new OperatorError(
+          'VALIDATION_ERROR',
+          400,
+          'businessName must be a string ≤ 80 characters.',
+        );
+      }
+      patch.businessName =
+        body.businessName === null ? null : body.businessName.trim();
+      changed.businessName = patch.businessName;
+    }
+    if (body.city !== undefined) {
+      if (
+        typeof body.city !== 'string' ||
+        body.city.trim().length < 2 ||
+        body.city.trim().length > 64
+      ) {
+        throw new OperatorError(
+          'VALIDATION_ERROR',
+          400,
+          'city must be 2–64 characters.',
+        );
+      }
+      patch.city = body.city.trim();
+      changed.city = patch.city;
+    }
+    if (body.serviceAreas !== undefined) {
+      if (
+        !Array.isArray(body.serviceAreas) ||
+        body.serviceAreas.length === 0 ||
+        body.serviceAreas.length > 20 ||
+        body.serviceAreas.some(
+          (a) => typeof a !== 'string' || a.trim().length < 2,
+        )
+      ) {
+        throw new OperatorError(
+          'VALIDATION_ERROR',
+          400,
+          'serviceAreas must be 1–20 strings.',
+        );
+      }
+      patch.serviceAreas = [
+        ...new Set(
+          (body.serviceAreas as string[]).map((a) => a.trim()),
+        ),
+      ];
+      changed.serviceAreas = patch.serviceAreas;
+    }
+
+    patch.updatedAt = new Date().toISOString();
+    patch.updatedBy = actorUid;
+    await vRef.update(patch);
+    return { changed };
+  }
+
+  /** GET /v1/admin/vendors/:vendorId/notes — internal notes (append-only). */
+  async notes(vendorId: string) {
+    const snap = await this.db
+      .collection(NOTES)
+      .where('targetType', '==', 'vendor')
+      .where('targetId', '==', vendorId)
+      .limit(VENDOR_NOTES_LIMIT)
+      .get()
+      .catch(() => null);
+    return {
+      notes: (snap?.docs ?? [])
+        .map((n) => ({
+          noteId: n.id,
+          body: n.data().body ?? '',
+          createdBy: n.data().createdBy ?? null,
+          createdAt: n.data().createdAt ?? null,
+        }))
+        .sort((a, b) =>
+          String(b.createdAt).localeCompare(String(a.createdAt)),
+        ),
+    };
+  }
+
+  /** POST /v1/admin/vendors/:vendorId/notes — append internal note (D-12). */
+  async addNote(
+    actorUid: string,
+    vendorId: string,
+    body: Record<string, unknown>,
+  ) {
+    const text =
+      typeof body.body === 'string' ? body.body.trim() : '';
+    if (text.length < 1 || text.length > 2000) {
+      throw new OperatorError(
+        'VALIDATION_ERROR',
+        400,
+        'body must be 1–2000 characters.',
+      );
+    }
+    const snap = await this.db.collection(VENDORS).doc(vendorId).get();
+    if (!snap.exists) {
+      throw new OperatorError('NOT_FOUND', 404, 'Vendor not found.');
+    }
+    const note = {
+      targetType: 'vendor',
+      targetId: vendorId,
+      body: text,
+      createdBy: actorUid,
+      createdAt: new Date().toISOString(),
+    };
+    const ref = await this.db.collection(NOTES).add(note);
+    return { noteId: ref.id, ...note };
+  }
+}

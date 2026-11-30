@@ -84,6 +84,20 @@ class AuthViewModel extends Notifier<AuthFlowState> {
     }
   }
 
+  /// Debug-build only: signs in with a backend-minted Firebase custom token
+  /// (`--dart-define=ORA_DEV_AUTH_TOKEN`) for dev devices where phone OTP
+  /// cannot complete. Real Firebase verification is unchanged.
+  Future<void> devSignIn() async {
+    _logger.info('Developer sign-in', metadata: {'op': 'dev_sign_in'});
+
+    try {
+      final user = await ref.read(authRepositoryProvider).devSignIn();
+      state = AuthFlowAuthenticated(user: user);
+    } catch (e) {
+      _handleError(e, fallback: const AuthFlowPhoneEntry());
+    }
+  }
+
   // ── OTP resend ────────────────────────────────────────────────────────────
 
   Future<void> resendOtp() async {

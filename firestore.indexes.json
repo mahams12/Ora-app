@@ -1,373 +1,409 @@
 {
-  "indexes": [
+ "indexes": [
+  {
+   "collectionGroup": "rideOffers",
+   "queryScope": "COLLECTION",
+   "fields": [
     {
-      "collectionGroup": "rideOffers",
-      "queryScope": "COLLECTION",
-      "fields": [
-        {
-          "fieldPath": "rideId",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "status",
-          "order": "ASCENDING"
-        }
-      ]
+     "fieldPath": "rideId",
+     "order": "ASCENDING"
     },
     {
-      "collectionGroup": "rideOffers",
-      "queryScope": "COLLECTION",
-      "fields": [
-        {
-          "fieldPath": "rideId",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "createdAt",
-          "order": "ASCENDING"
-        }
-      ]
-    },
-    {
-      "collectionGroup": "rideOffers",
-      "queryScope": "COLLECTION",
-      "fields": [
-        {
-          "fieldPath": "status",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "expiresAt",
-          "order": "ASCENDING"
-        }
-      ]
-    },
-    {
-      "collectionGroup": "rides",
-      "queryScope": "COLLECTION",
-      "fields": [
-        {
-          "fieldPath": "assignedDriverId",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "state",
-          "order": "ASCENDING"
-        }
-      ]
-    },
-    {
-      "collectionGroup": "rides",
-      "queryScope": "COLLECTION",
-      "fields": [
-        {
-          "fieldPath": "assignedDriverId",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "state",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "createdAt",
-          "order": "DESCENDING"
-        },
-        {
-          "fieldPath": "rideId",
-          "order": "DESCENDING"
-        }
-      ]
-    },
-    {
-      "collectionGroup": "rides",
-      "queryScope": "COLLECTION",
-      "fields": [
-        {
-          "fieldPath": "state",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "expiresAt",
-          "order": "ASCENDING"
-        }
-      ]
-    },
-    {
-      "collectionGroup": "rides",
-      "queryScope": "COLLECTION",
-      "fields": [
-        {
-          "fieldPath": "state",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "arrivedAt",
-          "order": "ASCENDING"
-        }
-      ]
-    },
-    {
-      "collectionGroup": "rides",
-      "queryScope": "COLLECTION",
-      "fields": [
-        {
-          "fieldPath": "passengerId",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "createdAt",
-          "order": "DESCENDING"
-        },
-        {
-          "fieldPath": "rideId",
-          "order": "DESCENDING"
-        }
-      ]
-    },
-    {
-      "collectionGroup": "rides",
-      "queryScope": "COLLECTION",
-      "fields": [
-        {
-          "fieldPath": "passengerId",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "state",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "createdAt",
-          "order": "DESCENDING"
-        },
-        {
-          "fieldPath": "rideId",
-          "order": "DESCENDING"
-        }
-      ]
-    },
-    {
-      "collectionGroup": "rides",
-      "queryScope": "COLLECTION",
-      "fields": [
-        {
-          "fieldPath": "passengerId",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "serviceType",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "createdAt",
-          "order": "DESCENDING"
-        },
-        {
-          "fieldPath": "rideId",
-          "order": "DESCENDING"
-        }
-      ]
-    },
-    {
-      "collectionGroup": "rides",
-      "queryScope": "COLLECTION",
-      "fields": [
-        {
-          "fieldPath": "passengerId",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "serviceType",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "state",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "createdAt",
-          "order": "DESCENDING"
-        },
-        {
-          "fieldPath": "rideId",
-          "order": "DESCENDING"
-        }
-      ]
-    },
-    {
-      "collectionGroup": "rides",
-      "queryScope": "COLLECTION",
-      "fields": [
-        {
-          "fieldPath": "assignedDriverId",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "createdAt",
-          "order": "DESCENDING"
-        },
-        {
-          "fieldPath": "rideId",
-          "order": "DESCENDING"
-        }
-      ]
-    },
-    {
-      "collectionGroup": "rides",
-      "queryScope": "COLLECTION",
-      "fields": [
-        {
-          "fieldPath": "assignedDriverId",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "state",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "createdAt",
-          "order": "DESCENDING"
-        },
-        {
-          "fieldPath": "rideId",
-          "order": "DESCENDING"
-        }
-      ]
-    },
-    {
-      "collectionGroup": "rides",
-      "queryScope": "COLLECTION",
-      "fields": [
-        {
-          "fieldPath": "assignedDriverId",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "serviceType",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "createdAt",
-          "order": "DESCENDING"
-        },
-        {
-          "fieldPath": "rideId",
-          "order": "DESCENDING"
-        }
-      ]
-    },
-    {
-      "collectionGroup": "rides",
-      "queryScope": "COLLECTION",
-      "fields": [
-        {
-          "fieldPath": "assignedDriverId",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "serviceType",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "state",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "createdAt",
-          "order": "DESCENDING"
-        },
-        {
-          "fieldPath": "rideId",
-          "order": "DESCENDING"
-        }
-      ]
-    },
-    {
-      "collectionGroup": "geoDrivers",
-      "queryScope": "COLLECTION",
-      "fields": [
-        {
-          "fieldPath": "lat",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "lng",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "lastLocationTs",
-          "order": "ASCENDING"
-        }
-      ]
-    },
-    {
-      "collectionGroup": "rideDispatchWaves",
-      "queryScope": "COLLECTION",
-      "fields": [
-        {
-          "fieldPath": "driverIds",
-          "arrayConfig": "CONTAINS"
-        },
-        {
-          "fieldPath": "createdAt",
-          "order": "DESCENDING"
-        }
-      ]
-    },
-    {
-      "collectionGroup": "geoDrivers",
-      "queryScope": "COLLECTION",
-      "fields": [
-        {
-          "fieldPath": "lastLocationTs",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "lat",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "lng",
-          "order": "ASCENDING"
-        }
-      ]
-    },
-    {
-      "collectionGroup": "geoDrivers",
-      "queryScope": "COLLECTION",
-      "fields": [
-        {
-          "fieldPath": "lat",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "lng",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "freshUntilMs",
-          "order": "ASCENDING"
-        }
-      ]
-    },
-    {
-      "collectionGroup": "geoDrivers",
-      "queryScope": "COLLECTION",
-      "fields": [
-        {
-          "fieldPath": "freshUntilMs",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "lat",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "lng",
-          "order": "ASCENDING"
-        }
-      ]
+     "fieldPath": "status",
+     "order": "ASCENDING"
     }
-  ],
-  "fieldOverrides": []
+   ]
+  },
+  {
+   "collectionGroup": "rideOffers",
+   "queryScope": "COLLECTION",
+   "fields": [
+    {
+     "fieldPath": "rideId",
+     "order": "ASCENDING"
+    },
+    {
+     "fieldPath": "createdAt",
+     "order": "ASCENDING"
+    }
+   ]
+  },
+  {
+   "collectionGroup": "rideOffers",
+   "queryScope": "COLLECTION",
+   "fields": [
+    {
+     "fieldPath": "status",
+     "order": "ASCENDING"
+    },
+    {
+     "fieldPath": "expiresAt",
+     "order": "ASCENDING"
+    }
+   ]
+  },
+  {
+   "collectionGroup": "rides",
+   "queryScope": "COLLECTION",
+   "fields": [
+    {
+     "fieldPath": "assignedDriverId",
+     "order": "ASCENDING"
+    },
+    {
+     "fieldPath": "state",
+     "order": "ASCENDING"
+    }
+   ]
+  },
+  {
+   "collectionGroup": "rides",
+   "queryScope": "COLLECTION",
+   "fields": [
+    {
+     "fieldPath": "assignedDriverId",
+     "order": "ASCENDING"
+    },
+    {
+     "fieldPath": "state",
+     "order": "ASCENDING"
+    },
+    {
+     "fieldPath": "createdAt",
+     "order": "DESCENDING"
+    },
+    {
+     "fieldPath": "rideId",
+     "order": "DESCENDING"
+    }
+   ]
+  },
+  {
+   "collectionGroup": "rides",
+   "queryScope": "COLLECTION",
+   "fields": [
+    {
+     "fieldPath": "state",
+     "order": "ASCENDING"
+    },
+    {
+     "fieldPath": "expiresAt",
+     "order": "ASCENDING"
+    }
+   ]
+  },
+  {
+   "collectionGroup": "rides",
+   "queryScope": "COLLECTION",
+   "fields": [
+    {
+     "fieldPath": "state",
+     "order": "ASCENDING"
+    },
+    {
+     "fieldPath": "arrivedAt",
+     "order": "ASCENDING"
+    }
+   ]
+  },
+  {
+   "collectionGroup": "rides",
+   "queryScope": "COLLECTION",
+   "fields": [
+    {
+     "fieldPath": "passengerId",
+     "order": "ASCENDING"
+    },
+    {
+     "fieldPath": "createdAt",
+     "order": "DESCENDING"
+    },
+    {
+     "fieldPath": "rideId",
+     "order": "DESCENDING"
+    }
+   ]
+  },
+  {
+   "collectionGroup": "rides",
+   "queryScope": "COLLECTION",
+   "fields": [
+    {
+     "fieldPath": "passengerId",
+     "order": "ASCENDING"
+    },
+    {
+     "fieldPath": "state",
+     "order": "ASCENDING"
+    },
+    {
+     "fieldPath": "createdAt",
+     "order": "DESCENDING"
+    },
+    {
+     "fieldPath": "rideId",
+     "order": "DESCENDING"
+    }
+   ]
+  },
+  {
+   "collectionGroup": "rides",
+   "queryScope": "COLLECTION",
+   "fields": [
+    {
+     "fieldPath": "passengerId",
+     "order": "ASCENDING"
+    },
+    {
+     "fieldPath": "serviceType",
+     "order": "ASCENDING"
+    },
+    {
+     "fieldPath": "createdAt",
+     "order": "DESCENDING"
+    },
+    {
+     "fieldPath": "rideId",
+     "order": "DESCENDING"
+    }
+   ]
+  },
+  {
+   "collectionGroup": "rides",
+   "queryScope": "COLLECTION",
+   "fields": [
+    {
+     "fieldPath": "passengerId",
+     "order": "ASCENDING"
+    },
+    {
+     "fieldPath": "serviceType",
+     "order": "ASCENDING"
+    },
+    {
+     "fieldPath": "state",
+     "order": "ASCENDING"
+    },
+    {
+     "fieldPath": "createdAt",
+     "order": "DESCENDING"
+    },
+    {
+     "fieldPath": "rideId",
+     "order": "DESCENDING"
+    }
+   ]
+  },
+  {
+   "collectionGroup": "rides",
+   "queryScope": "COLLECTION",
+   "fields": [
+    {
+     "fieldPath": "assignedDriverId",
+     "order": "ASCENDING"
+    },
+    {
+     "fieldPath": "createdAt",
+     "order": "DESCENDING"
+    },
+    {
+     "fieldPath": "rideId",
+     "order": "DESCENDING"
+    }
+   ]
+  },
+  {
+   "collectionGroup": "rides",
+   "queryScope": "COLLECTION",
+   "fields": [
+    {
+     "fieldPath": "assignedDriverId",
+     "order": "ASCENDING"
+    },
+    {
+     "fieldPath": "state",
+     "order": "ASCENDING"
+    },
+    {
+     "fieldPath": "createdAt",
+     "order": "DESCENDING"
+    },
+    {
+     "fieldPath": "rideId",
+     "order": "DESCENDING"
+    }
+   ]
+  },
+  {
+   "collectionGroup": "rides",
+   "queryScope": "COLLECTION",
+   "fields": [
+    {
+     "fieldPath": "assignedDriverId",
+     "order": "ASCENDING"
+    },
+    {
+     "fieldPath": "serviceType",
+     "order": "ASCENDING"
+    },
+    {
+     "fieldPath": "createdAt",
+     "order": "DESCENDING"
+    },
+    {
+     "fieldPath": "rideId",
+     "order": "DESCENDING"
+    }
+   ]
+  },
+  {
+   "collectionGroup": "rides",
+   "queryScope": "COLLECTION",
+   "fields": [
+    {
+     "fieldPath": "assignedDriverId",
+     "order": "ASCENDING"
+    },
+    {
+     "fieldPath": "serviceType",
+     "order": "ASCENDING"
+    },
+    {
+     "fieldPath": "state",
+     "order": "ASCENDING"
+    },
+    {
+     "fieldPath": "createdAt",
+     "order": "DESCENDING"
+    },
+    {
+     "fieldPath": "rideId",
+     "order": "DESCENDING"
+    }
+   ]
+  },
+  {
+   "collectionGroup": "geoDrivers",
+   "queryScope": "COLLECTION",
+   "fields": [
+    {
+     "fieldPath": "lat",
+     "order": "ASCENDING"
+    },
+    {
+     "fieldPath": "lng",
+     "order": "ASCENDING"
+    },
+    {
+     "fieldPath": "lastLocationTs",
+     "order": "ASCENDING"
+    }
+   ]
+  },
+  {
+   "collectionGroup": "rideDispatchWaves",
+   "queryScope": "COLLECTION",
+   "fields": [
+    {
+     "fieldPath": "driverIds",
+     "arrayConfig": "CONTAINS"
+    },
+    {
+     "fieldPath": "createdAt",
+     "order": "DESCENDING"
+    }
+   ]
+  },
+  {
+   "collectionGroup": "geoDrivers",
+   "queryScope": "COLLECTION",
+   "fields": [
+    {
+     "fieldPath": "lastLocationTs",
+     "order": "ASCENDING"
+    },
+    {
+     "fieldPath": "lat",
+     "order": "ASCENDING"
+    },
+    {
+     "fieldPath": "lng",
+     "order": "ASCENDING"
+    }
+   ]
+  },
+  {
+   "collectionGroup": "geoDrivers",
+   "queryScope": "COLLECTION",
+   "fields": [
+    {
+     "fieldPath": "lat",
+     "order": "ASCENDING"
+    },
+    {
+     "fieldPath": "lng",
+     "order": "ASCENDING"
+    },
+    {
+     "fieldPath": "freshUntilMs",
+     "order": "ASCENDING"
+    }
+   ]
+  },
+  {
+   "collectionGroup": "geoDrivers",
+   "queryScope": "COLLECTION",
+   "fields": [
+    {
+     "fieldPath": "freshUntilMs",
+     "order": "ASCENDING"
+    },
+    {
+     "fieldPath": "lat",
+     "order": "ASCENDING"
+    },
+    {
+     "fieldPath": "lng",
+     "order": "ASCENDING"
+    }
+   ]
+  },
+  {
+   "collectionGroup": "adminUserNotes",
+   "queryScope": "COLLECTION",
+   "fields": [
+    {
+     "fieldPath": "targetType",
+     "order": "ASCENDING"
+    },
+    {
+     "fieldPath": "targetId",
+     "order": "ASCENDING"
+    },
+    {
+     "fieldPath": "createdAt",
+     "order": "DESCENDING"
+    }
+   ]
+  },
+  {
+   "collectionGroup": "ratings",
+   "queryScope": "COLLECTION",
+   "fields": [
+    {
+     "fieldPath": "ratedId",
+     "order": "ASCENDING"
+    },
+    {
+     "fieldPath": "ratingType",
+     "order": "ASCENDING"
+    },
+    {
+     "fieldPath": "createdAt",
+     "order": "DESCENDING"
+    }
+   ]
+  }
+ ],
+ "fieldOverrides": []
 }

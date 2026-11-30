@@ -1,0 +1,19 @@
+<!doctype html><html><body><script>
+const TOK = sessionStorage.getItem('ora.admin.tokens');
+if (!TOK) {
+  sessionStorage.setItem('ora.admin.tokens', JSON.stringify({
+    idToken: new URLSearchParams(location.search).get('t'),
+    refreshToken: 'none',
+    expiresAt: Date.now() + 55 * 60 * 1000,
+  }));
+  sessionStorage.setItem('ora.admin.operator', JSON.stringify({
+    uid: 'DZ6SBX0hu4Sbikn1wuPdUBdmGwd2',
+    displayName: 'Ops Admin',
+    email: 'ops@ora.dev',
+    role: 'super_admin',
+    permissions: ['admin.access'],
+    status: 'active',
+  }));
+}
+location.replace('index.html#' + (new URLSearchParams(location.search).get('to') || '/vendors'));
+</script></body></html>

@@ -66,6 +66,64 @@ export function createDriversRouter(
     }
   });
 
+  /**
+   * GET /v1/drivers/application-status — D-23, spec §3.4. Caller's own
+   * application review state; the reliable status channel (push is
+   * supplementary, never the only channel).
+   */
+  router.get('/application-status', async (req: AuthedRequest, res) => {
+    if (!req.caller) {
+      sendApiError(req, res, 401, 'UNAUTHENTICATED', 'Not authenticated.');
+      return;
+    }
+    try {
+      const [dSnap, uSnap] = await Promise.all([
+        db.collection('drivers').doc(req.caller.uid).get(),
+        db.collection('users').doc(req.caller.uid).get(),
+      ]);
+      const d = dSnap.exists ? dSnap.data()! : {};
+      const u = uSnap.exists ? uSnap.data()! : {};
+      const applicationStatus =
+        typeof d.driverStatus === 'string'
+          ? d.driverStatus
+          : ['approved', 'pending', 'suspended'].includes(
+                typeof u.driverStatus === 'string' ? u.driverStatus : '',
+              )
+            ? u.driverStatus
+            : 'none';
+      const capabilityStatus =
+        typeof u.driverStatus === 'string' ? u.driverStatus : 'none';
+      const canResubmit =
+        applicationStatus === 'rejected' ||
+        applicationStatus === 'info_requested' ||
+        applicationStatus === 'none';
+      const nextAction =
+        applicationStatus === 'approved'
+          ? 'go_online'
+          : applicationStatus === 'info_requested'
+            ? 'update_info'
+            : applicationStatus === 'rejected' || applicationStatus === 'none'
+              ? 'resubmit'
+              : applicationStatus === 'suspended'
+                ? 'contact_support'
+                : 'wait';
+      sendDriverData(req, res, 200, {
+        applicationStatus,
+        capabilityStatus,
+        infoRequestNote: d.infoRequestNote ?? null,
+        rejectionReason: d.rejectionReason ?? null,
+        applicationVersion:
+          typeof d.applicationVersion === 'number' ? d.applicationVersion : 1,
+        submittedAt: d.onboardingSubmittedAt ?? null,
+        reviewedAt: d.reviewedAt ?? null,
+        canResubmit,
+        nextAction,
+      });
+    } catch (err) {
+      sendDriverDomainError(req, res, err);
+    }
+  });
+
   router.post('/go-online', async (req: AuthedRequest, res) => {
     if (!req.caller) {
       sendApiError(req, res, 401, 'UNAUTHENTICATED', 'Not authenticated.');

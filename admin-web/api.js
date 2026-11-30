@@ -5,6 +5,7 @@
  */
 (function () {
   const API_BASE = 'http://127.0.0.1:8080';
+  const AUTH_EMU = 'http://127.0.0.1:9099';
   const API_KEY = 'AIzaSyD7c36Ib75-RfI_apkBbvDNvAn1HVLjsrQ';
   const TOKEN_KEY = 'ora.admin.tokens';
   const OPERATOR_KEY = 'ora.admin.operator';
@@ -69,7 +70,7 @@
 
   async function signIn(email, password) {
     const res = await postJson(
-      `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${API_KEY}`,
+      `${AUTH_EMU}/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${API_KEY}`,
       { email, password, returnSecureToken: true },
     );
     storeAuth(res);
@@ -80,7 +81,7 @@
     const t = readTokens();
     if (!t?.refreshToken) throw { code: 'AUTH', message: 'Signed out.' };
     const res = await postJson(
-      `https://securetoken.googleapis.com/v1/token?key=${API_KEY}`,
+      `${AUTH_EMU}/securetoken.googleapis.com/v1/token?key=${API_KEY}`,
       { grant_type: 'refresh_token', refresh_token: t.refreshToken },
     );
     storeAuth({

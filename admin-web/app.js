@@ -148,6 +148,7 @@ const NAV = [
   { id: 'dashboard', label: 'Dashboard', icon: I.home },
   { id: 'rides', label: 'Rides', icon: I.car },
   { id: 'drivers', label: 'Drivers', icon: I.user },
+  { id: 'vendors', label: 'Vendors', icon: I.box },
   { id: 'users', label: 'Users', icon: I.users },
   { id: 'logistics', label: 'Logistics', icon: I.truck },
   { id: 'rental', label: 'Rental', icon: I.building },
@@ -268,6 +269,7 @@ function vDashboard(data) {
 }
 
 const DRIVER_TABS = [['all', 'All Drivers'], ['pending', 'Pending Review'], ['approved', 'Approved'], ['rejected', 'Rejected'], ['suspended', 'Suspended']];
+const DRIVER_CATEGORIES = ['zip', 'trio', 'easy', 'breeze', 'premium', 'executive'];
 const DRIVER_STATUS_PILL = {
   pending: ['pending', 'Pending Review'],
   under_review: ['pending', 'Under Review'],
@@ -297,6 +299,16 @@ function vDrivers(data) {
   const search = `
     <form class="search-row" id="driver-search">
       <div class="search-box">${I.search}<input id="driver-q" placeholder="Search driver by name or ID..." value="${esc(data.q || '')}"></div>
+      <select id="driver-avail" class="filter-btn" style="padding:10px 12px">
+        <option value="">Any availability</option>
+        <option value="online" ${data.avail === 'online' ? 'selected' : ''}>Online</option>
+        <option value="offline" ${data.avail === 'offline' ? 'selected' : ''}>Offline</option>
+      </select>
+      <select id="driver-cat" class="filter-btn" style="padding:10px 12px">
+        <option value="">Any category</option>
+        ${DRIVER_CATEGORIES.map(c => `<option value="${c}" ${data.cat === c ? 'selected' : ''}>${c}</option>`).join('')}
+      </select>
+      <input id="driver-city" class="filter-btn" style="padding:10px 12px;min-width:110px" placeholder="City" value="${esc(data.city || '')}">
       <button class="filter-btn" type="submit">${I.search}</button>
     </form>`;
 
@@ -343,7 +355,9 @@ function vDriverReview(id, d) {
         <div class="p-line">${I.pin}<span>${esc(d.homeCity)}</span></div>
         <div class="p-line">${I.cal}<span>Applied: ${d.review?.submittedAt ? timeAgo(d.review.submittedAt) : '—'}</span></div>
         <div class="p-line">${I.layers}<span>Application Version: ${d.applicationVersion}</span></div>
-        <div class="p-line">${I.activity}<span>Availability: ${esc(d.availabilityState)}</span></div>
+        <div class="p-line">${I.activity}<span>Availability: ${esc(d.availabilityState)}${d.activeRideId ? ' · active ride' : ''}</span></div>
+        ${d.activeRideId ? `<div class="p-line">${I.car}<span>Active Ride: ${esc(d.activeRideId.slice(0, 8))}…</span></div>` : ''}
+        ${(d.preferredCategories || []).length ? `<div class="p-line">${I.layers}<span>Categories: ${esc(d.preferredCategories.join(', '))}</span></div>` : ''}
       </div>
       <div class="profile-metrics">
         <div class="pm">${I.car}<div class="pmv">${fmtNum(d.totalRides)}</div><div class="pml">Total Rides</div></div>
@@ -392,17 +406,32 @@ function vDriverReview(id, d) {
       </div>
     </div>` : '';
 
+  const extras = `
+    <div class="card section-card"><h4>Ride History</h4><div id="driver-rides"><div class="muted" style="padding:14px">Loading…</div></div></div>
+    <div class="card section-card"><h4>Ratings Received</h4><div id="driver-ratings"><div class="muted" style="padding:14px">Loading…</div></div></div>
+    <div class="card section-card"><h4>Internal Notes</h4>
+      ${(d.notes || []).length === 0 ? '<div class="muted" style="padding:10px 0">No notes yet.</div>' : ''}
+      ${(d.notes || []).map(n => `<div class="note-box" style="margin-bottom:8px"><div class="note-head"><div class="nh-left">${I.note} ${esc((n.createdBy || '').slice(0, 8))}…</div><div class="nh-time">${n.createdAt ? timeAgo(n.createdAt) : ''}</div></div><div class="note-text">${esc(n.body)}</div></div>`).join('')}
+      <form id="driver-note-form" data-did="${esc(id)}" style="margin-top:10px;display:flex;gap:8px">
+        <input id="driver-note-text" placeholder="Add an internal note…" maxlength="2000" required style="flex:1;font:inherit;font-size:13px;padding:9px 12px;border:1.5px solid #f0dcc8;border-radius:10px;background:#fffdf9">
+        <button class="btn btn-primary" type="submit">Add Note</button>
+      </form>
+    </div>`;
+
   let actions = '';
   if (d.status === 'pending' || d.status === 'under_review' || d.status === 'info_requested') {
     actions = `
       <div class="review-actions">
         <button class="btn btn-outline-danger" data-daction="reject" data-did="${esc(id)}">${I.x} Reject</button>
         <button class="btn btn-outline" data-daction="request-info" data-did="${esc(id)}">${I.info} Request Info</button>
+        <button class="btn btn-outline" data-daction="reopen" data-did="${esc(id)}">${I.refresh} Reopen</button>
         <button class="btn btn-primary" data-daction="approve" data-did="${esc(id)}">${I.check} Approve</button>
       </div>`;
   } else if (d.status === 'approved') {
     actions = `
       <div class="review-actions">
+        ${d.availabilityState === 'online' ? `<button class="btn btn-outline" data-daction="force-offline" data-did="${esc(id)}">${I.info} Force Offline</button>` : ''}
+        <button class="btn btn-outline" data-dedit="${esc(id)}">${I.note} Edit Details</button>
         <button class="btn btn-outline-danger" data-daction="suspend" data-did="${esc(id)}">${I.ban} Suspend Driver</button>
       </div>`;
   } else if (d.status === 'suspended') {
@@ -420,7 +449,7 @@ function vDriverReview(id, d) {
   shell(
     `<div style="display:flex;align-items:center"><button class="back-btn" data-nav="drivers">${I.back}</button><div><h1>Driver Review</h1><p>Review application, verify details and take action</p></div></div>`, '',
     'drivers',
-    `<div class="review-grid">${profile}<div>${vehicle}${info}${note}${actions}</div></div>`);
+    `<div class="review-grid">${profile}<div>${vehicle}${info}${note}${extras}${actions}</div></div>`);
 }
 
 const USER_TABS = [
@@ -521,7 +550,228 @@ function userDetailPanel(d) {
     <div class="act-title" style="margin-bottom:10px">Quick Actions</div>
     <div class="dp-actions">
       ${uActionsFor(d.status).map(([a, l, c]) => `<button class="btn ${c}" data-uaction="${a}" data-uid="${esc(d.uid)}">${l}</button>`).join('')}
+    </div>
+    <div class="act-title" style="margin:14px 0 8px">Recent Rides</div>
+    <div id="user-rides"><div class="muted" style="font-size:12px">Loading…</div></div>
+    <div class="act-title" style="margin:14px 0 8px">Internal Notes</div>
+    ${(d.notes || []).length === 0 ? '<div class="muted" style="font-size:12px">No notes yet.</div>' : ''}
+    ${(d.notes || []).map(n => `<div class="note-box" style="margin-bottom:6px"><div class="note-head"><div class="nh-left">${I.note} ${esc((n.createdBy || '').slice(0, 8))}…</div><div class="nh-time">${n.createdAt ? timeAgo(n.createdAt) : ''}</div></div><div class="note-text">${esc(n.body)}</div></div>`).join('')}
+    <form id="user-note-form" data-uid="${esc(d.uid)}" style="margin-top:8px;display:flex;gap:6px">
+      <input id="user-note-text" placeholder="Add note…" maxlength="2000" required style="flex:1;font:inherit;font-size:12px;padding:7px 10px;border:1.5px solid #f0dcc8;border-radius:8px;background:#fffdf9">
+      <button class="btn btn-primary" type="submit" style="padding:7px 12px;font-size:12px">Add</button>
+    </form>`;
+}
+
+/** User panel extras — ride history (spec §users /:uid/rides). */
+async function loadUserExtras(uid) {
+  const res = await OraApi.apiFetch(`/v1/admin/users/${uid}/rides?limit=8`).catch(() => null);
+  const el = document.getElementById('user-rides');
+  if (!el || !res) return;
+  const rs = res.data?.rides ?? [];
+  el.innerHTML = rs.length === 0
+    ? '<div class="muted" style="font-size:12px">No rides yet.</div>'
+    : rs.map(r => `<div class="p-line" style="font-size:12px">${I.car}<span>${esc((r.state || '—').replace(/_/g, ' '))} · ${r.fareMinor != null ? `${r.currency || 'Rs'} ${(r.fareMinor / 100).toFixed(0)}` : '—'} · ${r.createdAt ? timeAgo(r.createdAt) : '—'}</span></div>`).join('');
+}
+
+/* ---------- Vendors (marketplace §vendors, D-02) ---------- */
+const VENDOR_TABS = [['all', 'All Vendors'], ['pending', 'Pending Review'], ['approved', 'Approved'], ['rejected', 'Rejected'], ['suspended', 'Suspended']];
+const VENDOR_KINDS = ['rental', 'service', 'logistics'];
+const VENDOR_KIND_LABEL = { rental: 'Rental Host', service: 'Service Provider', logistics: 'Logistics Vendor' };
+function vendorPill(s) { return driverPill(s); }
+function kindLabel(k) { return VENDOR_KIND_LABEL[k] || k || '—'; }
+
+function vVendors(data) {
+  const s = data.stats;
+  const stats = `
+    <div class="stats">
+      ${statCard(I.box, 'iw-orange', 'Total Vendors', fmtNum(s.total))}
+      ${statCard(I.check, 'iw-green', 'Approved', fmtNum(s.approved))}
+      ${statCard(I.clock, 'iw-clock', 'Under Review', fmtNum(s.underReview))}
+      ${statCard(I.ban, 'iw-red', 'Suspended', fmtNum(s.suspended))}
     </div>`;
+
+  const tabs = `<div class="tabs">${VENDOR_TABS.map(([v, l]) => `<button class="tab ${data.filter === v ? 'active' : ''}" data-vendor-filter="${v}">${l}</button>`).join('')}</div>`;
+
+  const search = `
+    <form class="search-row" id="vendor-search">
+      <div class="search-box">${I.search}<input id="vendor-q" placeholder="Search vendor by name or ID..." value="${esc(data.q || '')}"></div>
+      <select id="vendor-kind" class="filter-btn" style="padding:10px 12px">
+        <option value="">Any kind</option>
+        ${VENDOR_KINDS.map(k => `<option value="${k}" ${data.kind === k ? 'selected' : ''}>${kindLabel(k)}</option>`).join('')}
+      </select>
+      <input id="vendor-city" class="filter-btn" style="padding:10px 12px;min-width:110px" placeholder="City" value="${esc(data.city || '')}">
+      <button class="filter-btn" type="submit">${I.search}</button>
+    </form>`;
+
+  const rows = data.vendors.map(v => {
+    const ini = (v.displayName || '?').trim()[0]?.toUpperCase() || '?';
+    return `<tr data-vvendor="${esc(v.vendorId)}" style="cursor:pointer">
+      <td><div class="user-cell"><div class="avatar-fallback" style="background:linear-gradient(135deg,#fb8c3c,#f97316);width:34px;height:34px;font-size:12px">${esc(ini)}</div><div><div class="cell-name">${esc(v.displayName)}</div><div class="cell-id">${esc(v.vendorId.slice(0, 16))}…</div></div></div></td>
+      <td class="muted">${esc(kindLabel(v.kind))}</td>
+      <td class="muted">${esc(v.city || '—')}</td>
+      <td class="muted">${v.submittedAt ? timeAgo(v.submittedAt) : '—'}</td>
+      <td>${vendorPill(v.status)}</td>
+      <td><button class="btn btn-review" data-vvendor="${esc(v.vendorId)}">Review ${I.chevR.replace('<svg', '<svg style="width:12px;height:12px"')}</button></td>
+    </tr>`;
+  }).join('');
+
+  const table = `
+    <div class="card">
+      ${data.vendors.length === 0
+        ? emptyBlock(data.filter === 'pending' ? 'No pending vendor applications' : 'No vendors found', data.filter === 'pending' ? 'Vendor applications awaiting review will appear here.' : 'Try a different filter or search.')
+        : `<table>
+        <thead><tr><th>Vendor</th><th>Kind</th><th>City</th><th>Submitted</th><th>Status</th><th>Action</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>`}
+    </div>`;
+
+  shell('<h1>Vendors</h1><p>Review, approve and manage marketplace vendors</p>', '', 'vendors',
+    heroPhoto('hero.png') +
+    stats + tabs + search + table);
+}
+
+function vVendorDetail(id, d) {
+  const ini = (d.displayName || '?').trim()[0]?.toUpperCase() || '?';
+  const priv = d.private || {};
+  const rev = d.review || {};
+
+  const profile = `
+    <div class="card profile-card">
+      <div class="big-avatar" style="background:linear-gradient(135deg,#fb8c3c,#f97316);color:#fff;display:grid;place-items:center;font-size:28px;font-weight:800">${esc(ini)}</div>
+      <h3>${esc(d.displayName)}</h3>
+      <div class="pid">ID: ${esc(id.slice(0, 20))}${id.length > 20 ? '…' : ''}</div>
+      ${vendorPill(d.status)}
+      <div class="profile-lines">
+        <div class="p-line">${I.box}<span>${esc(kindLabel(d.kind))}</span></div>
+        ${d.businessName ? `<div class="p-line">${I.building}<span>${esc(d.businessName)}</span></div>` : ''}
+        <div class="p-line">${I.pin}<span>${esc(d.city)}</span></div>
+        <div class="p-line">${I.cal}<span>Applied: ${rev.submittedAt ? timeAgo(rev.submittedAt) : '—'}</span></div>
+        <div class="p-line">${I.layers}<span>Application Version: ${d.applicationVersion}</span></div>
+        ${(d.serviceAreas || []).length ? `<div class="p-line">${I.pin}<span>Areas: ${esc(d.serviceAreas.join(', '))}</span></div>` : ''}
+        ${d.accountPhone ? `<div class="p-line">${I.phone}<span>Account phone: ${esc(d.accountPhone)}</span></div>` : ''}
+      </div>
+      <div class="profile-metrics">
+        <div class="pm">${I.star}<div class="pmv">${d.stats?.ratingAvg ? d.stats.ratingAvg.toFixed(1) : '—'}</div><div class="pml">Rating</div></div>
+        <div class="pm">${I.check}<div class="pmv">${fmtNum(d.stats?.completedJobs ?? 0)}</div><div class="pml">Jobs</div></div>
+        <div class="pm">${I.note}<div class="pmv">${fmtNum(d.stats?.ratingCount ?? 0)}</div><div class="pml">Reviews</div></div>
+      </div>
+    </div>`;
+
+  const infoItem = (icon, label, value) => `
+    <div class="info-item"><div class="ii-ic">${icon}</div><div><div class="ii-label">${label}</div><div class="ii-value">${value}</div></div></div>`;
+
+  const application = `
+    <div class="card section-card"><h4>Application</h4>
+      <div class="info-grid">
+        ${infoItem(I.user, 'Display Name', esc(d.displayName || '—'))}
+        ${infoItem(I.building, 'Business Name', esc(d.businessName || '—'))}
+        ${infoItem(I.pin, 'City', esc(d.city || '—'))}
+        ${infoItem(I.layers, 'Service Areas', esc((d.serviceAreas || []).join(', ') || '—'))}
+        ${infoItem(I.check, 'Public Contact Consent', d.publicContactConsent ? 'Yes' : 'No')}
+      </div>
+    </div>`;
+
+  const kyc = `
+    <div class="card section-card"><h4>Private / KYC <span class="muted" style="font-weight:400;font-size:11px">— masked without vendors.review.pii</span></h4>
+      <div class="info-grid">
+        ${infoItem(I.user, 'Legal Name', esc(priv.legalName || '—'))}
+        ${infoItem(I.idcard, 'CNIC Number', esc(priv.cnicNumber || '—'))}
+        ${infoItem(I.phone, 'Contact Phone', esc(priv.phone || '—'))}
+        ${infoItem(I.mail, 'Email', esc(priv.email || '—'))}
+        ${infoItem(I.idcard, 'Business Reg. No', esc(priv.businessRegNo || '—'))}
+      </div>
+    </div>`;
+
+  const note = (rev.infoRequestNote || rev.rejectionReason || d.suspension?.suspensionReason) ? `
+    <div class="card section-card"><h4>Application Note</h4>
+      <div class="note-box">
+        <div class="note-head"><div class="nh-left">${I.note} ${rev.rejectionReason ? 'Rejection Reason' : d.suspension?.suspensionReason ? 'Suspension Reason' : 'Info Requested'}</div><div class="nh-time">${rev.reviewedAt ? timeAgo(rev.reviewedAt) : ''}</div></div>
+        <div class="note-text">${esc(rev.rejectionReason || d.suspension?.suspensionReason || rev.infoRequestNote)}</div>
+      </div>
+    </div>` : '';
+
+  const extras = `
+    <div class="card section-card"><h4>Internal Notes</h4>
+      ${(d.notes || []).length === 0 ? '<div class="muted" style="padding:10px 0">No notes yet.</div>' : ''}
+      ${(d.notes || []).map(n => `<div class="note-box" style="margin-bottom:8px"><div class="note-head"><div class="nh-left">${I.note} ${esc((n.createdBy || '').slice(0, 8))}…</div><div class="nh-time">${n.createdAt ? timeAgo(n.createdAt) : ''}</div></div><div class="note-text">${esc(n.body)}</div></div>`).join('')}
+      <form id="vendor-note-form" data-vid="${esc(id)}" style="margin-top:10px;display:flex;gap:8px">
+        <input id="vendor-note-text" placeholder="Add an internal note…" maxlength="2000" required style="flex:1;font:inherit;font-size:13px;padding:9px 12px;border:1.5px solid #f0dcc8;border-radius:10px;background:#fffdf9">
+        <button class="btn btn-primary" type="submit">Add Note</button>
+      </form>
+    </div>`;
+
+  let actions = '';
+  if (d.status === 'pending' || d.status === 'under_review' || d.status === 'info_requested') {
+    actions = `
+      <div class="review-actions">
+        <button class="btn btn-outline-danger" data-vaction="reject" data-vid="${esc(id)}">${I.x} Reject</button>
+        <button class="btn btn-outline" data-vaction="request-info" data-vid="${esc(id)}">${I.info} Request Info</button>
+        <button class="btn btn-primary" data-vaction="approve" data-vid="${esc(id)}">${I.check} Approve</button>
+      </div>`;
+  } else if (d.status === 'approved') {
+    actions = `
+      <div class="review-actions">
+        <button class="btn btn-outline" data-vedit="${esc(id)}">${I.note} Edit Details</button>
+        <button class="btn btn-outline-danger" data-vaction="suspend" data-vid="${esc(id)}">${I.ban} Suspend Vendor</button>
+      </div>`;
+  } else if (d.status === 'suspended') {
+    actions = `
+      <div class="review-actions">
+        <button class="btn btn-primary" data-vaction="reactivate" data-vid="${esc(id)}">${I.check} Reactivate Vendor</button>
+      </div>`;
+  } else if (d.status === 'rejected') {
+    actions = `
+      <div class="review-actions">
+        <button class="btn btn-outline" data-vaction="reopen" data-vid="${esc(id)}">${I.refresh} Reopen Application</button>
+      </div>`;
+  }
+
+  shell(
+    `<div style="display:flex;align-items:center"><button class="back-btn" data-nav="vendors">${I.back}</button><div><h1>Vendor Review</h1><p>Review application, verify details and take action</p></div></div>`, '',
+    'vendors',
+    `<div class="review-grid">${profile}<div>${application}${kyc}${note}${extras}${actions}</div></div>`);
+}
+
+const VACTION_META = {
+  approve: { title: 'Approve Vendor', verb: 'Approve', cls: 'btn-primary', text: 'Approve this application? The vendor will be able to list offerings on the marketplace.', needsText: false, endpoint: 'applications' },
+  reject: { title: 'Reject Application', verb: 'Reject', cls: 'btn-danger', text: 'Rejecting lets the vendor resubmit after fixing issues.', needsText: 'Rejection reason (shown to vendor)', endpoint: 'applications' },
+  'request-info': { title: 'Request More Info', verb: 'Send Request', cls: 'btn-primary', text: 'Tell the vendor what to fix or provide.', needsText: 'Note for the vendor (what to fix)', endpoint: 'applications' },
+  reopen: { title: 'Reopen Application', verb: 'Reopen', cls: 'btn-primary', text: 'Move this application back to the pending queue.', needsText: false, endpoint: 'applications' },
+  suspend: { title: 'Suspend Vendor', verb: 'Suspend', cls: 'btn-danger', text: 'The vendor is suspended immediately — requires a recent sign-in (step-up).', needsText: 'Suspension reason (required)', endpoint: 'vendors' },
+  reactivate: { title: 'Reactivate Vendor', verb: 'Reactivate', cls: 'btn-primary', text: 'Restore the vendor to approved status.', needsText: false, endpoint: 'vendors' },
+};
+
+function vActionModal(id, action, errMsg) {
+  const m = VACTION_META[action];
+  const ver = CURRENT_VENDOR?.applicationVersion ?? 1;
+  return `
+    <div class="modal-head"><h3>${m.title}</h3><button class="modal-x" data-modal-close>${I.x}</button></div>
+    <p style="font-size:13.5px;margin-bottom:14px">${esc(m.text)}</p>
+    ${errMsg ? `<div class="login-error">${esc(errMsg)}</div>` : ''}
+    <form id="vaction-form" data-vid="${esc(id)}" data-action="${esc(action)}" data-ver="${ver}">
+      ${m.needsText ? `<div class="form-field" style="margin-bottom:14px"><label>${esc(m.needsText)} <span class="req">*</span></label><textarea id="vaction-text" rows="3" required style="width:100%;font:inherit;font-size:13px;padding:9px 12px;border:1.5px solid #f0dcc8;border-radius:10px;background:#fffdf9"></textarea></div>` : ''}
+      <div style="display:flex;gap:10px;justify-content:flex-end">
+        <button type="button" class="btn" data-modal-close>Cancel</button>
+        <button type="submit" class="btn ${m.cls}">${m.verb}</button>
+      </div>
+    </form>`;
+}
+
+function vEditModal(d, errMsg) {
+  return `
+    <div class="modal-head"><h3>Edit Vendor Details</h3><button class="modal-x" data-modal-close>${I.x}</button></div>
+    <p style="font-size:13.5px;margin-bottom:14px">Operational fields only — identity and KYC fields are not editable here.</p>
+    ${errMsg ? `<div class="login-error">${esc(errMsg)}</div>` : ''}
+    <form id="vedit-form" data-vid="${esc(d.vendorId)}">
+      <div class="form-field" style="margin-bottom:12px"><label>Display Name</label><input id="vedit-name" value="${esc(d.displayName === '—' ? '' : d.displayName)}" style="width:100%;font:inherit;font-size:13px;padding:9px 12px;border:1.5px solid #f0dcc8;border-radius:10px;background:#fffdf9"></div>
+      <div class="form-field" style="margin-bottom:12px"><label>Business Name</label><input id="vedit-biz" value="${esc(d.businessName || '')}" style="width:100%;font:inherit;font-size:13px;padding:9px 12px;border:1.5px solid #f0dcc8;border-radius:10px;background:#fffdf9"></div>
+      <div class="form-field" style="margin-bottom:12px"><label>City</label><input id="vedit-city" value="${esc(d.city === '—' ? '' : d.city)}" style="width:100%;font:inherit;font-size:13px;padding:9px 12px;border:1.5px solid #f0dcc8;border-radius:10px;background:#fffdf9"></div>
+      <div class="form-field" style="margin-bottom:14px"><label>Service Areas (comma-separated)</label><input id="vedit-areas" value="${esc((d.serviceAreas || []).join(', '))}" style="width:100%;font:inherit;font-size:13px;padding:9px 12px;border:1.5px solid #f0dcc8;border-radius:10px;background:#fffdf9"></div>
+      <div style="display:flex;gap:10px;justify-content:flex-end">
+        <button type="button" class="btn" data-modal-close>Cancel</button>
+        <button type="submit" class="btn btn-primary">Save Changes</button>
+      </div>
+    </form>`;
 }
 
 const RIDE_TABS = [['all', 'All Rides'], ['completed', 'Completed'], ['in_progress', 'In Progress'], ['cancelled', 'Cancelled']];
@@ -609,7 +859,13 @@ function rideDetailPanel(d) {
       <div class="dp-line">${I.pin}<span class="lbl">Distance</span><span>${d.distanceKm != null ? esc(String(d.distanceKm.toFixed(1))) + ' km' : '—'}</span></div>
       ${d.cancelledBy ? `<div class="dp-line">${I.x}<span>Cancelled by: ${esc(d.cancelledBy)}${d.cancellationReason ? ' — ' + esc(d.cancellationReason) : ''}</span></div>` : ''}
       <div class="dp-line">${I.pin}<span class="lbl">City</span><span>${esc(d.city || '—')}</span></div>
+      ${(d.offers || []).length ? `<div class="dp-line">${I.layers}<span class="lbl">Offers</span><span>${d.offers.length} (${[...new Set(d.offers.map(o => o.status))].join(', ')})</span></div>` : ''}
+      ${(d.dispatchWaves || []).length ? `<div class="dp-line">${I.activity}<span class="lbl">Dispatch</span><span>${d.dispatchWaves.length} wave(s), ${d.dispatchWaves.reduce((s, w) => s + (w.driverCount || 0), 0)} drivers</span></div>` : ''}
+      ${(d.disputes || []).length ? `<div class="dp-line">${I.ban}<span class="lbl">Disputes</span><span>${d.disputes.map(x => esc(x.status || '?')).join(', ')}</span></div>` : ''}
     </div>
+    ${(d.events || []).length ? `
+      <div class="act-title" style="margin:14px 0 8px">Timeline</div>
+      ${d.events.map(e => `<div class="p-line" style="font-size:12px">${I.clock}<span>${esc(e.eventType || '?')} · ${e.occurredAt ? timeAgo(e.occurredAt) : '—'}</span></div>`).join('')}` : ''}
     <div class="dp-actions">
       ${d.cancellable ? `<button class="btn btn-outline-danger" data-ride-cancel="${esc(d.rideId)}">${I.x} Cancel Ride</button>` : ''}
     </div>`;
@@ -688,153 +944,31 @@ function vLogistics() {
 }
 
 /* ---------- RENTAL ---------- */
-const RENTALS = [
-  { id: '#RT5631', title: 'DHA Garden Apartment', loc: 'DHA Phase 6, Lahore', vendor: { name: 'Usman Ali', avatar: 11 }, price: 'Rs 55,000', unit: '/ month', status: 'active', img: 'house1', specs: 'Apartment · 3 Beds · 2 Baths · 1,450 sq.ft' },
-  { id: '#RT5630', title: 'Gulberg Luxury Flat', loc: 'Gulberg III, Lahore', vendor: { name: 'Sara Khan', avatar: 20 }, price: 'Rs 75,000', unit: '/ month', status: 'active', img: 'house2', specs: 'Apartment · 2 Beds · 2 Baths · 1,100 sq.ft' },
-  { id: '#RT5629', title: 'Bahria Town House', loc: 'Bahria Town, Lahore', vendor: { name: 'Bilal Ahmed', avatar: 53 }, price: 'Rs 120,000', unit: '/ month', status: 'pending', img: 'house3', specs: 'House · 5 Beds · 4 Baths · 2,800 sq.ft' },
-  { id: '#RT5628', title: 'Pearl Continental Stay', loc: 'Mall Road, Lahore', vendor: { name: 'Hamza Tariq', avatar: 59 }, price: 'Rs 18,000', unit: '/ night', status: 'rejected', img: 'house4', specs: 'Stay · Suite · 1 Bath · 620 sq.ft' },
-  { id: '#RT5627', title: 'Office Space – MM Alam', loc: 'MM Alam Road, Lahore', vendor: { name: 'Fatima Noor', avatar: 45 }, price: 'Rs 250,000', unit: '/ month', status: 'active', img: 'house5', specs: 'Commercial · 3,200 sq.ft' },
-];
-
 function propImg(seed, cls = 'thumb') {
   return `<img class="${cls}" src="https://picsum.photos/seed/${seed}/120/90" onerror="this.style.display='none'">`;
 }
 
 function vRental() {
-  const stats = `<div class="stats">
-    ${statCard(I.home2, 'iw-orange', 'Total Listings', '2,460')}
-    ${statCard(I.check, 'iw-green', 'Active', '1,980')}
-    ${statCard(I.clock, 'iw-clock', 'Under Review', '320')}
-    ${statCard(I.x, 'iw-red', 'Rejected', '160')}
-  </div>`;
-
-  const detailPanel = r => `
-    <button class="dp-close" data-nav-hide="dp">${I.x}</button>
-    <div class="act-title" style="font-size:15px;margin-bottom:8px">Listing ${r.id}</div>
-    ${pill(r.status, r.status === 'pending' ? 'Under Review' : null)}
-    <div style="height:12px"></div>
-    <div class="gallery">
-      ${propImg(r.img, 'gallery-img')}
-      <div class="gallery-count">1 / 5</div>
-    </div>
-    <div class="gallery-thumbs">
-      ${[r.img,'house6','house7','house8'].map((s,i)=>propImg(s, 'thumb' + (i===0?' sel':''))).join('')}
-    </div>
-    <div class="dp-lines">
-      <div class="dp-line">${I.home2}<span>${r.title}</span></div>
-      <div class="dp-line">${I.pin}<span>${r.loc}</span></div>
-      <div class="dp-line">${I.building}<span>${r.specs}</span></div>
-      <div class="dp-line">${I.tag}<span><b>${r.price} ${r.unit}</b></span></div>
-      <div class="dp-line">${I.user}<span>Vendor: ${r.vendor.name}</span></div>
-    </div>
-    <div class="dp-actions">
-      <button class="btn btn-outline-danger">${I.x} Reject</button>
-      <button class="btn btn-primary">${I.check} Approve</button>
-    </div>`;
-  DETAIL = { find: id => RENTALS.find(r => r.id === id), build: detailPanel };
-
-  const table = `<div>
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;gap:10px;flex-wrap:wrap">
-      <div class="tabs" style="margin-bottom:0">${['All Listings','Houses','Apartments','Commercial','Stays'].map((t,i)=>`<button class="tab ${i===0?'active':''}">${t}</button>`).join('')}</div>
-      <button class="dropdown-btn">${I.cal.replace('<svg','<svg style="width:14px;height:14px"')} This Week ${I.chevD.replace('<svg','<svg style="width:13px;height:13px"')}</button>
-    </div>
-    <div class="search-row">
-      <div class="search-box">${I.search}<input placeholder="Search by listing ID, title, vendor or location..."></div>
-      <button class="filter-btn">${I.filter}</button>
-    </div>
-    <div class="card">
-      ${RENTALS.length ? `<table>
-        <thead><tr><th>Listing ID</th><th>Property</th><th>Vendor</th><th>Price</th><th>Status</th><th>Action</th></tr></thead>
-        <tbody>
-          ${RENTALS.map(x => `<tr data-detail="${x.id}">
-            <td><b>${x.id}</b></td>
-            <td><div class="svc-cell">${propImg(x.img, 'thumb-sm')}<div><div class="cell-name">${x.title}</div><div class="cell-id">${x.loc}</div></div></div></td>
-            <td><div class="user-cell">${avatar(x.vendor)}<span class="cell-name" style="font-size:12.5px">${x.vendor.name}</span></div></td>
-            <td><b>${x.price}</b><div class="sub-cell">${x.unit}</div></td>
-            <td>${pill(x.status === 'pending' ? 'pending' : x.status, x.status === 'pending' ? 'Under Review' : STATUS_LABEL[x.status])}</td>
-            <td><button class="btn btn-view" data-detail="${x.id}">View ${I.chevR.replace('<svg','<svg style="width:12px;height:12px"')}</button></td>
-          </tr>`).join('')}
-        </tbody>
-      </table>` : emptyBlock('No listings found')}
-    </div>
-  </div>`;
-
-  shell('<h1>Rental</h1><p>Manage property listings, bookings and vendors</p>', '', 'rental',
-    heroPhoto('hero-rental.png') + stats +
-    `<div class="list-detail">${table}<div class="card detail-panel">${detailPanel(RENTALS[0])}</div></div>`);
+  DETAIL = null;
+  shell('<h1>Rental</h1><p>Property listings, bookings and vendor management</p>', '', 'rental',
+    heroPhoto('hero-rental.png') +
+    `<div class="card"><div class="state-block" style="padding:60px 24px">
+      <div class="sb-icon">${I.building}</div>
+      <h3>Coming soon</h3>
+      <p class="muted" style="max-width:440px;margin:8px auto 0">The rental marketplace backend isn't built yet — there are no listings, bookings or vendors in the app to manage. This page will go live once the marketplace spec lands and real vendor data exists.</p>
+    </div></div>`);
 }
 
 /* ---------- SERVICES ---------- */
-const SERVICES = [
-  { id: 'SV78321', title: 'Plumbing Service', provider: { name: 'Usman Ali', avatar: 11 }, rating: '4.8 (320)', cat: 'Home Repair', price: 'Rs 1,500', unit: 'onwards', status: 'active', img: 'plumbing', areas: 'Lahore, DHA, Gulberg', desc: 'Professional plumbing services including leak repair, fittings, and installation.' },
-  { id: 'SV78320', title: 'AC Repair & Service', provider: { name: 'Sara Khan', avatar: 20 }, rating: '4.9 (410)', cat: 'Home Repair', price: 'Rs 2,500', unit: 'onwards', status: 'active', img: 'acrepair', areas: 'Lahore', desc: 'AC installation, gas refill and servicing.' },
-  { id: 'SV78319', title: 'Home Cleaning', provider: { name: 'Bilal Ahmed', avatar: 53 }, rating: '4.7 (290)', cat: 'Cleaning', price: 'Rs 2,000', unit: 'onwards', status: 'pending', img: 'cleaning', areas: 'DHA, Model Town', desc: 'Deep cleaning for homes and offices.' },
-  { id: 'SV78318', title: 'Painting Service', provider: { name: 'Hamza Tariq', avatar: 59 }, rating: '4.8 (260)', cat: 'Home Repair', price: 'Rs 1,800', unit: 'onwards', status: 'active', img: 'painting', areas: 'Lahore', desc: 'Interior & exterior painting.' },
-  { id: 'SV78317', title: 'House Moving', provider: { name: 'Fatima Noor', avatar: 45 }, rating: '4.9 (190)', cat: 'Moving', price: 'Rs 8,000', unit: 'onwards', status: 'rejected', img: 'moving', areas: 'All Lahore', desc: 'Complete house shifting service.' },
-];
-
 function vServices() {
-  const stats = `<div class="stats">
-    ${statCard(I.layers, 'iw-orange', 'Total Services', '3,860')}
-    ${statCard(I.check, 'iw-green', 'Active', '3,420')}
-    ${statCard(I.clock, 'iw-clock', 'Pending Review', '280')}
-    ${statCard(I.x, 'iw-red', 'Rejected', '160')}
-  </div>`;
-
-  const detailPanel = s => `
-    <button class="dp-close" data-nav-hide="dp">${I.x}</button>
-    <div class="act-title" style="font-size:15px;margin-bottom:10px">Service Details</div>
-    <div style="display:flex;gap:12px;align-items:center;margin-bottom:8px">
-      ${propImg(s.img, 'thumb')}
-      <div><div class="cell-name">${s.title}</div><div class="cell-id">ID: ${s.id}</div></div>
-    </div>
-    ${pill(s.status, s.status === 'pending' ? 'Pending Review' : null)}
-    <div style="height:12px"></div>
-    <div class="dp-lines">
-      <div class="dp-line">${I.user}<span class="lbl">Provider</span><span>${s.provider.name}</span></div>
-      <div class="dp-line">${I.star}<span class="lbl">Rating</span><span>${s.rating} reviews</span></div>
-      <div class="dp-line">${I.grid}<span class="lbl">Category</span><span>${s.cat}</span></div>
-      <div class="dp-line">${I.tag}<span class="lbl">Starting Price</span><span><b>${s.price}</b></span></div>
-      <div class="dp-line">${I.pin}<span class="lbl">Service Areas</span><span>${s.areas}</span></div>
-    </div>
-    <div class="desc-block"><b style="font-size:12px;color:#8a7a68">Description</b><br>${s.desc}</div>
-    <div style="height:12px"></div>
-    <div class="dp-actions">
-      <button class="btn btn-outline-danger">${I.x} Unlist</button>
-      <button class="btn btn-primary">${I.edit} Edit Listing</button>
-    </div>`;
-  DETAIL = { find: id => SERVICES.find(s => s.id === id), build: detailPanel };
-
-  const catClass = c => c === 'Cleaning' ? 't-cleaning' : c === 'Moving' ? 't-moving' : 't-home';
-  const table = `<div>
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;gap:10px;flex-wrap:wrap">
-      <div class="tabs" style="margin-bottom:0">${['All Services','Home Repair','Cleaning','Moving','Beauty & Wellness','More ▾'].map((t,i)=>`<button class="tab ${i===0?'active':''}">${t}</button>`).join('')}</div>
-      <button class="dropdown-btn">${I.cal.replace('<svg','<svg style="width:14px;height:14px"')} This Week ${I.chevD.replace('<svg','<svg style="width:13px;height:13px"')}</button>
-    </div>
-    <div class="search-row">
-      <div class="search-box">${I.search}<input placeholder="Search by service, provider, location or ID..."></div>
-      <button class="filter-btn">${I.filter}</button>
-    </div>
-    <div class="card">
-      ${SERVICES.length ? `<table>
-        <thead><tr><th>Service</th><th>Provider</th><th>Category</th><th>Price</th><th>Status</th><th>Action</th></tr></thead>
-        <tbody>
-          ${SERVICES.map(x => `<tr data-detail="${x.id}">
-            <td><div class="svc-cell">${propImg(x.img, 'thumb-sm')}<div class="svc-info"><div class="cell-name">${x.title}</div><div class="cell-id">ID: ${x.id}</div></div></div></td>
-            <td><div class="user-cell">${avatar(x.provider)}<div><div class="cell-name" style="font-size:12.5px">${x.provider.name}</div><div class="rating-sub">${I.star} ${x.rating}</div></div></div></td>
-            <td>${pill(catClass(x.cat), x.cat)}</td>
-            <td><b>${x.price}</b><div class="sub-cell">${x.unit}</div></td>
-            <td>${pill(x.status === 'pending' ? 'pending' : x.status)}</td>
-            <td><button class="btn btn-view" data-detail="${x.id}">View ${I.chevR.replace('<svg','<svg style="width:12px;height:12px"')}</button></td>
-          </tr>`).join('')}
-        </tbody>
-      </table>` : emptyBlock('No services found')}
-    </div>
-  </div>`;
-
-  shell('<h1>Services</h1><p>Manage service providers, listings and categories</p>', '', 'services',
-    heroPhoto('hero-services.png') + stats +
-    `<div class="list-detail">${table}<div class="card detail-panel">${detailPanel(SERVICES[0])}</div></div>`);
+  DETAIL = null;
+  shell('<h1>Services</h1><p>Service providers, listings and category management</p>', '', 'services',
+    heroPhoto('hero-services.png') +
+    `<div class="card"><div class="state-block" style="padding:60px 24px">
+      <div class="sb-icon">${I.wrench}</div>
+      <h3>Coming soon</h3>
+      <p class="muted" style="max-width:440px;margin:8px auto 0">The services marketplace backend isn't built yet — there are no service providers, listings or bookings in the app to manage. This page will go live once the marketplace spec lands and real vendor data exists.</p>
+    </div></div>`);
 }
 
 /* ---------- CATEGORIES ---------- */
@@ -1468,6 +1602,8 @@ function render() {
     if (page === 'dashboard' || !page) return loadDashboard();
     else if (page === 'drivers' && parts[1]) return loadDriverReview(parts[1]);
     else if (page === 'drivers') return loadDrivers();
+    else if (page === 'vendors' && parts[1]) return loadVendorDetail(parts[1]);
+    else if (page === 'vendors') return loadVendors();
     else if (page === 'users') return loadUsers();
     else if (page === 'rides') return loadRides();
     else if (page === 'logistics') vLogistics();
@@ -1488,16 +1624,21 @@ let DRIVER_FILTER = 'all';
 let DRIVER_QUERY = '';
 let CURRENT_DRIVER = null;
 
-async function loadDrivers(filter = DRIVER_FILTER, q = DRIVER_QUERY) {
-  DRIVER_FILTER = filter;
-  DRIVER_QUERY = q;
+let DRIVER_AVAIL = '', DRIVER_CAT = '', DRIVER_CITY = '';
+
+async function loadDrivers(filter = DRIVER_FILTER, q = DRIVER_QUERY, avail = DRIVER_AVAIL, cat = DRIVER_CAT, city = DRIVER_CITY) {
+  DRIVER_FILTER = filter; DRIVER_QUERY = q;
+  DRIVER_AVAIL = avail; DRIVER_CAT = cat; DRIVER_CITY = city;
   try {
     const params = new URLSearchParams();
     if (filter && filter !== 'all') params.set('status', filter);
     if (q) params.set('q', q);
+    if (avail) params.set('availabilityState', avail);
+    if (cat) params.set('category', cat);
+    if (city) params.set('homeCity', city);
     params.set('limit', '50');
     const res = await OraApi.apiFetch(`/v1/admin/drivers?${params}`);
-    vDrivers({ ...res.data, filter, q });
+    vDrivers({ ...res.data, filter, q, avail, cat, city });
   } catch (err) {
     vError('drivers', err?.message);
   }
@@ -1508,8 +1649,34 @@ async function loadDriverReview(id) {
     const res = await OraApi.apiFetch(`/v1/admin/drivers/${id}`);
     CURRENT_DRIVER = res.data;
     vDriverReview(id, res.data);
+    loadDriverExtras(id);
   } catch (err) {
     vError('drivers', err?.message);
+  }
+}
+
+/** Async extras for the review page — ride history + ratings (spec §3.3). */
+async function loadDriverExtras(id) {
+  const [ridesRes, ratingsRes] = await Promise.all([
+    OraApi.apiFetch(`/v1/admin/drivers/${id}/rides`).catch(() => null),
+    OraApi.apiFetch(`/v1/admin/drivers/${id}/ratings`).catch(() => null),
+  ]);
+  const ridesEl = document.getElementById('driver-rides');
+  if (ridesEl && ridesRes) {
+    const rs = ridesRes.data?.rides ?? [];
+    ridesEl.innerHTML = rs.length === 0
+      ? '<div class="muted" style="padding:14px">No rides yet.</div>'
+      : `<table><thead><tr><th>Ride</th><th>State</th><th>Fare</th><th>Date</th></tr></thead><tbody>${rs.map(r => `
+          <tr><td class="cell-id">${esc(r.rideId.slice(0, 12))}…</td><td>${esc(r.state || '—')}</td><td>${r.fareMinor != null ? `${r.currency} ${(r.fareMinor / 100).toFixed(0)}` : '—'}</td><td class="muted">${r.createdAt ? timeAgo(r.createdAt) : '—'}</td></tr>`).join('')}</tbody></table>`;
+  }
+  const ratingsEl = document.getElementById('driver-ratings');
+  if (ratingsEl && ratingsRes) {
+    const d = ratingsRes.data ?? {};
+    const rs = d.ratings ?? [];
+    ratingsEl.innerHTML = rs.length === 0
+      ? '<div class="muted" style="padding:14px">No ratings received yet.</div>'
+      : `<div style="padding:6px 0 10px;font-size:13px">Average: <strong>${d.averageStars ?? '—'} ★</strong> across ${rs.length} rating${rs.length === 1 ? '' : 's'}</div>` +
+        rs.map(r => `<div class="p-line">${I.star}<span>${r.stars ?? '—'} ★ · ride ${esc((r.rideId || '').slice(0, 8))}… · ${r.createdAt ? timeAgo(r.createdAt) : '—'}</span></div>`).join('');
   }
 }
 
@@ -1520,7 +1687,27 @@ const DACTION_META = {
   reopen: { title: 'Reopen Application', verb: 'Reopen', cls: 'btn-primary', text: 'Move this application back to the pending queue.', needsText: false },
   suspend: { title: 'Suspend Driver', verb: 'Suspend', cls: 'btn-danger', text: 'The driver goes offline immediately and cannot take rides.', needsText: 'Suspension reason (required)' },
   reactivate: { title: 'Reactivate Driver', verb: 'Reactivate', cls: 'btn-primary', text: 'Restore the driver to approved status. They can go online manually.', needsText: false },
+  'force-offline': { title: 'Force Driver Offline', verb: 'Force Offline', cls: 'btn-danger', text: 'Take this driver offline immediately without changing their status. Their geo presence is cleared.', needsText: false },
 };
+
+function dEditModal(d, errMsg) {
+  return `
+    <div class="modal-head"><h3>Edit Driver Details</h3><button class="modal-x" data-modal-close>${I.x}</button></div>
+    <p style="font-size:13.5px;margin-bottom:14px">Operational fields only — home city and ride categories.</p>
+    ${errMsg ? `<div class="login-error">${esc(errMsg)}</div>` : ''}
+    <form id="dedit-form" data-did="${esc(d.driverId)}">
+      <div class="form-field" style="margin-bottom:12px"><label>Home City</label><input id="dedit-city" value="${esc(d.homeCity === '—' ? '' : d.homeCity)}" style="width:100%;font:inherit;font-size:13px;padding:9px 12px;border:1.5px solid #f0dcc8;border-radius:10px;background:#fffdf9"></div>
+      <div class="form-field" style="margin-bottom:12px"><label>Vehicle Category</label>
+        <select id="dedit-cat" style="width:100%;font:inherit;font-size:13px;padding:9px 12px;border:1.5px solid #f0dcc8;border-radius:10px;background:#fffdf9">
+          ${DRIVER_CATEGORIES.map(c => `<option value="${c}" ${d.vehicle?.category === c ? 'selected' : ''}>${c}</option>`).join('')}
+        </select></div>
+      <div class="form-field" style="margin-bottom:14px"><label>Preferred Categories (comma-separated)</label><input id="dedit-prefcats" value="${esc((d.preferredCategories || []).join(', '))}" placeholder="easy, breeze" style="width:100%;font:inherit;font-size:13px;padding:9px 12px;border:1.5px solid #f0dcc8;border-radius:10px;background:#fffdf9"></div>
+      <div style="display:flex;gap:10px;justify-content:flex-end">
+        <button type="button" class="btn" data-modal-close>Cancel</button>
+        <button type="submit" class="btn btn-primary">Save Changes</button>
+      </div>
+    </form>`;
+}
 
 function dActionModal(id, action, errMsg) {
   const m = DACTION_META[action];
@@ -1543,7 +1730,57 @@ async function submitDriverAction(id, action, expectedVersion, text) {
   if (action === 'reject') body.reason = text;
   if (action === 'request-info') body.note = text;
   if (action === 'suspend') body.reason = text;
+  if (action === 'force-offline') delete body.expectedApplicationVersion;
   await OraApi.apiFetch(`/v1/admin/drivers/${id}/${action}`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+}
+
+/** Vendors — real directory + review lifecycle (spec §vendors, D-02). */
+let VENDOR_FILTER = 'all';
+let VENDOR_QUERY = '';
+let VENDOR_KIND = '';
+let VENDOR_CITY = '';
+let CURRENT_VENDOR = null;
+
+async function loadVendors(filter = VENDOR_FILTER, q = VENDOR_QUERY, kind = VENDOR_KIND, city = VENDOR_CITY) {
+  VENDOR_FILTER = filter; VENDOR_QUERY = q; VENDOR_KIND = kind; VENDOR_CITY = city;
+  try {
+    const params = new URLSearchParams();
+    if (filter && filter !== 'all') params.set('status', filter);
+    if (kind) params.set('kind', kind);
+    if (city) params.set('city', city);
+    if (q) params.set('q', q);
+    params.set('limit', '50');
+    const res = await OraApi.apiFetch(`/v1/admin/vendors?${params}`);
+    vVendors({ ...res.data, filter, q, kind, city });
+  } catch (err) {
+    vError('vendors', err?.message);
+  }
+}
+
+async function loadVendorDetail(id) {
+  try {
+    const res = await OraApi.apiFetch(`/v1/admin/vendors/${id}`);
+    CURRENT_VENDOR = res.data;
+    vVendorDetail(id, res.data);
+  } catch (err) {
+    vError('vendors', err?.message);
+  }
+}
+
+async function submitVendorAction(id, action, expectedVersion, text) {
+  const m = VACTION_META[action];
+  const body = { expectedApplicationVersion: expectedVersion };
+  if (action === 'reject') body.reason = text;
+  if (action === 'request-info') body.note = text;
+  if (action === 'suspend') body.reason = text;
+  const base = m.endpoint === 'applications' ? 'applications' : '';
+  const path = base
+    ? `/v1/admin/vendors/applications/${id}/${action}`
+    : `/v1/admin/vendors/${id}/${action}`;
+  await OraApi.apiFetch(path, {
     method: 'POST',
     body: JSON.stringify(body),
   });
@@ -1581,6 +1818,7 @@ async function loadUserDetail(uid) {
     CURRENT_USER = res.data;
     const p = document.getElementById('user-detail');
     if (p) { p.classList.remove('hidden'); p.innerHTML = userDetailPanel(res.data); }
+    loadUserExtras(uid);
   } catch (err) {
     if (panel) panel.innerHTML = `<div class="muted" style="padding:20px">${esc(err?.message || 'Failed to load user.')}</div>`;
   }
@@ -1605,6 +1843,7 @@ function uActionModal(uid, action, errMsg) {
     <form id="uaction-form" data-uid="${esc(uid)}" data-action="${esc(action)}">
       ${m.needsText ? `<div class="form-field" style="margin-bottom:12px"><label>${esc(m.needsText)} <span class="req">*</span></label><textarea id="uaction-text" rows="3" required style="width:100%;font:inherit;font-size:13px;padding:9px 12px;border:1.5px solid #f0dcc8;border-radius:10px;background:#fffdf9"></textarea></div>` : ''}
       ${m.days ? `<div class="form-field" style="margin-bottom:14px"><label>Duration (days — blank = indefinite)</label><input id="uaction-days" type="number" min="1" placeholder="e.g. 7" style="width:100%;font:inherit;font-size:13px;padding:9px 12px;border:1.5px solid #f0dcc8;border-radius:10px;background:#fffdf9"></div>` : ''}
+      ${action === 'suspend' && CURRENT_USER?.driver ? `<label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-bottom:14px"><input type="checkbox" id="uaction-alsodriver"> Also suspend their driver account</label>` : ''}
       <div style="display:flex;gap:10px;justify-content:flex-end">
         <button type="button" class="btn" data-modal-close>Cancel</button>
         <button type="submit" class="btn ${m.cls}">${m.verb}</button>
@@ -1612,10 +1851,11 @@ function uActionModal(uid, action, errMsg) {
     </form>`;
 }
 
-async function submitUserAction(uid, action, reason, days) {
+async function submitUserAction(uid, action, reason, days, alsoDriver) {
   const body = {};
   if (reason) body.reason = reason;
   if (days) body.days = days;
+  if (alsoDriver) body.alsoDriver = true;
   return OraApi.apiFetch(`/v1/admin/users/${uid}/${UACTION_ENDPOINT[action]}`, {
     method: 'POST',
     body: JSON.stringify(body),
@@ -1901,6 +2141,20 @@ document.addEventListener('click', e => {
   }
   const dAct = e.target.closest('[data-daction]');
   if (dAct) { openModal(dActionModal(dAct.dataset.did, dAct.dataset.daction)); return; }
+  const dEdit = e.target.closest('[data-dedit]');
+  if (dEdit) { openModal(dEditModal(CURRENT_DRIVER || {})); return; }
+  const vFilter = e.target.closest('[data-vendor-filter]');
+  if (vFilter) {
+    document.getElementById('app').innerHTML = loadingBlock();
+    loadVendors(vFilter.dataset.vendorFilter, VENDOR_QUERY, VENDOR_KIND, VENDOR_CITY);
+    return;
+  }
+  const vView = e.target.closest('[data-vvendor]');
+  if (vView) { location.hash = '#/vendors/' + vView.dataset.vvendor; return; }
+  const vAct = e.target.closest('[data-vaction]');
+  if (vAct) { openModal(vActionModal(vAct.dataset.vid, vAct.dataset.vaction)); return; }
+  const vEdit = e.target.closest('[data-vedit]');
+  if (vEdit) { openModal(vEditModal(CURRENT_VENDOR || {})); return; }
   const uTab = e.target.closest('[data-user-tab]');
   if (uTab) {
     document.getElementById('app').innerHTML = loadingBlock();
@@ -1954,7 +2208,36 @@ document.addEventListener('submit', e => {
   if (e.target.id === 'driver-search') {
     e.preventDefault();
     document.getElementById('app').innerHTML = loadingBlock();
-    loadDrivers(DRIVER_FILTER, document.getElementById('driver-q').value.trim());
+    loadDrivers(DRIVER_FILTER, document.getElementById('driver-q').value.trim(),
+      document.getElementById('driver-avail')?.value || '',
+      document.getElementById('driver-cat')?.value || '',
+      document.getElementById('driver-city')?.value.trim() || '');
+  }
+  if (e.target.id === 'driver-note-form') {
+    e.preventDefault();
+    const f = e.target;
+    const btn = f.querySelector('[type=submit]');
+    btn.disabled = true;
+    OraApi.apiFetch(`/v1/admin/drivers/${f.dataset.did}/notes`, {
+      method: 'POST',
+      body: JSON.stringify({ body: document.getElementById('driver-note-text').value.trim() }),
+    }).then(() => loadDriverReview(f.dataset.did)).catch(err => { alert(err?.message); btn.disabled = false; });
+  }
+  if (e.target.id === 'dedit-form') {
+    e.preventDefault();
+    const f = e.target;
+    const btn = f.querySelector('[type=submit]');
+    btn.disabled = true;
+    const prefCats = document.getElementById('dedit-prefcats').value.split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+    OraApi.apiFetch(`/v1/admin/drivers/${f.dataset.did}`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        homeCity: document.getElementById('dedit-city').value.trim() || undefined,
+        vehicleCategory: document.getElementById('dedit-cat').value,
+        preferredCategories: prefCats.length ? prefCats : undefined,
+      }),
+    }).then(() => { closeModal(); loadDriverReview(f.dataset.did); })
+      .catch(err => { openModal(dEditModal({ ...CURRENT_DRIVER, driverId: f.dataset.did }, err?.message)); });
   }
   if (e.target.id === 'daction-form') {
     e.preventDefault();
@@ -1965,10 +2248,66 @@ document.addEventListener('submit', e => {
       .then(() => { closeModal(); loadDriverReview(f.dataset.did); })
       .catch(err => { openModal(dActionModal(f.dataset.did, f.dataset.action, err?.message)); });
   }
+  if (e.target.id === 'vendor-search') {
+    e.preventDefault();
+    document.getElementById('app').innerHTML = loadingBlock();
+    loadVendors(VENDOR_FILTER, document.getElementById('vendor-q').value.trim(),
+      document.getElementById('vendor-kind')?.value || '',
+      document.getElementById('vendor-city')?.value.trim() || '');
+  }
+  if (e.target.id === 'vendor-note-form') {
+    e.preventDefault();
+    const f = e.target;
+    const btn = f.querySelector('[type=submit]');
+    btn.disabled = true;
+    OraApi.apiFetch(`/v1/admin/vendors/${f.dataset.vid}/notes`, {
+      method: 'POST',
+      body: JSON.stringify({ body: document.getElementById('vendor-note-text').value.trim() }),
+    }).then(() => loadVendorDetail(f.dataset.vid)).catch(err => { alert(err?.message); btn.disabled = false; });
+  }
+  if (e.target.id === 'vaction-form') {
+    e.preventDefault();
+    const f = e.target;
+    const btn = f.querySelector('[type=submit]');
+    btn.disabled = true;
+    submitVendorAction(f.dataset.vid, f.dataset.action, Number(f.dataset.ver), document.getElementById('vaction-text')?.value.trim())
+      .then(() => { closeModal(); loadVendorDetail(f.dataset.vid); })
+      .catch(err => { openModal(vActionModal(f.dataset.vid, f.dataset.action, err?.message)); });
+  }
+  if (e.target.id === 'vedit-form') {
+    e.preventDefault();
+    const f = e.target;
+    const btn = f.querySelector('[type=submit]');
+    btn.disabled = true;
+    const areas = document.getElementById('vedit-areas').value.split(',').map(s => s.trim()).filter(Boolean);
+    const body = {};
+    const name = document.getElementById('vedit-name').value.trim();
+    const biz = document.getElementById('vedit-biz').value.trim();
+    const city = document.getElementById('vedit-city').value.trim();
+    if (name) body.displayName = name;
+    if (biz !== (CURRENT_VENDOR?.businessName || '')) body.businessName = biz || null;
+    if (city) body.city = city;
+    if (areas.length) body.serviceAreas = areas;
+    OraApi.apiFetch(`/v1/admin/vendors/${f.dataset.vid}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }).then(() => { closeModal(); loadVendorDetail(f.dataset.vid); })
+      .catch(err => { openModal(vEditModal({ ...CURRENT_VENDOR, vendorId: f.dataset.vid }, err?.message)); });
+  }
   if (e.target.id === 'user-search') {
     e.preventDefault();
     document.getElementById('app').innerHTML = loadingBlock();
     loadUsers(USER_TAB, document.getElementById('user-q').value.trim());
+  }
+  if (e.target.id === 'user-note-form') {
+    e.preventDefault();
+    const f = e.target;
+    const btn = f.querySelector('[type=submit]');
+    btn.disabled = true;
+    OraApi.apiFetch(`/v1/admin/users/${f.dataset.uid}/notes`, {
+      method: 'POST',
+      body: JSON.stringify({ body: document.getElementById('user-note-text').value.trim() }),
+    }).then(() => loadUserDetail(f.dataset.uid)).catch(err => { alert(err?.message); btn.disabled = false; });
   }
   if (e.target.id === 'uaction-form') {
     e.preventDefault();
@@ -1976,7 +2315,7 @@ document.addEventListener('submit', e => {
     const btn = f.querySelector('[type=submit]');
     btn.disabled = true;
     const days = document.getElementById('uaction-days')?.value;
-    submitUserAction(f.dataset.uid, f.dataset.action, document.getElementById('uaction-text')?.value.trim(), days ? Number(days) : undefined)
+    submitUserAction(f.dataset.uid, f.dataset.action, document.getElementById('uaction-text')?.value.trim(), days ? Number(days) : undefined, document.getElementById('uaction-alsodriver')?.checked === true)
       .then(async () => { closeModal(); await loadUsers(USER_TAB, USER_QUERY); loadUserDetail(f.dataset.uid); })
       .catch(err => { openModal(uActionModal(f.dataset.uid, f.dataset.action, err?.message)); });
   }

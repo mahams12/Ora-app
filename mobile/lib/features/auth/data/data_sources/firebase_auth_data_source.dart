@@ -41,6 +41,17 @@ class FirebaseAuthDataSource {
   static const String _emulatorHost =
       String.fromEnvironment('ORA_FIREBASE_EMULATOR_HOST');
 
+  /// Debug-build only: backend-minted Firebase custom token for physical
+  /// dev devices where phone-OTP sign-in cannot complete (e.g. project
+  /// billing disabled for real SMS). Real Firebase verification is
+  /// unchanged — the token is exchanged with real Firebase for a real ID
+  /// token. `--dart-define=ORA_DEV_AUTH_TOKEN=<jwt>`
+  static const String _devAuthToken =
+      String.fromEnvironment('ORA_DEV_AUTH_TOKEN');
+
+  /// Whether the debug-only developer sign-in is available.
+  static bool get devSignInAvailable => kDebugMode && _devAuthToken.isNotEmpty;
+
   Stream<AuthUser?> get authStateChanges =>
       _auth.authStateChanges().map(_mapFirebaseUser);
 
@@ -147,6 +158,42 @@ class FirebaseAuthDataSource {
         },
       );
 
+      throw _failureMapper.fromFirebaseAuthException(e);
+    }
+  }
+
+  /// Debug-build only: signs in with a backend-minted Firebase custom token
+  /// (`--dart-define=ORA_DEV_AUTH_TOKEN=<jwt>`).
+  ///
+  /// Used on physical dev devices where real phone OTP cannot complete.
+  /// This does not bypass Firebase authentication — the custom token is
+  /// exchanged with real Firebase for a real, revocable ID token.
+  Future<AuthUser> signInWithDevCustomToken() async {
+    if (!devSignInAvailable) {
+      throw const AppFailure.unknown(
+        message: 'Developer sign-in is not available.',
+      );
+    }
+
+    _logger.info(
+      'Developer custom-token sign-in',
+      metadata: {'op': 'dev_sign_in'},
+    );
+
+    try {
+      final credential = await _auth.signInWithCustomToken(_devAuthToken);
+      final user = _mapFirebaseUser(credential.user);
+      if (user == null) {
+        throw const AppFailure.sessionExpired(
+          message: 'Custom-token sign-in produced no user.',
+        );
+      }
+      return user;
+    } on FirebaseAuthException catch (e) {
+      _logger.warning(
+        'Developer sign-in failed',
+        metadata: {'code': e.code, 'op': 'dev_sign_in'},
+      );
       throw _failureMapper.fromFirebaseAuthException(e);
     }
   }

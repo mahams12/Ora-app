@@ -6,6 +6,7 @@ import type {
   ActiveMode,
   AuthenticatedCaller,
   UserProfile,
+  VendorRoleSummary,
 } from '../types';
 
 const USERS = 'users';
@@ -84,7 +85,22 @@ export async function getMe(
   if (!snap.exists) {
     return null;
   }
-  return toPublicProfile(snap.data() ?? {}, caller.uid);
+  const profile = toPublicProfile(snap.data() ?? {}, caller.uid);
+  // D-02: marketplace vendor roles are additive — read from vendors/{uid}_{kind},
+  // never from users.role.
+  const vendorsSnap = await db
+    .collection('vendors')
+    .where('ownerUid', '==', caller.uid)
+    .get();
+  profile.vendorRoles = vendorsSnap.docs.map((d) => {
+    const data = d.data();
+    return {
+      vendorId: d.id,
+      kind: (data.kind ?? 'rental') as VendorRoleSummary['kind'],
+      status: typeof data.status === 'string' ? data.status : 'pending',
+    };
+  });
+  return profile;
 }
 
 /**

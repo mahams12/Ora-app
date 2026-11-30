@@ -41,6 +41,11 @@ abstract interface class AuthRepository {
   /// Requests a new OTP for the same phone in [session].
   Future<PhoneVerificationResult> resendOtp({required OtpSession session});
 
+  /// Debug-build only: signs in with a backend-minted Firebase custom token
+  /// (`--dart-define=ORA_DEV_AUTH_TOKEN`). Real Firebase verification is
+  /// unchanged. Throws when the debug token is not configured.
+  Future<AuthUser> devSignIn();
+
   /// Restores an existing session from secure storage on app restart.
   ///
   /// Returns the current [AuthUser] if the stored Firebase token is valid

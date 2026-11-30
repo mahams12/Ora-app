@@ -19,8 +19,19 @@ const RIDES = 'rides';
 const USERS = 'users';
 const OFFERS = 'rideOffers';
 const OUTBOX = 'outboxEvents';
+const DISPATCH_WAVES = 'rideDispatchWaves';
+const DISPUTES = 'disputes';
 const RIDE_LIST_LIMIT = 50;
 const RIDE_SCAN_LIMIT = 300;
+const NON_TERMINAL_STATES = [
+  'SEARCHING',
+  'OFFERS_AVAILABLE',
+  'DRIVER_ASSIGNED',
+  'DRIVER_EN_ROUTE',
+  'DRIVER_ARRIVED',
+  'RIDE_STARTED',
+  'RETURNING',
+];
 
 /** Display buckets for the admin UI tabs. */
 type RideBucket = 'completed' | 'in_progress' | 'cancelled' | 'searching';
@@ -65,7 +76,22 @@ function fmtFare(r: FirebaseFirestore.DocumentData): { amount: number | null; cu
 export class AdminRidesService {
   constructor(private readonly db: Firestore) {}
 
-  async list(opts: { state?: string; q?: string; limit?: number }) {
+  async list(opts: {
+    state?: string;
+    q?: string;
+    serviceType?: string;
+    category?: string;
+    city?: string;
+    passengerId?: string;
+    driverId?: string;
+    createdAfter?: string;
+    createdBefore?: string;
+    fareMinMinor?: number;
+    fareMaxMinor?: number;
+    cursor?: string;
+    limit?: number;
+    unmask?: boolean;
+  }) {
     const limit = Math.min(opts.limit ?? RIDE_LIST_LIMIT, 100);
 
     const [total, completed, cancelled, active] = await Promise.all([
@@ -102,11 +128,14 @@ export class AdminRidesService {
     ]);
     const stats = { total, completed, cancelled, inProgress: active };
 
-    const snap = await this.db
+    let query: FirebaseFirestore.Query = this.db
       .collection(RIDES)
-      .orderBy('createdAt', 'desc')
-      .limit(RIDE_SCAN_LIMIT)
-      .get();
+      .orderBy('createdAt', 'desc');
+    if (opts.cursor) {
+      const cur = await this.db.collection(RIDES).doc(opts.cursor).get();
+      if (cur.exists) query = query.startAfter(cur);
+    }
+    const snap = await query.limit(RIDE_SCAN_LIMIT).get();
 
     const q = (opts.q ?? '').trim().toLowerCase();
     const wantBucket = opts.state && opts.state !== 'all' ? opts.state : null;
@@ -118,6 +147,39 @@ export class AdminRidesService {
         // "in_progress" tab covers both searching and moving states.
         if (wantBucket === 'in_progress') return b === 'in_progress' || b === 'searching';
         return b === wantBucket;
+      });
+    }
+    if (opts.serviceType) docs = docs.filter((d) => d.data().serviceType === opts.serviceType);
+    if (opts.category) docs = docs.filter((d) => d.data().category === opts.category);
+    if (opts.city) docs = docs.filter((d) => String(d.data().city ?? '').toLowerCase() === opts.city!.toLowerCase());
+    if (opts.passengerId) docs = docs.filter((d) => d.data().passengerId === opts.passengerId);
+    if (opts.driverId) docs = docs.filter((d) => d.data().assignedDriverId === opts.driverId);
+    const afterMs = opts.createdAfter ? Date.parse(opts.createdAfter) : NaN;
+    if (Number.isFinite(afterMs)) {
+      docs = docs.filter((d) => {
+        const c = d.data().createdAt;
+        const ms = c instanceof Timestamp ? c.toMillis() : Date.parse(String(c ?? ''));
+        return Number.isFinite(ms) && ms >= afterMs;
+      });
+    }
+    const beforeMs = opts.createdBefore ? Date.parse(opts.createdBefore) : NaN;
+    if (Number.isFinite(beforeMs)) {
+      docs = docs.filter((d) => {
+        const c = d.data().createdAt;
+        const ms = c instanceof Timestamp ? c.toMillis() : Date.parse(String(c ?? ''));
+        return Number.isFinite(ms) && ms <= beforeMs;
+      });
+    }
+    if (typeof opts.fareMinMinor === 'number') {
+      docs = docs.filter((d) => {
+        const f = fmtFare(d.data());
+        return f.amount != null && f.amount * 100 >= opts.fareMinMinor!;
+      });
+    }
+    if (typeof opts.fareMaxMinor === 'number') {
+      docs = docs.filter((d) => {
+        const f = fmtFare(d.data());
+        return f.amount != null && f.amount * 100 <= opts.fareMaxMinor!;
       });
     }
     if (q) {
@@ -161,9 +223,15 @@ export class AdminRidesService {
         rideId: d.id,
         state: r.state ?? 'UNKNOWN',
         bucket: bucketOf(String(r.state ?? '')),
-        passenger: r.passengerId ? (names.get(String(r.passengerId)) ?? '—') : '—',
+        passenger: opts.unmask
+          ? (names.get(String(r.passengerId)) ?? '—')
+          : r.passengerId ? `•••${String(r.passengerId).slice(-4)}` : '—',
         passengerId: r.passengerId ?? null,
-        driver: r.assignedDriverId ? (names.get(String(r.assignedDriverId)) ?? '—') : null,
+        driver: r.assignedDriverId
+          ? opts.unmask
+            ? (names.get(String(r.assignedDriverId)) ?? '—')
+            : `•••${String(r.assignedDriverId).slice(-4)}`
+          : null,
         driverId: r.assignedDriverId ?? null,
         serviceType: r.serviceType ?? 'ride',
         category: r.category ?? null,
@@ -180,14 +248,53 @@ export class AdminRidesService {
               : null,
       };
     });
-    return { items, stats };
+    const nextCursor =
+      docs.length === limit && snap.docs.length === RIDE_SCAN_LIMIT
+        ? (docs[docs.length - 1]?.id ?? null)
+        : null;
+    return { items, stats, nextCursor };
   }
 
-  async detail(rideId: string) {
+  /** GET /rides/active — non-terminal rides ops monitor (spec §rides). */
+  async active() {
+    const snap = await this.db
+      .collection(RIDES)
+      .where('state', 'in', NON_TERMINAL_STATES)
+      .limit(200)
+      .get()
+      .catch(() => null);
+    const now = Date.now();
+    const items = (snap?.docs ?? [])
+      .map((d) => {
+        const r = d.data();
+        const created =
+          r.createdAt instanceof Timestamp
+            ? r.createdAt.toMillis()
+            : Date.parse(String(r.createdAt ?? ''));
+        return {
+          rideId: d.id,
+          state: r.state ?? 'UNKNOWN',
+          serviceType: r.serviceType ?? 'ride',
+          category: r.category ?? null,
+          city: r.city ?? null,
+          passengerId: r.passengerId ?? null,
+          driverId: r.assignedDriverId ?? null,
+          ageMinutes: Number.isFinite(created)
+            ? Math.max(0, Math.floor((now - created) / 60000))
+            : null,
+          createdAt: Number.isFinite(created) ? new Date(created).toISOString() : null,
+        };
+      })
+      .sort((a, b) => (b.ageMinutes ?? 0) - (a.ageMinutes ?? 0));
+    return { items, count: items.length };
+  }
+
+  async detail(rideId: string, opts?: { unmask?: boolean }) {
     const snap = await this.db.collection(RIDES).doc(rideId).get();
     if (!snap.exists) throw new OperatorError('NOT_FOUND', 404, 'Ride not found.');
     const r = snap.data()!;
     const fare = fmtFare(r);
+    const unmask = opts?.unmask === true;
 
     const uids = [r.passengerId, r.assignedDriverId].filter(Boolean).map(String);
     const userSnaps = uids.length
@@ -208,6 +315,39 @@ export class AdminRidesService {
     const iso = (v: unknown) =>
       typeof v === 'string' ? v : v instanceof Timestamp ? v.toDate().toISOString() : null;
     const state = String(r.state ?? 'UNKNOWN');
+
+    // Spec §rides detail: state timeline (outboxEvents) + offers + dispatch
+    // waves + dispute context — all bounded reads.
+    const [eventsSnap, offersSnap, wavesSnap, disputesSnap] = await Promise.all([
+      this.db
+        .collection(OUTBOX)
+        .where('aggregateId', '==', rideId)
+        .limit(50)
+        .get()
+        .catch(() => null),
+      this.db
+        .collection(OFFERS)
+        .where('rideId', '==', rideId)
+        .limit(30)
+        .get()
+        .catch(() => null),
+      this.db
+        .collection(DISPATCH_WAVES)
+        .where('rideId', '==', rideId)
+        .limit(10)
+        .get()
+        .catch(() => null),
+      this.db
+        .collection(DISPUTES)
+        .where('rideId', '==', rideId)
+        .limit(10)
+        .get()
+        .catch(() => null),
+    ]);
+
+    const name = (uid: string) =>
+      unmask ? (names.get(uid) ?? '—') : `•••${uid.slice(-4)}`;
+
     return {
       rideId,
       state,
@@ -222,10 +362,10 @@ export class AdminRidesService {
           (r.courierProtocolVersion !== COURIER_PROTOCOL_EVIDENCE || v2HasCustody(r))
         ),
       passenger: r.passengerId
-        ? { uid: String(r.passengerId), name: names.get(String(r.passengerId)) ?? '—' }
+        ? { uid: String(r.passengerId), name: name(String(r.passengerId)) }
         : null,
       driver: r.assignedDriverId
-        ? { uid: String(r.assignedDriverId), name: names.get(String(r.assignedDriverId)) ?? '—' }
+        ? { uid: String(r.assignedDriverId), name: name(String(r.assignedDriverId)) }
         : null,
       serviceType: r.serviceType ?? 'ride',
       category: r.category ?? null,
@@ -245,6 +385,41 @@ export class AdminRidesService {
       startedAt: iso(r.startedAt),
       completedAt: iso(r.completedAt),
       updatedAt: iso(r.updatedAt),
+      events: (eventsSnap?.docs ?? [])
+        .map((e) => {
+          const ev = e.data();
+          return {
+            eventType: ev.eventType ?? null,
+            occurredAt: iso(ev.occurredAt),
+            payload: ev.payload ?? null,
+          };
+        })
+        .sort((a, b) => String(a.occurredAt).localeCompare(String(b.occurredAt))),
+      offers: (offersSnap?.docs ?? []).map((o) => {
+        const x = o.data();
+        return {
+          offerId: x.offerId ?? o.id,
+          driverId: x.driverId ?? null,
+          status: x.status ?? null,
+          amountMinor: x.amountMinor ?? null,
+          expiresAt: iso(x.expiresAt),
+        };
+      }),
+      dispatchWaves: (wavesSnap?.docs ?? []).map((w) => {
+        const x = w.data();
+        return {
+          waveNumber: x.waveNumber ?? null,
+          radiusKm: x.radiusKm ?? null,
+          driverCount: Array.isArray(x.driverIds) ? x.driverIds.length : null,
+          status: x.status ?? null,
+          createdAt: iso(x.createdAt),
+        };
+      }),
+      disputes: (disputesSnap?.docs ?? []).map((d) => ({
+        disputeId: d.id,
+        status: d.data().status ?? null,
+        category: d.data().category ?? null,
+      })),
     };
   }
 

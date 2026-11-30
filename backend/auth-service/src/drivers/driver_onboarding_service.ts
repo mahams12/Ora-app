@@ -1,6 +1,8 @@
 import type { Firestore } from 'firebase-admin/firestore';
+import { FieldValue } from 'firebase-admin/firestore';
 import type { AuthenticatedCaller } from '../types';
 import { DriverDomainError } from './types';
+import { RESUBMIT_REVIEW_FIELDS } from './driver_lifecycle';
 
 const USERS = 'users';
 const DRIVERS = 'drivers';
@@ -224,6 +226,14 @@ export class DriverOnboardingService {
         : { driverStatus };
       tx.update(userRef, userPatch);
 
+      // D-16 resubmission: every (re)submit bumps applicationVersion and —
+      // when a prior application exists — clears the last review cycle's
+      // fields so stale rejection/info-request state cannot linger.
+      const priorVersion =
+        driverSnap.exists &&
+        typeof driverSnap.data()?.applicationVersion === 'number'
+          ? (driverSnap.data()!.applicationVersion as number)
+          : 0;
       const driverPatch: Record<string, unknown> = {
         driverId: input.caller.uid,
         userId: input.caller.uid,
@@ -242,9 +252,16 @@ export class DriverOnboardingService {
           licenseNumber: application.licenseNumber,
           licenseExpiry: application.licenseExpiry,
         },
+        driverStatus,
+        applicationVersion: priorVersion + 1,
         onboardingSubmittedAt: nowIso,
         updatedAt: nowIso,
         ...(approved ? { approvedAt: nowIso } : {}),
+        ...(driverSnap.exists
+          ? Object.fromEntries(
+              RESUBMIT_REVIEW_FIELDS.map((f) => [f, FieldValue.delete()]),
+            )
+          : {}),
       };
 
       if (driverSnap.exists) {

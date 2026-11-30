@@ -2,18 +2,23 @@ import { Router } from 'express';
 import type { Auth } from 'firebase-admin/auth';
 import type { Firestore } from 'firebase-admin/firestore';
 import { sendApiError } from '../http/errors';
+import { getRequestId } from '../http/request_id';
 import { createAdminAuthMiddleware, requireAdminPermission, requireStepUp } from './admin_auth';
 import type { AdminRequest } from './types';
 import { ADMIN_ROLES, ROLE_DEFAULT_PERMISSIONS } from './types';
 import { AdminDashboardService } from './dashboard_service';
 import { AdminDriversService } from './drivers_service';
+import { RedisGeoProjectionService } from '../redis/geo_projection';
+import type { RedisGeoClient } from '../redis/types';
 import { AdminOperatorsService, OperatorError } from './operators_service';
 import { AdminUsersService } from './users_service';
+import type { UserMutationResult } from './users_service';
 import { AdminRidesService } from './rides_service';
 import { AdminConfigService } from './config_service';
 import { AdminDisputesService } from './disputes_service';
 import { AdminFinanceService } from './finance_service';
 import { AdminReportsService } from './reports_service';
+import { AdminVendorsService } from './vendors_service';
 import { writeAuditLog } from './audit';
 
 /**
@@ -21,18 +26,26 @@ import { writeAuditLog } from './audit';
  * Mounted behind requireAuth + rateLimit in app.ts; the admin-auth
  * middleware here layers operator gating on top of Firebase auth.
  */
-export function createAdminRouter(db: Firestore, auth: Auth): Router {
+export function createAdminRouter(
+  db: Firestore,
+  auth: Auth,
+  redis: RedisGeoClient | null = null,
+): Router {
   const router = Router();
   const adminAuth = createAdminAuthMiddleware(db);
   const dashboard = new AdminDashboardService(db);
   const operators = new AdminOperatorsService(db, auth);
-  const drivers = new AdminDriversService(db);
+  const drivers = new AdminDriversService(
+    db,
+    new RedisGeoProjectionService(redis),
+  );
   const users = new AdminUsersService(db, auth);
   const rides = new AdminRidesService(db);
   const config = new AdminConfigService(db);
   const disputes = new AdminDisputesService(db);
   const finance = new AdminFinanceService(db);
   const reports = new AdminReportsService(db);
+  const vendors = new AdminVendorsService(db);
 
   /** GET /v1/admin/me — caller operator profile (admin-web bootstrap). */
   router.get('/me', adminAuth, (req: AdminRequest, res) => {
@@ -93,6 +106,18 @@ export function createAdminRouter(db: Firestore, auth: Auth): Router {
         status:
           typeof req.query.status === 'string' ? req.query.status : undefined,
         q: typeof req.query.q === 'string' ? req.query.q : undefined,
+        availabilityState:
+          typeof req.query.availabilityState === 'string'
+            ? req.query.availabilityState
+            : undefined,
+        homeCity:
+          typeof req.query.homeCity === 'string'
+            ? req.query.homeCity
+            : undefined,
+        category:
+          typeof req.query.category === 'string'
+            ? req.query.category
+            : undefined,
         limit:
           typeof req.query.limit === 'string'
             ? Number(req.query.limit)
@@ -227,6 +252,397 @@ export function createAdminRouter(db: Firestore, auth: Auth): Router {
       drivers.reactivate(u, d),
     ),
   );
+  router.post(
+    '/drivers/:driverId/force-offline',
+    adminAuth,
+    driverAction('drivers.suspend', 'driver.force_offline', (u, d) =>
+      drivers.forceOffline(u, d),
+    ),
+  );
+
+  /** PATCH /v1/admin/drivers/:driverId — operational fields (drivers.write). */
+  router.patch(
+    '/drivers/:driverId',
+    adminAuth,
+    async (req: AdminRequest, res) => {
+      if (!requireAdminPermission(req, res, 'drivers.write')) return;
+      try {
+        const result = await drivers.patchFields(
+          req.admin!.uid,
+          req.params.driverId,
+          req.body ?? {},
+        );
+        await writeAuditLog(db, req, req.admin!, {
+          action: 'driver.update',
+          targetType: 'driver',
+          targetId: req.params.driverId,
+          newState: result.changed,
+        });
+        res.status(200).json({ data: result });
+      } catch (err) {
+        if (err instanceof OperatorError) {
+          sendApiError(req, res, err.httpStatus, err.code, err.message);
+          return;
+        }
+        sendApiError(req, res, 500, 'INTERNAL', 'Driver update failed.', {
+          message: err instanceof Error ? err.message : String(err),
+        });
+      }
+    },
+  );
+
+  /** GET /v1/admin/drivers/:driverId/rides — ride history (drivers.read). */
+  router.get(
+    '/drivers/:driverId/rides',
+    adminAuth,
+    async (req: AdminRequest, res) => {
+      if (!requireAdminPermission(req, res, 'drivers.read')) return;
+      try {
+        res.status(200).json({
+          data: await drivers.driverRides(
+            req.params.driverId,
+            typeof req.query.cursor === 'string' ? req.query.cursor : undefined,
+          ),
+        });
+      } catch (err) {
+        sendApiError(req, res, 500, 'INTERNAL', 'Failed to load rides.', {
+          message: err instanceof Error ? err.message : String(err),
+        });
+      }
+    },
+  );
+
+  /** GET /v1/admin/drivers/:driverId/ratings — ratings received (drivers.read). */
+  router.get(
+    '/drivers/:driverId/ratings',
+    adminAuth,
+    async (req: AdminRequest, res) => {
+      if (!requireAdminPermission(req, res, 'drivers.read')) return;
+      try {
+        res
+          .status(200)
+          .json({ data: await drivers.driverRatings(req.params.driverId) });
+      } catch (err) {
+        sendApiError(req, res, 500, 'INTERNAL', 'Failed to load ratings.', {
+          message: err instanceof Error ? err.message : String(err),
+        });
+      }
+    },
+  );
+
+  /** GET /v1/admin/drivers/:driverId/notes — internal notes (drivers.read). */
+  router.get(
+    '/drivers/:driverId/notes',
+    adminAuth,
+    async (req: AdminRequest, res) => {
+      if (!requireAdminPermission(req, res, 'drivers.read')) return;
+      try {
+        res
+          .status(200)
+          .json({ data: await drivers.notes(req.params.driverId) });
+      } catch (err) {
+        sendApiError(req, res, 500, 'INTERNAL', 'Failed to load notes.', {
+          message: err instanceof Error ? err.message : String(err),
+        });
+      }
+    },
+  );
+
+  /** POST /v1/admin/drivers/:driverId/notes — append-only note (drivers.write, D-12). */
+  router.post(
+    '/drivers/:driverId/notes',
+    adminAuth,
+    async (req: AdminRequest, res) => {
+      if (!requireAdminPermission(req, res, 'drivers.write')) return;
+      try {
+        const result = await drivers.addNote(
+          req.admin!.uid,
+          req.params.driverId,
+          req.body ?? {},
+        );
+        await writeAuditLog(db, req, req.admin!, {
+          action: 'note.add',
+          targetType: 'driver',
+          targetId: req.params.driverId,
+        });
+        res.status(201).json({ data: result });
+      } catch (err) {
+        if (err instanceof OperatorError) {
+          sendApiError(req, res, err.httpStatus, err.code, err.message);
+          return;
+        }
+        sendApiError(req, res, 500, 'INTERNAL', 'Failed to add note.', {
+          message: err instanceof Error ? err.message : String(err),
+        });
+      }
+    },
+  );
+
+  /**
+   * Marketplace vendor admin (spec §vendors, D-02). Review mutations carry
+   * expectedApplicationVersion through the shared vendor lifecycle.
+   * /applications routes are registered BEFORE /vendors/:vendorId.
+   */
+  const vendorAction =
+    (
+      permission: string,
+      action: string,
+      run: (opUid: string, vendorId: string, body: Record<string, unknown>) => Promise<void>,
+      stepUp = false,
+    ) =>
+    async (req: AdminRequest, res: import('express').Response) => {
+      if (!requireAdminPermission(req, res, permission)) return;
+      if (stepUp && !requireStepUp(req, res)) return;
+      const vendorId = req.params.vendorId;
+      try {
+        await run(req.admin!.uid, vendorId, {
+          ...(req.body ?? {}),
+          requestId: getRequestId(req),
+        });
+        await writeAuditLog(db, req, req.admin!, {
+          action,
+          targetType: 'vendor',
+          targetId: vendorId,
+          ...(typeof req.body?.reason === 'string'
+            ? { reason: req.body.reason }
+            : {}),
+        });
+        res.status(200).json({ data: { ok: true } });
+      } catch (err) {
+        if (err instanceof OperatorError) {
+          sendApiError(req, res, err.httpStatus, err.code, err.message, err.details);
+          return;
+        }
+        sendApiError(req, res, 500, 'INTERNAL', 'Vendor action failed.', {
+          message: err instanceof Error ? err.message : String(err),
+        });
+      }
+    };
+
+  /** GET /v1/admin/vendors/applications — review queue (vendors.review.read). */
+  router.get(
+    '/vendors/applications',
+    adminAuth,
+    async (req: AdminRequest, res) => {
+      if (!requireAdminPermission(req, res, 'vendors.review.read')) return;
+      try {
+        const applications = await vendors.applications({
+          kind: typeof req.query.kind === 'string' ? req.query.kind : undefined,
+        });
+        res.status(200).json({ data: { applications } });
+      } catch (err) {
+        sendApiError(req, res, 500, 'INTERNAL', 'Failed to load applications.', {
+          message: err instanceof Error ? err.message : String(err),
+        });
+      }
+    },
+  );
+
+  /** GET /v1/admin/vendors/applications/:vendorId — full application (PII-gated). */
+  router.get(
+    '/vendors/applications/:vendorId',
+    adminAuth,
+    async (req: AdminRequest, res) => {
+      if (!requireAdminPermission(req, res, 'vendors.review.read')) return;
+      try {
+        const unmask = req.admin!.permissions.includes('vendors.review.pii');
+        const data = await vendors.applicationDetail(
+          req.params.vendorId,
+          unmask,
+        );
+        if (unmask) {
+          await writeAuditLog(db, req, req.admin!, {
+            action: 'vendor.view_sensitive',
+            targetType: 'vendor',
+            targetId: req.params.vendorId,
+          });
+        }
+        res.status(200).json({ data });
+      } catch (err) {
+        if (err instanceof OperatorError) {
+          sendApiError(req, res, err.httpStatus, err.code, err.message);
+          return;
+        }
+        sendApiError(req, res, 500, 'INTERNAL', 'Failed to load application.', {
+          message: err instanceof Error ? err.message : String(err),
+        });
+      }
+    },
+  );
+
+  router.post(
+    '/vendors/applications/:vendorId/approve',
+    adminAuth,
+    vendorAction('vendors.approve', 'vendor.approve', (u, v, b) =>
+      vendors.approve(u, v, b),
+    ),
+  );
+  router.post(
+    '/vendors/applications/:vendorId/reject',
+    adminAuth,
+    vendorAction('vendors.reject', 'vendor.reject', (u, v, b) =>
+      vendors.reject(u, v, b),
+    ),
+  );
+  router.post(
+    '/vendors/applications/:vendorId/request-info',
+    adminAuth,
+    vendorAction('vendors.review', 'vendor.request_info', (u, v, b) =>
+      vendors.requestInfo(u, v, b),
+    ),
+  );
+  router.post(
+    '/vendors/applications/:vendorId/reopen',
+    adminAuth,
+    vendorAction('vendors.review', 'vendor.reopen', (u, v, b) =>
+      vendors.reopen(u, v, b),
+    ),
+  );
+
+  /** GET /v1/admin/vendors — vendor directory (vendors.read). */
+  router.get('/vendors', adminAuth, async (req: AdminRequest, res) => {
+    if (!requireAdminPermission(req, res, 'vendors.read')) return;
+    try {
+      const result = await vendors.list({
+        kind: typeof req.query.kind === 'string' ? req.query.kind : undefined,
+        status:
+          typeof req.query.status === 'string' ? req.query.status : undefined,
+        city: typeof req.query.city === 'string' ? req.query.city : undefined,
+        q: typeof req.query.q === 'string' ? req.query.q : undefined,
+        limit:
+          typeof req.query.limit === 'string'
+            ? Number(req.query.limit)
+            : undefined,
+      });
+      res.status(200).json({ data: result });
+    } catch (err) {
+      sendApiError(req, res, 500, 'INTERNAL', 'Failed to list vendors.', {
+        message: err instanceof Error ? err.message : String(err),
+      });
+    }
+  });
+
+  /** GET /v1/admin/vendors/:vendorId — vendor 360 (vendors.read; PII gated). */
+  router.get('/vendors/:vendorId', adminAuth, async (req: AdminRequest, res) => {
+    if (!requireAdminPermission(req, res, 'vendors.read')) return;
+    try {
+      const unmask = req.admin!.permissions.includes('vendors.review.pii');
+      const data = await vendors.detail(req.params.vendorId, unmask);
+      if (unmask) {
+        await writeAuditLog(db, req, req.admin!, {
+          action: 'vendor.view_sensitive',
+          targetType: 'vendor',
+          targetId: req.params.vendorId,
+        });
+      }
+      res.status(200).json({ data });
+    } catch (err) {
+      if (err instanceof OperatorError) {
+        sendApiError(req, res, err.httpStatus, err.code, err.message);
+        return;
+      }
+      sendApiError(req, res, 500, 'INTERNAL', 'Failed to load vendor.', {
+        message: err instanceof Error ? err.message : String(err),
+      });
+    }
+  });
+
+  router.post(
+    '/vendors/:vendorId/suspend',
+    adminAuth,
+    vendorAction(
+      'vendors.suspend',
+      'vendor.suspend',
+      (u, v, b) => vendors.suspend(u, v, b),
+      true,
+    ),
+  );
+  router.post(
+    '/vendors/:vendorId/reactivate',
+    adminAuth,
+    vendorAction('vendors.suspend', 'vendor.reactivate', (u, v, b) =>
+      vendors.reactivate(u, v, b),
+    ),
+  );
+
+  /** PATCH /v1/admin/vendors/:vendorId — operational fields (vendors.write). */
+  router.patch(
+    '/vendors/:vendorId',
+    adminAuth,
+    async (req: AdminRequest, res) => {
+      if (!requireAdminPermission(req, res, 'vendors.write')) return;
+      try {
+        const result = await vendors.patchFields(
+          req.admin!.uid,
+          req.params.vendorId,
+          req.body ?? {},
+        );
+        await writeAuditLog(db, req, req.admin!, {
+          action: 'vendor.update',
+          targetType: 'vendor',
+          targetId: req.params.vendorId,
+          newState: result.changed,
+        });
+        res.status(200).json({ data: result });
+      } catch (err) {
+        if (err instanceof OperatorError) {
+          sendApiError(req, res, err.httpStatus, err.code, err.message);
+          return;
+        }
+        sendApiError(req, res, 500, 'INTERNAL', 'Vendor update failed.', {
+          message: err instanceof Error ? err.message : String(err),
+        });
+      }
+    },
+  );
+
+  /** GET /v1/admin/vendors/:vendorId/notes — internal notes (vendors.read). */
+  router.get(
+    '/vendors/:vendorId/notes',
+    adminAuth,
+    async (req: AdminRequest, res) => {
+      if (!requireAdminPermission(req, res, 'vendors.read')) return;
+      try {
+        res
+          .status(200)
+          .json({ data: await vendors.notes(req.params.vendorId) });
+      } catch (err) {
+        sendApiError(req, res, 500, 'INTERNAL', 'Failed to load notes.', {
+          message: err instanceof Error ? err.message : String(err),
+        });
+      }
+    },
+  );
+
+  /** POST /v1/admin/vendors/:vendorId/notes — append-only note (vendors.write). */
+  router.post(
+    '/vendors/:vendorId/notes',
+    adminAuth,
+    async (req: AdminRequest, res) => {
+      if (!requireAdminPermission(req, res, 'vendors.write')) return;
+      try {
+        const result = await vendors.addNote(
+          req.admin!.uid,
+          req.params.vendorId,
+          req.body ?? {},
+        );
+        await writeAuditLog(db, req, req.admin!, {
+          action: 'note.add',
+          targetType: 'vendor',
+          targetId: req.params.vendorId,
+        });
+        res.status(201).json({ data: result });
+      } catch (err) {
+        if (err instanceof OperatorError) {
+          sendApiError(req, res, err.httpStatus, err.code, err.message);
+          return;
+        }
+        sendApiError(req, res, 500, 'INTERNAL', 'Failed to add note.', {
+          message: err instanceof Error ? err.message : String(err),
+        });
+      }
+    },
+  );
 
   /** GET /v1/admin/users — directory + stats (users.read). */
   router.get('/users', adminAuth, async (req: AdminRequest, res) => {
@@ -237,10 +653,20 @@ export function createAdminRouter(db: Firestore, auth: Auth): Router {
         status:
           typeof req.query.status === 'string' ? req.query.status : undefined,
         q: typeof req.query.q === 'string' ? req.query.q : undefined,
+        driverStatus:
+          typeof req.query.driverStatus === 'string' ? req.query.driverStatus : undefined,
+        isActive: typeof req.query.isActive === 'string' ? req.query.isActive : undefined,
+        banned: typeof req.query.banned === 'string' ? req.query.banned : undefined,
+        registeredAfter:
+          typeof req.query.registeredAfter === 'string' ? req.query.registeredAfter : undefined,
+        registeredBefore:
+          typeof req.query.registeredBefore === 'string' ? req.query.registeredBefore : undefined,
+        cursor: typeof req.query.cursor === 'string' ? req.query.cursor : undefined,
         limit:
           typeof req.query.limit === 'string'
             ? Number(req.query.limit)
             : undefined,
+        unmask: req.admin!.permissions.includes('users.read_pii'),
       });
       res.status(200).json({ data: result });
     } catch (err) {
@@ -254,11 +680,20 @@ export function createAdminRouter(db: Firestore, auth: Auth): Router {
     }
   });
 
-  /** GET /v1/admin/users/:uid — user 360 (users.read). */
+  /** GET /v1/admin/users/:uid — user 360 (users.read; unmasked only w/ users.read_pii → audited). */
   router.get('/users/:uid', adminAuth, async (req: AdminRequest, res) => {
     if (!requireAdminPermission(req, res, 'users.read')) return;
+    const unmask = req.admin!.permissions.includes('users.read_pii');
     try {
-      res.status(200).json({ data: await users.detail(req.params.uid) });
+      const data = await users.detail(req.params.uid, { unmask });
+      if (unmask) {
+        await writeAuditLog(db, req, req.admin!, {
+          action: 'user.view_sensitive',
+          targetType: 'user',
+          targetId: req.params.uid,
+        });
+      }
+      res.status(200).json({ data });
     } catch (err) {
       if (err instanceof OperatorError) {
         sendApiError(req, res, err.httpStatus, err.code, err.message);
@@ -270,31 +705,101 @@ export function createAdminRouter(db: Firestore, auth: Auth): Router {
     }
   });
 
+  /** GET /v1/admin/users/:uid/rides — passenger ride history (users.read). */
+  router.get('/users/:uid/rides', adminAuth, async (req: AdminRequest, res) => {
+    if (!requireAdminPermission(req, res, 'users.read')) return;
+    try {
+      res.status(200).json({
+        data: await users.rides(req.params.uid, {
+          cursor: typeof req.query.cursor === 'string' ? req.query.cursor : undefined,
+          limit: typeof req.query.limit === 'string' ? Number(req.query.limit) : undefined,
+        }),
+      });
+    } catch (err) {
+      if (err instanceof OperatorError) {
+        sendApiError(req, res, err.httpStatus, err.code, err.message);
+        return;
+      }
+      sendApiError(req, res, 500, 'INTERNAL', 'Failed to load user rides.', {
+        message: err instanceof Error ? err.message : String(err),
+      });
+    }
+  });
+
+  /** GET /v1/admin/users/:uid/activity — admin-action timeline (users.read). */
+  router.get('/users/:uid/activity', adminAuth, async (req: AdminRequest, res) => {
+    if (!requireAdminPermission(req, res, 'users.read')) return;
+    try {
+      res.status(200).json({
+        data: await users.activity(req.params.uid, {
+          days: typeof req.query.days === 'string' ? Number(req.query.days) : undefined,
+        }),
+      });
+    } catch (err) {
+      if (err instanceof OperatorError) {
+        sendApiError(req, res, err.httpStatus, err.code, err.message);
+        return;
+      }
+      sendApiError(req, res, 500, 'INTERNAL', 'Failed to load user activity.', {
+        message: err instanceof Error ? err.message : String(err),
+      });
+    }
+  });
+
+  /** GET /v1/admin/users/:uid/notes — list notes (users.read). */
+  router.get('/users/:uid/notes', adminAuth, async (req: AdminRequest, res) => {
+    if (!requireAdminPermission(req, res, 'users.read')) return;
+    try {
+      res.status(200).json({ data: await users.notes(req.params.uid) });
+    } catch (err) {
+      if (err instanceof OperatorError) {
+        sendApiError(req, res, err.httpStatus, err.code, err.message);
+        return;
+      }
+      sendApiError(req, res, 500, 'INTERNAL', 'Failed to load user notes.', {
+        message: err instanceof Error ? err.message : String(err),
+      });
+    }
+  });
+
+  /** POST /v1/admin/users/:uid/notes — append note (users.write). */
+  router.post('/users/:uid/notes', adminAuth, async (req: AdminRequest, res) => {
+    if (!requireAdminPermission(req, res, 'users.write')) return;
+    try {
+      const result = await users.addNote(req.admin!.uid, req.params.uid, req.body ?? {});
+      await writeAuditLog(db, req, req.admin!, result.audit);
+      res.status(200).json({ data: result.data });
+    } catch (err) {
+      if (err instanceof OperatorError) {
+        sendApiError(req, res, err.httpStatus, err.code, err.message);
+        return;
+      }
+      sendApiError(req, res, 500, 'INTERNAL', 'Failed to add note.', {
+        message: err instanceof Error ? err.message : String(err),
+      });
+    }
+  });
+
   const userAction =
     (
       permission: string,
       run: (
         uid: string,
         actorUid: string,
-        requestId: string,
         body: Record<string, unknown>,
-      ) => Promise<unknown>,
+      ) => Promise<UserMutationResult>,
       stepUp = false,
     ) =>
     async (req: AdminRequest, res: import('express').Response) => {
       if (!requireAdminPermission(req, res, permission)) return;
       if (stepUp && !requireStepUp(req, res)) return;
       try {
-        const data = await run(
-          req.params.uid,
-          req.admin!.uid,
-          String((req as { requestId?: string }).requestId ?? ''),
-          req.body ?? {},
-        );
-        res.status(200).json({ data });
+        const result = await run(req.params.uid, req.admin!.uid, req.body ?? {});
+        await writeAuditLog(db, req, req.admin!, result.audit);
+        res.status(200).json({ data: result.data });
       } catch (err) {
         if (err instanceof OperatorError) {
-          sendApiError(req, res, err.httpStatus, err.code, err.message);
+          sendApiError(req, res, err.httpStatus, err.code, err.message, err.details);
           return;
         }
         sendApiError(req, res, 500, 'INTERNAL', 'User action failed.', {
@@ -306,61 +811,74 @@ export function createAdminRouter(db: Firestore, auth: Auth): Router {
   router.post(
     '/users/:uid/suspend',
     adminAuth,
-    userAction('users.suspend', (uid, actor, rid, b) =>
-      users.suspend(
-        uid,
-        actor,
-        rid,
-        String(b.reason ?? ''),
-        typeof b.days === 'number' ? b.days : undefined,
-      ),
+    userAction('users.suspend', (uid, actor, b) =>
+      users.suspend(uid, actor, String(b.reason ?? ''), {
+        suspendedUntil: typeof b.suspendedUntil === 'string' ? b.suspendedUntil : undefined,
+        days: typeof b.days === 'number' ? b.days : undefined,
+        alsoDriver: b.alsoDriver === true,
+      }),
     ),
   );
   router.post(
     '/users/:uid/reactivate',
     adminAuth,
-    userAction('users.suspend', (uid, actor, rid) =>
-      users.reactivate(uid, actor, rid),
+    userAction('users.suspend', (uid, actor, b) =>
+      users.reactivate(uid, actor, typeof b.reason === 'string' ? b.reason : undefined),
     ),
   );
   router.post(
     '/users/:uid/ban',
     adminAuth,
-    userAction('users.ban', (uid, actor, rid, b) =>
-      users.ban(uid, actor, rid, String(b.reason ?? '')),
+    userAction('users.ban', (uid, actor, b) =>
+      users.ban(uid, actor, String(b.reason ?? ''), {
+        acknowledgeActiveRide: b.acknowledgeActiveRide === true,
+      }),
     true),
   );
   router.post(
     '/users/:uid/unban',
     adminAuth,
-    userAction('users.ban', (uid, actor, rid) => users.unban(uid, actor, rid)),
+    userAction('users.ban', (uid, actor, b) =>
+      users.unban(uid, actor, typeof b.reason === 'string' ? b.reason : undefined),
+    ),
   );
   router.post(
     '/users/:uid/deactivate',
     adminAuth,
-    userAction('users.deactivate', (uid, actor, rid, b) =>
-      users.deactivate(uid, actor, rid, String(b.reason ?? '')),
+    userAction('users.deactivate', (uid, actor, b) =>
+      users.deactivate(uid, actor, String(b.reason ?? ''), {
+        acknowledgeActiveRide: b.acknowledgeActiveRide === true,
+      }),
     true),
   );
   router.post(
     '/users/:uid/reset-access',
     adminAuth,
-    userAction('users.write', (uid, actor, rid) =>
-      users.resetAccess(uid, actor, rid),
-    ),
+    userAction('users.write', (uid, actor) => users.resetAccess(uid, actor)),
   );
 
-  /** GET /v1/admin/rides — list + stats (rides.read). */
+  /** GET /v1/admin/rides — list + stats (rides.read; PII masked unless rides.read_pii). */
   router.get('/rides', adminAuth, async (req: AdminRequest, res) => {
     if (!requireAdminPermission(req, res, 'rides.read')) return;
     try {
       const result = await rides.list({
         state: typeof req.query.state === 'string' ? req.query.state : undefined,
         q: typeof req.query.q === 'string' ? req.query.q : undefined,
+        serviceType: typeof req.query.serviceType === 'string' ? req.query.serviceType : undefined,
+        category: typeof req.query.category === 'string' ? req.query.category : undefined,
+        city: typeof req.query.city === 'string' ? req.query.city : undefined,
+        passengerId: typeof req.query.passengerId === 'string' ? req.query.passengerId : undefined,
+        driverId: typeof req.query.driverId === 'string' ? req.query.driverId : undefined,
+        createdAfter: typeof req.query.createdAfter === 'string' ? req.query.createdAfter : undefined,
+        createdBefore: typeof req.query.createdBefore === 'string' ? req.query.createdBefore : undefined,
+        fareMinMinor: typeof req.query.fareMinMinor === 'string' ? Number(req.query.fareMinMinor) : undefined,
+        fareMaxMinor: typeof req.query.fareMaxMinor === 'string' ? Number(req.query.fareMaxMinor) : undefined,
+        cursor: typeof req.query.cursor === 'string' ? req.query.cursor : undefined,
         limit:
           typeof req.query.limit === 'string'
             ? Number(req.query.limit)
             : undefined,
+        unmask: req.admin!.permissions.includes('rides.read_pii'),
       });
       res.status(200).json({ data: result });
     } catch (err) {
@@ -374,11 +892,36 @@ export function createAdminRouter(db: Firestore, auth: Auth): Router {
     }
   });
 
-  /** GET /v1/admin/rides/:rideId — ride detail (rides.read). */
-  router.get('/rides/:rideId', adminAuth, async (req: AdminRequest, res) => {
+  /** GET /v1/admin/rides/active — non-terminal ops monitor (rides.read). */
+  router.get('/rides/active', adminAuth, async (req: AdminRequest, res) => {
     if (!requireAdminPermission(req, res, 'rides.read')) return;
     try {
-      res.status(200).json({ data: await rides.detail(req.params.rideId) });
+      res.status(200).json({ data: await rides.active() });
+    } catch (err) {
+      if (err instanceof OperatorError) {
+        sendApiError(req, res, err.httpStatus, err.code, err.message);
+        return;
+      }
+      sendApiError(req, res, 500, 'INTERNAL', 'Failed to load active rides.', {
+        message: err instanceof Error ? err.message : String(err),
+      });
+    }
+  });
+
+  /** GET /v1/admin/rides/:rideId — ride detail (rides.read; unmasked only w/ rides.read_pii → audited). */
+  router.get('/rides/:rideId', adminAuth, async (req: AdminRequest, res) => {
+    if (!requireAdminPermission(req, res, 'rides.read')) return;
+    const unmask = req.admin!.permissions.includes('rides.read_pii');
+    try {
+      const data = await rides.detail(req.params.rideId, { unmask });
+      if (unmask) {
+        await writeAuditLog(db, req, req.admin!, {
+          action: 'ride.view_sensitive',
+          targetType: 'ride',
+          targetId: req.params.rideId,
+        });
+      }
+      res.status(200).json({ data });
     } catch (err) {
       if (err instanceof OperatorError) {
         sendApiError(req, res, err.httpStatus, err.code, err.message);

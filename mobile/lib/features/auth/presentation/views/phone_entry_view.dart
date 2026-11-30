@@ -11,6 +11,7 @@ import '../../../../app/theme/widgets/widgets.dart';
 import '../../../../core/constants/app_constants.dart';
 import '../../../../core/utils/pakistan_phone_number.dart';
 import '../../../../core/utils/responsive.dart';
+import '../../data/data_sources/firebase_auth_data_source.dart';
 import '../view_models/auth_view_state.dart';
 import '../widgets/ora_auth_chrome.dart';
 
@@ -110,6 +111,22 @@ class _PhoneEntryViewState extends ConsumerState<PhoneEntryView> {
                     onPressed: isLoading ? null : _submit,
                     semanticLabel: 'Send verification code',
                   ),
+                  if (FirebaseAuthDataSource.devSignInAvailable) ...[
+                    const SizedBox(height: OraSpacing.sm),
+                    Center(
+                      child: TextButton(
+                        onPressed: isLoading
+                            ? null
+                            : () => ref
+                                .read(authViewModelProvider.notifier)
+                                .devSignIn(),
+                        child: Text(
+                          'Developer sign-in',
+                          style: OraTypography.caption(OraColors.textMuted),
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),

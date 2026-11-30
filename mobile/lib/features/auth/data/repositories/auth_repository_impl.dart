@@ -106,6 +106,9 @@ class AuthRepositoryImpl implements AuthRepository {
       requestOtp(phoneE164: session.phoneE164);
 
   @override
+  Future<AuthUser> devSignIn() => _firebase.signInWithDevCustomToken();
+
+  @override
   Future<AuthUser?> restoreSession() async {
     final user = _firebase.currentFirebaseUser;
     if (user == null) {

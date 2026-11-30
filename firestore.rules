@@ -171,6 +171,38 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Marketplace (D-02) — all access goes through the backend Admin SDK.
+    match /vendors/{id} {
+      allow read, write: if false;
+    }
+    match /vendorPrivate/{id} {
+      allow read, write: if false;
+    }
+    match /vendorDocuments/{id} {
+      allow read, write: if false;
+    }
+    match /rentalListings/{id} {
+      allow read, write: if false;
+    }
+    match /rentalBookings/{id} {
+      allow read, write: if false;
+    }
+    match /rentalNightLocks/{id} {
+      allow read, write: if false;
+    }
+    match /marketplaceInquiries/{id} {
+      allow read, write: if false;
+    }
+    match /marketplaceReviews/{id} {
+      allow read, write: if false;
+    }
+    match /favorites/{id} {
+      allow read, write: if false;
+    }
+    match /adminUserNotes/{id} {
+      allow read, write: if false;
+    }
+
     // Catch-all: deny everything else (fail-closed).
     match /{document=**} {
       allow read, write: if false;

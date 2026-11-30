@@ -10,6 +10,12 @@ export type UserRole = 'passenger' | 'driver' | 'admin';
 export type ActiveMode = 'passenger' | 'driver';
 
 /** Server-authoritative user document shape for GET /v1/auth/me. */
+export interface VendorRoleSummary {
+  vendorId: string;
+  kind: 'rental' | 'service' | 'logistics';
+  status: string;
+}
+
 export interface UserProfile {
   uid: string;
   phoneNumber: string;
@@ -22,6 +28,8 @@ export interface UserProfile {
   profileComplete: boolean;
   /** Base64 JPEG data URL (data:image/jpeg;base64,…). Null when unset. */
   avatarData?: string | null;
+  /** Marketplace vendor profiles (D-02) — vendors/{uid}_{kind}; never users.role. */
+  vendorRoles?: VendorRoleSummary[];
 }
 
 export interface AuthenticatedCaller {

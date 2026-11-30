@@ -20,6 +20,7 @@ import type { RedisGeoClient } from './redis/types';
 import type { FcmSender } from './delivery/fcm_sender';
 import type { RoutingProvider } from './routing/types';
 import { createPricingRouter } from './pricing/routes';
+import { createVendorsRouter } from './vendors/routes';
 import { createAdminRouter } from './admin/routes';
 import type { TripLocationRtdb } from './rtdb/types';
 
@@ -191,6 +192,15 @@ export function createApp(options: CreateAppOptions) {
     ),
   );
 
+  // Marketplace vendor foundation (D-02): vendors/{uid}_{kind} onboarding,
+  // status, and self-edit. Vendor roles never enter users.role.
+  app.use(
+    '/v1/vendors',
+    requireAuth,
+    rateLimit,
+    createVendorsRouter(options.db),
+  );
+
   // Phase 4B/5B — pricing estimate (stricter per-uid limit than global auth).
   const estimateLimiter =
     options.pricingEstimateRateLimiter ??
@@ -293,7 +303,7 @@ export function createApp(options: CreateAppOptions) {
     '/v1/admin',
     requireAuth,
     rateLimit,
-    createAdminRouter(options.db, options.auth),
+    createAdminRouter(options.db, options.auth, options.redis ?? null),
   );
 
   app.use((req, res) => {
