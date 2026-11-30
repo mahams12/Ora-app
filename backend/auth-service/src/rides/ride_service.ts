@@ -7,9 +7,8 @@ import type {
 import type { AuthenticatedCaller } from '../types';
 import { hashRequest } from './hash';
 import {
-  assertDeliveryEligible,
+  assertDriverEligible,
   assertPassenger,
-  isDeliveryEligible,
   loadActor,
 } from './eligibility';
 import {
@@ -31,10 +30,6 @@ import {
   isExpirable,
 } from './state_machine';
 import type { TripLocationRtdb } from '../rtdb/types';
-import {
-  chargeCommissionInsideTx,
-  walletCommissionBpsInsideTx,
-} from '../wallet/wallet';
 import type { LocationStreamStore } from '../location/stream_store';
 import { NullTripLocationRtdb } from '../rtdb/admin_trip_location_rtdb';
 import {
@@ -55,11 +50,9 @@ import {
 } from '../pricing/fee_policy';
 import {
   COURIER_PROTOCOL_EVIDENCE,
-  COURIER_VEHICLES,
   DELIVERY_FAILURE_REASONS,
   DISPUTE_CATEGORIES,
   DISPUTES_COLLECTION,
-  driverCourierVehicle,
   IDEMPOTENCY_TTL_MS,
   IdempotencyReplay,
   MAX_OFFERS_SUPERSEDE_IN_TXN,
@@ -71,7 +64,6 @@ import {
   RideDomainError,
   SETTLEMENT_REPORTS,
   STOP_FAILURE_REASONS,
-  type CourierVehicle,
   type DeliveryFailureReason,
   type DisputeCategory,
   type DisputeDoc,
@@ -115,7 +107,14 @@ import {
   discoveryBinding,
   parseOpenDiscoveryQuery,
 } from './open_discovery_query';
-import { normalizeCitySlug } from '../geo/types';
+import { normalizeCitySlug } from '../redis/types';
+import {
+  assertNoActiveRideTx,
+  clearActiveRidePointerIfMatchTx,
+  isTerminalRideState,
+  readActiveRidePointerTx,
+  writeActiveRidePointerTx,
+} from './active_ride_pointer';
 
 const RIDES = 'rides';
 const OFFERS = 'rideOffers';
@@ -771,7 +770,6 @@ function publicOpenRide(ride: RideDoc) {
             quantity: ride.parcel.quantity,
             description: ride.parcel.description,
           },
-          courierVehicle: ride.courierVehicle ?? null,
         }
       : {}),
     // Ora Courier v2 — itinerary summary for driver offer evaluation:
@@ -888,7 +886,6 @@ function publicRide(ride: RideDoc, viewer: RideViewer) {
     ...(ride.serviceType === 'courier' && ride.parcel
       ? {
           parcel: ride.parcel,
-          courierVehicle: ride.courierVehicle ?? null,
         }
       : {}),
     ...((ride.serviceType === 'courier' ||
@@ -1222,7 +1219,6 @@ export class RideService {
         'parcel',
         'stops',
         'shopping',
-        'courierVehicle',
       ]),
     );
 
@@ -1291,32 +1287,6 @@ export class RideService {
         400,
         'parcel is only valid for courier bookings.',
       );
-    }
-
-    // Ora Courier — optional sender-requested vehicle class (bike/car/
-    // rickshaw). Absent keeps legacy no-filter behaviour for old APKs.
-    let courierVehicle: CourierVehicle | undefined;
-    if (body.courierVehicle !== undefined) {
-      if (serviceType !== 'courier') {
-        throw new RideDomainError(
-          'VALIDATION_ERROR',
-          400,
-          'courierVehicle is only valid for courier bookings.',
-        );
-      }
-      if (
-        typeof body.courierVehicle !== 'string' ||
-        !(COURIER_VEHICLES as readonly string[]).includes(
-          body.courierVehicle,
-        )
-      ) {
-        throw new RideDomainError(
-          'VALIDATION_ERROR',
-          400,
-          `courierVehicle must be one of: ${COURIER_VEHICLES.join(', ')}.`,
-        );
-      }
-      courierVehicle = body.courierVehicle as CourierVehicle;
     }
 
     // Ora Courier v2 — stops itinerary. `buy_deliver` requires stops;
@@ -1498,7 +1468,6 @@ export class RideService {
       paymentIntentId: null,
       passengerCount,
       ...(parcel ? { parcel } : {}),
-      ...(courierVehicle ? { courierVehicle } : {}),
       // Ora Courier v2 — protocol stamp + itinerary. v1 (no stops) keeps the
       // OTP-era contract so the shipped APK continues to work.
       ...(stops
@@ -1578,8 +1547,20 @@ export class RideService {
           );
         }
 
+        // DR-008 — one active ride per passenger. Pointer-doc check
+        // (race-safe) + legacy query fallback for pre-pointer rides.
+        // Runs after the idem check so replays never see a 409.
+        await assertNoActiveRideTx(tx, this.db, input.caller.uid);
+
         const rideRef = this.db.collection(RIDES).doc(rideId);
         tx.set(rideRef, ride);
+        writeActiveRidePointerTx(
+          tx,
+          this.db,
+          input.caller.uid,
+          rideId,
+          nowIso,
+        );
         tx.set(idemRef, {
           idempotencyKey,
           requestHash,
@@ -1666,7 +1647,8 @@ export class RideService {
   }> {
     const actor = await loadActor(this.db, input.caller.uid);
     const parsed = parseRideListQuery(input.query);
-    const isDriverEligible = isDeliveryEligible(actor);
+    const isDriverEligible =
+      actor.role === 'driver' && actor.driverStatus === 'approved';
     let queryRole: RideListQueryRole;
     if (parsed.as === 'driver') {
       if (!isDriverEligible) {
@@ -1769,7 +1751,7 @@ export class RideService {
     };
   }> {
     const actor = await loadActor(this.db, input.caller.uid);
-    assertDeliveryEligible(actor);
+    assertDriverEligible(actor);
 
     const parsed = parseOpenDiscoveryQuery(input.query);
     const binding = discoveryBinding({
@@ -1862,7 +1844,7 @@ export class RideService {
   }): Promise<{ httpStatus: number; body: unknown }> {
     const idempotencyKey = requireIdempotencyKey(input.idempotencyKeyHeader);
     const actor = await loadActor(this.db, input.caller.uid);
-    assertDeliveryEligible(actor);
+    assertDriverEligible(actor);
 
     const body = rejectUnknownKeys(
       input.body,
@@ -1883,7 +1865,6 @@ export class RideService {
     }
 
     const type = body.type as OfferType;
-
     if (type !== 'PASSENGER_PRICE_ACCEPTED' && type !== 'DRIVER_COUNTEROFFER') {
       throw new RideDomainError(
         'VALIDATION_ERROR',
@@ -1957,25 +1938,6 @@ export class RideService {
             409,
             'Ride offer window has expired.',
           );
-        }
-
-        // Ora Courier — sender-requested vehicle class is authoritative and
-        // checked before the busy gate: a driver who can never do this job
-        // gets the clearer mismatch error.
-        if (ride.serviceType === 'courier' && ride.courierVehicle) {
-          const driverSnap = await tx.get(
-            this.db.collection('drivers').doc(input.caller.uid),
-          );
-          const driverDoc = driverSnap.exists
-            ? (driverSnap.data() as Record<string, unknown>)
-            : null;
-          if (driverCourierVehicle(driverDoc) !== ride.courierVehicle) {
-            throw new RideDomainError(
-              'DRIVER_VEHICLE_MISMATCH',
-              422,
-              `This courier request needs a ${ride.courierVehicle}.`,
-            );
-          }
         }
 
         // Driver may not create offers while already assigned on another ride.
@@ -2508,18 +2470,11 @@ export class RideService {
           );
         }
         const driver = driverSnap.data() ?? {};
-        const driverCargoApp = ((driver.vendorApplications ?? {}) as Record<
-          string,
-          unknown
-        >)['cargo'] as Record<string, unknown> | undefined;
-        const driverEligible =
-          (driver.role === 'driver' &&
-            driver.driverStatus === 'approved') ||
-          driverCargoApp?.['status'] === 'approved';
         if (
           driver.banned === true ||
           driver.isActive === false ||
-          !driverEligible
+          driver.role !== 'driver' ||
+          driver.driverStatus !== 'approved'
         ) {
           throw new RideDomainError(
             'DRIVER_NOT_ELIGIBLE',
@@ -2564,21 +2519,11 @@ export class RideService {
             policyDoc = parseFeePolicyDoc(GLOBAL_FEE_POLICY_ID, snap.data());
           }
         }
-        // Mutual exclusion (P0): read the driver commission bps inside the
-        // tx so a non-zero feePolicies doc can never double-charge alongside
-        // the shared-wallet commission — the snapshot then records
-        // SUPERSEDED_BY_COMMISSION and the platform fee stays 0.
-        const commissionBps = await walletCommissionBpsInsideTx(
-          this.db,
-          tx,
-          'driver',
-        );
         const payout = derivePayoutSnapshot({
           fareMinor: offer.amountMinor,
           currency: offer.currency,
           policy: policyDoc,
           capturedAt: nowIso,
-          walletCommissionBps: commissionBps,
         });
 
         const nextVersion = ride.version + 1;
@@ -2774,6 +2719,12 @@ export class RideService {
           throw new RideDomainError('RIDE_NOT_FOUND', 404, 'Ride not found.');
         }
         const ride = rideSnap.data() as RideDoc;
+        // DR-008 — read-phase pointer fetch (all reads precede writes).
+        const activeRidePointerSnap = await readActiveRidePointerTx(
+          tx,
+          this.db,
+          ride.passengerId,
+        );
 
         if (ride.state === 'CANCELLED') {
           const isOwner =
@@ -2927,6 +2878,14 @@ export class RideService {
           cancellationFeeMinor: 0,
           updatedAt: nowIso,
         });
+        // DR-008 — release the passenger's active-ride pointer in-tx.
+        clearActiveRidePointerIfMatchTx(
+          tx,
+          this.db,
+          ride.passengerId,
+          input.rideId,
+          activeRidePointerSnap,
+        );
 
         for (const doc of pendingOfferDocs) {
           const pendingOffer = doc.data;
@@ -3346,6 +3305,10 @@ export class RideService {
           throw new RideDomainError('RIDE_NOT_FOUND', 404, 'Ride not found.');
         }
         const ride = rideSnap.data() as RideDoc;
+        // DR-008 — pointer read only for terminal targets (read phase).
+        const activeRidePointerSnap = isTerminalRideState(input.toState)
+          ? await readActiveRidePointerTx(tx, this.db, ride.passengerId)
+          : null;
 
         if (ride.assignedDriverId !== input.caller.uid) {
           throw new RideDomainError(
@@ -3488,34 +3451,17 @@ export class RideService {
           patch.pickupPhotoUrl = pickupPhotoUrl;
         }
 
-        // Shared partner wallet — commission settles inside the completion
-        // transaction so the ledger write is atomic with RIDE_COMPLETED.
-        // Base = delivery fare only (courier shopping totals pass through to
-        // the customer and are never partner income). Exactly-once via the
-        // deterministic ledger id; negative balances allowed by policy.
-        if (input.toState === 'RIDE_COMPLETED' && ride.assignedDriverId) {
-          const charge = await chargeCommissionInsideTx(this.db, tx, {
-            uid: ride.assignedDriverId,
-            role: 'driver',
-            sourceType: 'ride',
-            sourceId: input.rideId,
-            grossMinor:
-              ride.settlement?.deliveryFareMinor ?? ride.agreedFareMinor ?? 0,
-            description: `Commission — ride ${input.rideId}`,
-          }, now);
-          if (charge) {
-            patch.commission = {
-              points: charge.commissionPoints,
-              amountMinor: charge.commissionMinor,
-              grossMinor: charge.grossMinor,
-              bps: charge.bps,
-              ledgerEntryId: charge.entryId,
-              chargedAt: nowIso,
-            };
-          }
-        }
-
         tx.update(rideRef, patch);
+        // DR-008 — release pointer when this transition is terminal.
+        if (activeRidePointerSnap) {
+          clearActiveRidePointerIfMatchTx(
+            tx,
+            this.db,
+            ride.passengerId,
+            input.rideId,
+            activeRidePointerSnap,
+          );
+        }
 
         const arrivedAtValue =
           input.setArrivedAt && ride.arrivedAt == null
@@ -3681,15 +3627,6 @@ export class RideService {
         data: Record<string, unknown>;
       };
     };
-    /** Optional async settlement hook — runs inside the transaction after
-     * `apply` (so completion flags set by apply are visible) and before the
-     * ride update commits. Used for the wallet commission charge. */
-    settleInTx?: (ctx: {
-      tx: FirebaseFirestore.Transaction;
-      ride: RideDoc;
-      now: Date;
-      nowIso: string;
-    }) => Promise<void>;
   }): Promise<{ httpStatus: number; body: unknown }> {
     const idempotencyKey = requireIdempotencyKey(input.idempotencyKeyHeader);
     const body = rejectUnknownKeys(input.body ?? {}, input.allowedKeys);
@@ -3751,6 +3688,13 @@ export class RideService {
         }
         const ride = rideSnap.data() as RideDoc;
         viewer = input.authorize(ride);
+        // DR-008 — pointer read in read phase; released below only when
+        // the applied patch lands the ride in a terminal state.
+        const activeRidePointerSnap = await readActiveRidePointerTx(
+          tx,
+          this.db,
+          ride.passengerId,
+        );
 
         if (expectedVersion != null && ride.version !== expectedVersion) {
           throw new RideDomainError(
@@ -3761,15 +3705,28 @@ export class RideService {
         }
 
         const applied = input.apply({ ride, body, now, nowIso });
-        // Settlement hook (wallet commission) — reads happen before the
-        // ride write below, keeping Firestore's reads-before-writes rule.
-        await input.settleInTx?.({ tx, ride, now, nowIso });
         const nextVersion = ride.version + 1;
         tx.update(rideRef, {
           ...applied.patch,
           version: nextVersion,
           updatedAt: nowIso,
         });
+        // DR-008 — courier v2 can land terminal states via patch.state
+        // (e.g. RIDE_COMPLETED on final stop); release the pointer only
+        // for explicit terminal outcomes.
+        const resultingState =
+          typeof applied.patch.state === 'string'
+            ? applied.patch.state
+            : ride.state;
+        if (isTerminalRideState(resultingState)) {
+          clearActiveRidePointerIfMatchTx(
+            tx,
+            this.db,
+            ride.passengerId,
+            input.rideId,
+            activeRidePointerSnap,
+          );
+        }
         if (applied.extraWrite) {
           tx.set(
             this.db
@@ -4203,20 +4160,6 @@ export class RideService {
             purchaseTotalMinor: purchase?.totalMinor ?? null,
           },
         };
-      },
-      // Wallet commission settles in the same transaction when the stop
-      // sequence completes the ride (apply() sets the flag first).
-      settleInTx: async ({ tx, ride, now }) => {
-        if (!completedRide || !ride.assignedDriverId) return;
-        await chargeCommissionInsideTx(this.db, tx, {
-          uid: ride.assignedDriverId,
-          role: 'driver',
-          sourceType: 'ride',
-          sourceId: input.rideId,
-          grossMinor:
-            ride.settlement?.deliveryFareMinor ?? ride.agreedFareMinor ?? 0,
-          description: `Commission — ride ${input.rideId}`,
-        }, now);
       },
     });
 
@@ -4942,6 +4885,12 @@ export class RideService {
           throw new RideDomainError('RIDE_NOT_FOUND', 404, 'Ride not found.');
         }
         const ride = rideSnap.data() as RideDoc;
+        // DR-008 — pointer read in read phase; RIDE_CLOSED is terminal.
+        const activeRidePointerSnap = await readActiveRidePointerTx(
+          tx,
+          this.db,
+          ride.passengerId,
+        );
 
         const isPassenger = ride.passengerId === input.caller.uid;
         const isAssignedDriver = ride.assignedDriverId === input.caller.uid;
@@ -4989,6 +4938,14 @@ export class RideService {
           closedAt: nowIso,
           updatedAt: nowIso,
         });
+        // DR-008 — release the passenger's active-ride pointer in-tx.
+        clearActiveRidePointerIfMatchTx(
+          tx,
+          this.db,
+          ride.passengerId,
+          input.rideId,
+          activeRidePointerSnap,
+        );
 
         const updated: RideDoc = {
           ...ride,
@@ -5114,6 +5071,12 @@ export class RideService {
           .where('status', '==', 'PENDING')
           .limit(MAX_OFFERS_SUPERSEDE_IN_TXN),
       );
+      // DR-008 — pointer read in read phase; EXPIRED is terminal.
+      const activeRidePointerSnap = await readActiveRidePointerTx(
+        tx,
+        this.db,
+        ride.passengerId,
+      );
 
       assertExpirable(ride.state);
 
@@ -5124,6 +5087,14 @@ export class RideService {
         version: nextVersion,
         updatedAt: nowIso,
       });
+      // DR-008 — release the passenger's active-ride pointer in-tx.
+      clearActiveRidePointerIfMatchTx(
+        tx,
+        this.db,
+        ride.passengerId,
+        input.rideId,
+        activeRidePointerSnap,
+      );
 
       const eventId = randomUUID();
       tx.set(this.db.collection(OUTBOX).doc(eventId), {
@@ -5426,12 +5397,27 @@ export class RideService {
         };
       }
 
+      // DR-008 — pointer read in read phase; NO_SHOW is terminal.
+      const activeRidePointerSnap = await readActiveRidePointerTx(
+        tx,
+        this.db,
+        ride.passengerId,
+      );
+
       const nextVersion = ride.version + 1;
       tx.update(rideRef, {
         state: 'NO_SHOW',
         version: nextVersion,
         updatedAt: nowIso,
       });
+      // DR-008 — release the passenger's active-ride pointer in-tx.
+      clearActiveRidePointerIfMatchTx(
+        tx,
+        this.db,
+        ride.passengerId,
+        input.rideId,
+        activeRidePointerSnap,
+      );
 
       const eventId = randomUUID();
       tx.set(this.db.collection(OUTBOX).doc(eventId), {
