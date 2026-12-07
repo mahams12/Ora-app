@@ -30,6 +30,7 @@ import '../../features/auth/domain/use_cases/resend_otp_use_case.dart';
 import '../../features/auth/domain/use_cases/resolve_auth_profile_use_case.dart';
 import '../../features/auth/domain/use_cases/restore_session_use_case.dart';
 import '../../features/auth/domain/use_cases/submit_vendor_application_use_case.dart';
+import '../../features/auth/domain/use_cases/submit_vendor_onboarding_use_case.dart';
 import '../../features/auth/domain/use_cases/switch_mode_use_case.dart';
 import '../../features/auth/domain/use_cases/update_display_name_use_case.dart';
 import '../../features/auth/domain/use_cases/update_profile_use_case.dart';
@@ -467,6 +468,13 @@ final switchModeUseCaseProvider = Provider<SwitchModeUseCase>(
 final submitVendorApplicationUseCaseProvider =
     Provider<SubmitVendorApplicationUseCase>(
       (ref) => SubmitVendorApplicationUseCase(
+        ref.watch(authRepositoryProvider),
+      ),
+    );
+
+final submitVendorOnboardingUseCaseProvider =
+    Provider<SubmitVendorOnboardingUseCase>(
+      (ref) => SubmitVendorOnboardingUseCase(
         ref.watch(authRepositoryProvider),
       ),
     );

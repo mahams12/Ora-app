@@ -38,6 +38,8 @@ pauses until it's back. Just ask the dev team.
 
 ## For the operator (dev Mac)
 
+**Read first:** `docs/operations/local-first-development.md` — the single approved local-first workflow with enforced production-write safeguards.
+
 Everything must keep running on this Mac:
 
 ```bash

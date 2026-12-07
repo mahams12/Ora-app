@@ -402,16 +402,6 @@ class _HomeShellViewState extends ConsumerState<HomeShellView> {
             onTap: () => _selectPage(PassengerShellPage.rides),
           ),
           OraDrawerItem(
-            title: 'My bookings',
-            icon: Icons.event_note_rounded,
-            iconBackground: OraColors.primaryMuted,
-            iconColor: OraColors.gold,
-            onTap: () {
-              _closeDrawer();
-              context.push(AppRoutes.myBookings);
-            },
-          ),
-          OraDrawerItem(
             title: 'Refer & earn',
             icon: Icons.card_giftcard_rounded,
             iconBackground: OraColors.primaryMuted,

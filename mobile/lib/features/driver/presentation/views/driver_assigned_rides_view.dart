@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -221,7 +220,7 @@ class _Body extends StatelessWidget {
         physics: const AlwaysScrollableScrollPhysics(
           parent: BouncingScrollPhysics(),
         ),
-        scrollCacheExtent: const ScrollCacheExtent.pixels(480),
+        cacheExtent: 480,
         padding: EdgeInsets.fromLTRB(
           padding,
           OraSpacing.sm,

@@ -194,6 +194,9 @@ void main() {
     router.go(AppRoutes.rentalRegistration);
     await _settle(tester);
 
+    await _enter(tester, 'rental-full-name', 'Ayesha Khan');
+    await _enter(tester, 'rental-contact-number', '03001234567');
+    await _enter(tester, 'rental-cnic-number', '35202-1234567-1');
     await _enter(tester, 'rental-address', 'Gulberg III, Lahore');
     await _pick(tester, 'rental-property-type', 'Guest House');
     await _enter(tester, 'rental-property-name', 'Grand View Stay');

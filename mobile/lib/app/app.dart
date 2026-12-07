@@ -9,6 +9,7 @@ import 'di/providers.dart';
 import 'router/app_router.dart';
 import 'theme/ora_colors.dart';
 import 'theme/ora_theme.dart';
+import '../features/marketplace/data/listing_image_cache.dart';
 
 class OraApp extends ConsumerStatefulWidget {
   const OraApp({super.key});
@@ -17,8 +18,28 @@ class OraApp extends ConsumerStatefulWidget {
   ConsumerState<OraApp> createState() => _OraAppState();
 }
 
-class _OraAppState extends ConsumerState<OraApp> {
+class _OraAppState extends ConsumerState<OraApp> with WidgetsBindingObserver {
   var _dispatchFcmStarted = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didHaveMemoryPressure() {
+    // Drop the decoded-image memory layer under pressure — disk entries
+    // survive, so recovery is a cheap file read rather than a crash.
+    ListingImageCache.instance.handleMemoryPressure();
+    imageCache.clear();
+  }
 
   @override
   Widget build(BuildContext context) {

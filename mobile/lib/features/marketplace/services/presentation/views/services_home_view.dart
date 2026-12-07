@@ -111,7 +111,8 @@ class _ServicesHomeViewState extends ConsumerState<ServicesHomeView> {
                               const PublishedQuery(type: 'service'),
                             ),
                           )
-                          .value ??
+                          .value
+                          ?.items ??
                       const <MarketplaceListing>[])
                   .take(4)
                   .toList();

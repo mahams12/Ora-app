@@ -20,7 +20,7 @@ function handleError(
   fallback: string,
 ): void {
   if (err instanceof WalletError) {
-    sendApiError(req, res, err.httpStatus, err.code, err.message);
+    sendApiError(req, res, err.httpStatus, err.code, err.message, err.details);
     return;
   }
   logSafe(`${op}_failed`, {
@@ -83,6 +83,7 @@ export function createWalletRouter(db: Firestore): Router {
           minorPerPoint: wallet.config.minorPerPoint,
           commissionBps: wallet.config.commissionBps,
           lowBalanceWarnMinor: wallet.config.lowBalanceWarnMinor,
+          rentalListingFeePoints: wallet.config.rentalListingFeePoints,
         },
       });
     } catch (err) {

@@ -54,8 +54,12 @@ export interface MarketplaceListing {
   location: string;
   /** Per-type dynamic fields (amenities, capacity, availability…). */
   details: Record<string, unknown>;
-  /** Data-URL photos, bounded count + total bytes. */
+  /** Data-URL photos, bounded count + total bytes. Detail-only — browse
+   * payloads strip these and carry coverThumb instead. */
   photos: string[];
+  /** Small client-generated cover thumbnail for browse cards — keeps list
+   * payloads light. Null for listings written before thumbs existed. */
+  coverThumb?: string | null;
   contactNumber: string;
   status: ListingStatus;
   createdAt: string;

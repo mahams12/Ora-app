@@ -46,6 +46,7 @@ class AppRoutes {
   static const rentalVendorHome = '/rental-vendor';
   static const rentalVendorPost = '/rental-vendor/post-property';
   static const vendorBookingsRental = '/rental-vendor/bookings';
+  static const vendorInquiriesRental = '/rental-vendor/inquiries';
 
   /// Shared partner wallet under the rental-vendor area.
   static const rentalVendorWallet = '/rental-vendor/wallet';
@@ -54,6 +55,14 @@ class AppRoutes {
 
   /// Customer marketplace bookings/requests history.
   static const myBookings = '/bookings';
+
+  /// Customer rental stays (STEP 6 bookings) + inquiry threads.
+  static const myStays = '/bookings/stays';
+  static const myInquiries = '/inquiries';
+  static const inquiryThread = '/inquiries/:threadId';
+
+  static String rentalInquiryPath(String threadId) =>
+      '/inquiries/${Uri.encodeComponent(threadId)}';
 
   /// Passenger's ride services hub.
   static const ridesHub = '/rides';

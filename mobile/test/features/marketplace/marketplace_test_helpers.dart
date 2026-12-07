@@ -40,16 +40,18 @@ Future<GoRouter> pumpMarketplaceRoute(
         catalogueProvider.overrideWith((ref) async => catalogue),
         demoListingsEnabledProvider.overrideWithValue(demoListingsEnabled),
         publishedListingsProvider.overrideWith(
-          (ref, query) async => publishedListings
-              .where(
-                (listing) =>
-                    listing.type == query.type &&
-                    (query.categoryId == null ||
-                        listing.categoryId == query.categoryId) &&
-                    (query.subcategoryId == null ||
-                        listing.subcategoryId == query.subcategoryId),
-              )
-              .toList(),
+          (ref, query) async => ListingPage(
+            items: publishedListings
+                .where(
+                  (listing) =>
+                      listing.type == query.type &&
+                      (query.categoryId == null ||
+                          listing.categoryId == query.categoryId) &&
+                      (query.subcategoryId == null ||
+                          listing.subcategoryId == query.subcategoryId),
+                )
+                .toList(),
+          ),
         ),
         recentActivityStorageProvider.overrideWithValue(
           InMemoryRecentActivityStorage(),

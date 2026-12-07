@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../marketplace/rental/presentation/views/rental_chat_view.dart';
 
 import '../../../../app/router/routes.dart';
 import '../../../../app/theme/ora_colors.dart';
@@ -17,18 +18,15 @@ import '../../../marketplace/presentation/widgets/vendor_listing_manage_card.dar
 import '../../../vendor/presentation/widgets/vendor_ui_kit.dart';
 
 /// Rental vendor home — "ORA Rental Vendor" landing for an approved
-/// rental provider: hero, real listings from /v1/vendor/listings and the
-/// Post a Rental Property entry that publishes onto the passenger Rental
-/// pages.
+/// rental provider: hero, real listings from /v1/marketplace/rental/mine
+/// and the Post a Rental Property entry that publishes directly onto the
+/// passenger Rental pages (approved hosts need no per-listing review).
 class RentalVendorHomeView extends ConsumerWidget {
   const RentalVendorHomeView({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final listings = ref.watch(myListingsProvider('rental'));
-    final bookings = ref.watch(
-      bookingsProvider(const BookingsQuery(role: 'vendor', type: 'rental')),
-    );
     final catalogue = ref.watch(catalogueProvider).value;
 
     return Scaffold(
@@ -59,28 +57,31 @@ class RentalVendorHomeView extends ConsumerWidget {
                 ),
                 children: [
                   const SizedBox(height: OraSpacing.sm),
-                  _VendorStatRow(
-                    listings: listings.value ?? const [],
-                    bookingCount: bookings.value?.length ?? 0,
-                  ),
+                  _VendorStatRow(listings: listings.value ?? const []),
                   const SizedBox(height: OraSpacing.sm),
                   Row(
                     children: [
                       Expanded(
                         child: OraButton(
-                          label: 'Bookings',
-                          trailingIcon: Icons.inbox_rounded,
+                          label: 'Messages',
+                          trailingIcon: Icons.chat_bubble_outline_rounded,
                           variant: OraButtonVariant.secondary,
-                          onPressed: () =>
-                              context.push(AppRoutes.vendorBookingsRental),
+                          onPressed: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => const RentalChatInboxView(
+                                  role: 'vendor',
+                                ),
+                              ),
+                            );
+                          },
                         ),
                       ),
                       const SizedBox(width: OraSpacing.sm),
                       Expanded(
                         child: OraButton(
                           label: 'Wallet',
-                          trailingIcon:
-                              Icons.account_balance_wallet_rounded,
+                          trailingIcon: Icons.account_balance_wallet_rounded,
                           variant: OraButtonVariant.secondary,
                           onPressed: () =>
                               context.push(AppRoutes.rentalVendorWallet),
@@ -88,6 +89,8 @@ class RentalVendorHomeView extends ConsumerWidget {
                       ),
                     ],
                   ),
+                  const SizedBox(height: OraSpacing.sm),
+                  const _PassengerSwitchCard(),
                   const SizedBox(height: OraSpacing.lg),
                   Row(
                     children: [
@@ -147,8 +150,6 @@ class RentalVendorHomeView extends ConsumerWidget {
                     trailingIcon: Icons.arrow_forward_rounded,
                     onPressed: () => context.push(AppRoutes.rentalVendorPost),
                   ),
-                  const SizedBox(height: OraSpacing.lg),
-                  const _PassengerSwitchCard(),
                 ],
               ),
             ),
@@ -199,10 +200,9 @@ class _ErrorCard extends StatelessWidget {
 }
 
 class _VendorStatRow extends StatelessWidget {
-  const _VendorStatRow({required this.listings, required this.bookingCount});
+  const _VendorStatRow({required this.listings});
 
   final List<MarketplaceListing> listings;
-  final int bookingCount;
 
   @override
   Widget build(BuildContext context) {
@@ -226,14 +226,6 @@ class _VendorStatRow extends StatelessWidget {
             icon: Icons.photo_library_rounded,
             value: '$photos',
             label: 'Photos',
-          ),
-        ),
-        const SizedBox(width: OraSpacing.sm),
-        Expanded(
-          child: _VendorStatCard(
-            icon: Icons.event_note_rounded,
-            value: '$bookingCount',
-            label: 'Bookings',
           ),
         ),
       ],

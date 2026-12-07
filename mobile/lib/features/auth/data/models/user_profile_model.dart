@@ -35,23 +35,53 @@ class UserProfileModel {
       avatarData: json['avatarData'] as String?,
       vendorApplications: _parseVendorApplications(
         json['vendorApplications'],
+        vendorRoles: json['vendorRoles'],
       ),
     );
   }
 
   /// Flattens `{type: {status, submittedAt, reviewedAt?}}` → `{type: status}`.
   /// Only the status drives client gating; unknown types/statuses drop.
-  static Map<String, String> _parseVendorApplications(Object? raw) {
-    if (raw is! Map) return const {};
+  ///
+  /// The D-02 `vendors/{uid}_{kind}` model travels separately as
+  /// `vendorRoles: [{kind, status}]` and wins per-kind over the legacy
+  /// vendorApplications map (rental/service/logistics). Its waiting states
+  /// (`under_review`, `info_requested`) collapse to 'pending' — for gating
+  /// purposes they mean "application in flight, cannot resubmit from
+  /// scratch".
+  static Map<String, String> _parseVendorApplications(
+    Object? raw, {
+    Object? vendorRoles,
+  }) {
     const statuses = {'pending', 'approved', 'rejected', 'suspended'};
     final out = <String, String>{};
-    for (final entry in raw.entries) {
-      final key = entry.key;
-      final value = entry.value;
-      if (key is! String || value is! Map) continue;
-      final status = value['status'];
-      if (status is String && statuses.contains(status)) {
-        out[key] = status;
+    if (raw is Map) {
+      for (final entry in raw.entries) {
+        final key = entry.key;
+        final value = entry.value;
+        if (key is! String || value is! Map) continue;
+        final status = value['status'];
+        if (status is String && statuses.contains(status)) {
+          out[key] = status;
+        }
+      }
+    }
+    if (vendorRoles is List) {
+      for (final role in vendorRoles) {
+        if (role is! Map) continue;
+        var kind = role['kind'];
+        var status = role['status'];
+        if (status == 'under_review' || status == 'info_requested') {
+          status = 'pending';
+        }
+        // The D-02 model names the cargo vertical 'logistics'; the app's
+        // gating map keys on 'cargo'.
+        if (kind == 'logistics') kind = 'cargo';
+        if (kind is String &&
+            status is String &&
+            statuses.contains(status)) {
+          out[kind] = status;
+        }
       }
     }
     return out;

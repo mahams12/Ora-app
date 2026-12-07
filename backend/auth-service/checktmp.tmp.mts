@@ -1,0 +1,11 @@
+import { initializeApp, getApps, deleteApp } from 'firebase-admin/app';
+import { getFirestore } from 'firebase-admin/firestore';
+process.env.FIRESTORE_EMULATOR_HOST = '127.0.0.1:8181';
+const app = getApps().length ? getApps()[0] : initializeApp({ projectId: 'ora-app-d8112' });
+const db = getFirestore(app);
+const d = await db.collection('users').doc('xJko4ovEZWfhRb2PVhrASzdcBXQX').get();
+console.log('user doc exists:', d.exists);
+console.log(JSON.stringify(d.data(), null, 1).slice(0, 700));
+const w = await db.collection('walletAccounts').doc('xJko4ovEZWfhRb2PVhrASzdcBXQX').get();
+console.log('wallet exists:', w.exists, JSON.stringify(w.data() ?? {}).slice(0, 200));
+await deleteApp(app);

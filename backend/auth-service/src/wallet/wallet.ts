@@ -70,7 +70,24 @@ export function parseWalletConfig(raw: unknown): WalletConfig {
     raw.lowBalanceWarnMinor >= 0
       ? raw.lowBalanceWarnMinor
       : cfg.lowBalanceWarnMinor;
-  return { minorPerPoint, commissionBps: bps, lowBalanceWarnMinor };
+  const rentalListingFeePoints =
+    typeof raw.rentalListingFeePoints === 'number' &&
+    Number.isInteger(raw.rentalListingFeePoints) &&
+    raw.rentalListingFeePoints >= 0 &&
+    raw.rentalListingFeePoints <= 1_000_000
+      ? raw.rentalListingFeePoints
+      : cfg.rentalListingFeePoints;
+  return {
+    minorPerPoint,
+    commissionBps: bps,
+    lowBalanceWarnMinor,
+    rentalListingFeePoints,
+  };
+}
+
+/** Resolved wallet config — for admin display and vendor fee previews. */
+export async function loadWalletConfig(db: Firestore): Promise<WalletConfig> {
+  return loadConfig(db);
 }
 
 /**
@@ -585,6 +602,104 @@ export async function chargeCommissionInsideTx(
     bps,
     balanceAfterMinor,
   };
+}
+
+/**
+ * Flat per-operation listing fee for rental publish/edit. Unlike ride/booking
+ * settlement commission, this charge is NEVER allowed to take the balance
+ * negative — insufficient funds reject the whole operation (the caller runs
+ * inside the listing mutation's transaction, so the throw aborts the publish
+ * or edit atomically and no listing state changes).
+ *
+ * Exactly-once: the ledger entry id is deterministic per (listing, resulting
+ * version) supplied by the caller — a Firestore transaction retry reuses the
+ * same id, and a resubmitted publish hits the listing state machine guard
+ * before reaching here. Reads config + account FIRST (Firestore requires
+ * reads before writes).
+ *
+ * Fee of 0 (the launch default until an admin configures one) is a no-op:
+ * publish/edit proceed free of charge and nothing is written.
+ */
+export async function chargeListingFeeInsideTx(
+  db: Firestore,
+  tx: FirebaseFirestore.Transaction,
+  input: {
+    uid: string;
+    listingId: string;
+    /** Listing version resulting from this operation — makes the ledger
+     *  entry id deterministic per operation. */
+    resultingVersion: number;
+    operation: 'publish' | 'edit';
+    description: string;
+  },
+  now: Date,
+): Promise<{ entryId: string; feePoints: number; balanceAfterMinor: number } | null> {
+  const config = await loadConfig(db, tx);
+  const feePoints = config.rentalListingFeePoints;
+  if (feePoints <= 0) return null; // Fee disabled — never block publishing.
+  const feeMinor = feePoints * config.minorPerPoint;
+
+  const accountRef = db.collection(WALLET_ACCOUNTS).doc(input.uid);
+  const accountSnap = await tx.get(accountRef);
+  const nowIso = now.toISOString();
+  const account = accountSnap.exists
+    ? toAccount(input.uid, accountSnap.data() ?? {})
+    : ({
+        userId: input.uid,
+        balanceMinor: 0,
+        currency: 'PKR',
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        version: 0,
+      } satisfies WalletAccount);
+
+  if (account.balanceMinor < feeMinor) {
+    throw new WalletError(
+      'INSUFFICIENT_BALANCE',
+      402,
+      "Sorry! You don't have enough balance in your wallet to publish this listing. Please add points to your wallet and try again.",
+      {
+        requiredFeePoints: feePoints,
+        requiredFeeMinor: feeMinor,
+        balancePoints: Math.floor(account.balanceMinor / config.minorPerPoint),
+        balanceMinor: account.balanceMinor,
+        minorPerPoint: config.minorPerPoint,
+        operation: input.operation,
+      },
+    );
+  }
+
+  const balanceAfterMinor = account.balanceMinor - feeMinor;
+  const entryId = `listing-fee-${input.listingId}-v${input.resultingVersion}`;
+  const entry: WalletLedgerEntry = {
+    entryId,
+    accountId: input.uid,
+    userId: input.uid,
+    type: 'COMMISSION_DEBIT',
+    pointsDelta: -feePoints,
+    amountMinor: -feeMinor,
+    sourceType: 'listing',
+    sourceId: input.listingId,
+    role: 'rental',
+    balanceAfterMinor,
+    description: input.description,
+    status: 'POSTED',
+    idempotencyKey: entryId,
+    createdAt: nowIso,
+  };
+  tx.set(
+    db.collection(WALLET_LEDGER).doc(entryId),
+    entry as unknown as Record<string, unknown>,
+  );
+  tx.set(accountRef, {
+    userId: input.uid,
+    balanceMinor: balanceAfterMinor,
+    currency: 'PKR',
+    createdAt: account.createdAt || nowIso,
+    updatedAt: nowIso,
+    version: account.version + 1,
+  });
+  return { entryId, feePoints, balanceAfterMinor };
 }
 
 /**

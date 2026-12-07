@@ -21,6 +21,7 @@ import '../../../shared/widgets/marketplace_empty_state.dart';
 import '../../../shared/widgets/marketplace_search_field.dart';
 import '../../../shared/widgets/rental_listing_card.dart';
 import 'rental_filter_sheet.dart';
+import 'rental_property_detail_view.dart';
 
 class RentalHomeView extends ConsumerStatefulWidget {
   const RentalHomeView({super.key});
@@ -33,6 +34,40 @@ class _RentalHomeViewState extends ConsumerState<RentalHomeView> {
   String? _selectedCategoryId;
   String _query = '';
   RentalFilterState _filters = RentalFilterState();
+
+  /// Filter-sheet sort → browse API `sort` param.
+  static String? _sortParam(RentalSortOrder order) => switch (order) {
+    RentalSortOrder.relevance => 'newest',
+    RentalSortOrder.price => 'price_asc',
+    RentalSortOrder.rating => 'rating_desc',
+  };
+
+  /// Filter-sheet fields the browse API doesn't carry are applied locally:
+  /// price range, amenity subset, minimum rating and guest capacity.
+  bool _matchesLocalFilters(MarketplaceListing listing) {
+    final minPrice = int.tryParse(_filters.minimumPrice);
+    final maxPrice = int.tryParse(_filters.maximumPrice);
+    if (minPrice != null && listing.price < minPrice) return false;
+    if (maxPrice != null && listing.price > maxPrice) return false;
+    if (_filters.amenities.isNotEmpty) {
+      final have = {
+        for (final a in listing.amenities) a.trim().toLowerCase(),
+      };
+      for (final want in _filters.amenities) {
+        if (!have.contains(want.trim().toLowerCase())) return false;
+      }
+    }
+    final minRating = _filters.minimumRating;
+    if (minRating != null) {
+      final rating = (listing.details['ratingAvg'] as num?)?.toDouble() ?? 0;
+      if (rating < minRating) return false;
+    }
+    if (_filters.guests > 1) {
+      final maxGuests = (listing.details['maxGuests'] as num?)?.toInt();
+      if (maxGuests != null && maxGuests < _filters.guests) return false;
+    }
+    return true;
+  }
 
   Future<void> _openFilters(List<RentalCategory> categories) async {
     final result = await showModalBottomSheet<RentalFilterState>(
@@ -91,12 +126,22 @@ class _RentalHomeViewState extends ConsumerState<RentalHomeView> {
             for (final c in selectedCategories) c.id,
           };
           final published = ref.watch(
-            publishedListingsProvider(const PublishedQuery(type: 'rental')),
+            publishedListingsProvider(
+              PublishedQuery(
+                type: 'rental',
+                categoryId: _selectedCategoryId,
+                city: _filters.cityArea.isEmpty ? null : _filters.cityArea,
+                sort: _sortParam(_filters.sortOrder),
+              ),
+            ),
           );
           final vendorListings = [
             for (final listing
-                in published.value ?? const <MarketplaceListing>[])
-              if (selectedCategoryIds.contains(listing.categoryId)) listing,
+                in published.valueOrNull?.items ??
+                    const <MarketplaceListing>[])
+              if (selectedCategoryIds.contains(listing.categoryId) &&
+                  _matchesLocalFilters(listing))
+                listing,
           ].take(6).toList();
           final nearYouListings = demoEnabled && nearCategory != null
               ? demoRentalListings(nearCategory).take(3).toList()
@@ -143,8 +188,8 @@ class _RentalHomeViewState extends ConsumerState<RentalHomeView> {
                           if (_query.trim().isNotEmpty) ...[
                             const SizedBox(height: OraSpacing.xs),
                             Text(
-                              'Search is performed locally. No verified '
-                              'listings are available yet.',
+                              'Results match property types — open one to '
+                              'browse live listings inside it.',
                               style: OraTypography.caption(OraColors.textMuted),
                             ),
                           ],
@@ -312,15 +357,18 @@ class _RentalHomeViewState extends ConsumerState<RentalHomeView> {
                                             .take(3)
                                             .join(' · '),
                                         amenities: vendor.amenities,
-                                        tag: vendor.subcategoryName.isEmpty
-                                            ? null
-                                            : vendor.subcategoryName,
+                                        tag: _subcategoryTag(
+                                          categories,
+                                          vendor.subcategoryId,
+                                        ),
                                         isVerified: true,
                                       ),
-                                      onTap: () => context.push(
-                                        AppRoutes.rentalCategoryPath(
-                                          vendor.categoryId,
-                                          subcategoryId: vendor.subcategoryId,
+                                      onTap: () => openVendorRentalProperty(
+                                        context,
+                                        vendor,
+                                        subcategoryName: _subcategoryTag(
+                                          categories,
+                                          vendor.subcategoryId,
                                         ),
                                       ),
                                     );
@@ -356,20 +404,6 @@ class _RentalHomeViewState extends ConsumerState<RentalHomeView> {
                         ),
                       ),
                     ),
-                  if (_filters.cityArea.isNotEmpty ||
-                      _filters.minimumPrice.isNotEmpty ||
-                      _filters.maximumPrice.isNotEmpty ||
-                      _filters.amenities.isNotEmpty ||
-                      _filters.dateRange != null)
-                    SliverPadding(
-                      padding: EdgeInsets.symmetric(horizontal: padding),
-                      sliver: SliverToBoxAdapter(
-                        child: Text(
-                          'Filters are saved only on this device.',
-                          style: OraTypography.caption(OraColors.textMuted),
-                        ),
-                      ),
-                    ),
                   const SliverToBoxAdapter(
                     child: SizedBox(height: OraSpacing.xxl),
                   ),
@@ -381,6 +415,17 @@ class _RentalHomeViewState extends ConsumerState<RentalHomeView> {
       ),
     );
   }
+}
+
+/// Subcategory id ('houses', 'apartments_flats'…) → display name via the
+/// shared catalogue — the browse API returns the id only.
+String? _subcategoryTag(List<RentalCategory> categories, String subId) {
+  for (final category in categories) {
+    for (final sub in category.subcategories) {
+      if (sub.id == subId) return sub.name;
+    }
+  }
+  return null;
 }
 
 class _RentalHero extends StatelessWidget {

@@ -46,6 +46,7 @@ const LISTING_WRITE_KEYS = new Set([
   'location',
   'details',
   'photos',
+  'coverThumb',
   'contactNumber',
   'status',
 ]);
@@ -189,6 +190,26 @@ function normalizePhotos(value: unknown): string[] {
   return photos;
 }
 
+const MAX_COVER_THUMB_CHARS = 48 * 1024; // ≈36KB decoded — small card cover only
+
+function normalizeCoverThumb(value: unknown): string | null {
+  if (value === undefined || value === null) return null;
+  if (
+    typeof value !== 'string' ||
+    !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(value)
+  ) {
+    err('VALIDATION_ERROR', 400, 'coverThumb must be a base64 image data URL.');
+  }
+  if (value.length > MAX_COVER_THUMB_CHARS) {
+    err(
+      'VALIDATION_ERROR',
+      400,
+      'coverThumb exceeds the 36KB limit — it must be a small thumbnail.',
+    );
+  }
+  return value;
+}
+
 interface NormalizedFields {
   categoryId: string;
   subcategoryId: string;
@@ -199,6 +220,7 @@ interface NormalizedFields {
   location: string;
   details: Record<string, unknown>;
   photos: string[];
+  coverThumb: string | null;
   contactNumber: string;
 }
 
@@ -225,6 +247,7 @@ function normalizeFields(
     location: requireString(body.location, 'location', LOCATION_MIN, LOCATION_MAX),
     details: normalizeDetails(body.details),
     photos: normalizePhotos(body.photos),
+    coverThumb: normalizeCoverThumb(body.coverThumb),
     contactNumber: requireString(
       body.contactNumber,
       'contactNumber',
@@ -294,6 +317,9 @@ function toListing(id: string, data: Record<string, unknown>): MarketplaceListin
     photos: Array.isArray(data.photos)
       ? data.photos.filter((p): p is string => typeof p === 'string')
       : [],
+    ...(typeof data.coverThumb === 'string'
+      ? { coverThumb: data.coverThumb }
+      : {}),
     contactNumber: String(data.contactNumber),
     status: data.status as ListingStatus,
     createdAt: String(data.createdAt),
@@ -410,6 +436,7 @@ export async function updateListing(
       'location',
       'details',
       'photos',
+      'coverThumb',
       'contactNumber',
       'categoryId',
       'subcategoryId',
@@ -429,6 +456,8 @@ export async function updateListing(
         location: body.location ?? current.location,
         details: body.details !== undefined ? body.details : current.details,
         photos: body.photos !== undefined ? body.photos : current.photos,
+        coverThumb:
+          body.coverThumb !== undefined ? body.coverThumb : (current.coverThumb ?? null),
         contactNumber: body.contactNumber ?? current.contactNumber,
       };
       const fields = normalizeFields(merged, current.type);
@@ -531,6 +560,23 @@ export interface PublishedQuery {
   subcategoryId?: string;
   q?: string;
   limit: number;
+  cursor?: string;
+}
+
+/** Browse-card projection: everything a card needs, none of what it
+ * doesn't. Full photos are detail-only — browse carries the small
+ * coverThumb (falling back to the first photo for pre-thumb documents)
+ * plus a count so cards can badge galleries honestly. */
+export function toBrowseSummary(
+  listing: MarketplaceListing,
+): Record<string, unknown> {
+  const { photos, ...rest } = listing;
+  return {
+    ...rest,
+    photoCount: photos.length,
+    coverThumb:
+      listing.coverThumb ?? (photos.length > 0 ? photos[0] : null),
+  };
 }
 
 /** Customer discovery: published listings only, newest first. The `q`
@@ -550,10 +596,13 @@ export async function listPublishedListings(
   if (query.subcategoryId) {
     ref = ref.where('subcategoryId', '==', query.subcategoryId);
   }
-  const snap = await ref
-    .orderBy('publishedAt', 'desc')
-    .limit(MAX_LIST_LIMIT)
-    .get();
+  ref = ref.orderBy('publishedAt', 'desc');
+  if (query.cursor) {
+    // Keyset pagination — the cursor is the publishedAt of the last item
+    // of the previous page. ISO strings sort lexicographically.
+    ref = ref.startAfter(query.cursor) as FirebaseFirestore.Query;
+  }
+  const snap = await ref.limit(MAX_LIST_LIMIT).get();
   let listings = snap.docs.map((d) => toListing(d.id, d.data()));
   const q = query.q?.trim().toLowerCase();
   if (q) {

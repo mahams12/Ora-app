@@ -13,6 +13,7 @@ import {
   createMarketplaceRouter,
   createVendorListingsRouter,
 } from './marketplace/routes';
+import { createRentalMarketplaceRouter } from './marketplace/rental_routes';
 import {
   createInternalWalletRouter,
   createWalletRouter,
@@ -26,6 +27,8 @@ import { sendApiError } from './http/errors';
 import { createRequestIdMiddleware } from './http/request_id';
 import type { GeoProjectionService } from './geo/geo_projection';
 import type { GeoStoreClient } from './geo/types';
+import { createVendorsRouter } from './vendors/routes';
+import { createAdminRouter } from './admin/routes';
 import type { FcmSender } from './delivery/fcm_sender';
 import type { RoutingProvider } from './routing/types';
 import { createPricingRouter } from './pricing/routes';
@@ -114,10 +117,11 @@ export function createApp(options: CreateAppOptions) {
   app.set('trust proxy', 1);
   app.use(createRequestIdMiddleware());
   // Marketplace listing bodies carry base64 photo data URLs (bounded to
-  // ≤6 photos / ≤600KB total inside the service layer), so these mounts get
-  // a larger parser ahead of the global 32KB one.
+  // ≤6 photos / ≤600KB total + ≤32KB cover thumb inside the service layer),
+  // so these mounts get a larger parser ahead of the global 32KB one. The
+  // 1mb ceiling matches the worst-case validated listing document.
   app.use('/v1/vendor', express.json({ limit: '1mb' }));
-  app.use('/v1/marketplace', express.json({ limit: '256kb' }));
+  app.use('/v1/marketplace', express.json({ limit: '1mb' }));
   // Profile avatar uploads are base64 data URLs up to the validator's 400KB
   // cap — the global 32kb limit would reject them before validation.
   app.patch('/v1/auth/profile', express.json({ limit: '512kb' }));
@@ -215,6 +219,15 @@ export function createApp(options: CreateAppOptions) {
     createDeviceTokensRouter(options.db),
   );
 
+  // Marketplace vendor foundation (D-02): vendors/{uid}_{kind} onboarding,
+  // status, and self-edit. Vendor roles never enter users.role.
+  app.use(
+    '/v1/vendors',
+    requireAuth,
+    rateLimit,
+    createVendorsRouter(options.db),
+  );
+
   // Vendor marketplace: listing CRUD is per-role gated inside the service
   // layer (vendorApplications.{type} must be approved); customer discovery +
   // booking workflow live under /v1/marketplace.
@@ -224,12 +237,14 @@ export function createApp(options: CreateAppOptions) {
     rateLimit,
     createVendorListingsRouter(options.db),
   );
-  app.use(
-    '/v1/marketplace',
-    requireAuth,
-    rateLimit,
-    createMarketplaceRouter(options.db),
-  );
+  // Auth + rate limit applied once for both marketplace routers — stacking
+  // the middleware on each mount double-counted every rental request against
+  // the shared bucket, halving the intended per-user budget.
+  app.use('/v1/marketplace', requireAuth, rateLimit);
+  app.use('/v1/marketplace', createMarketplaceRouter(options.db));
+  // D-02 rental marketplace (vendors/{uid}_{kind}) — /rental/* + /catalogue
+  // paths; falls through the legacy router above.
+  app.use('/v1/marketplace', createRentalMarketplaceRouter(options.db));
 
   // Shared partner wallet — one account per UID across driver/cargo/rental/
   // service roles. Reads + pending top-up requests only; balance changes are
@@ -343,6 +358,43 @@ export function createApp(options: CreateAppOptions) {
         scheduler: dispatchTaskScheduler,
       },
     ),
+  );
+
+  /**
+   * /v1/admin — operator console API. CORS is scoped to this subtree and to
+   * the configured admin-web origins (local dev default).
+   */
+  const adminAllowedOrigins = (
+    process.env.ORA_ADMIN_CORS_ORIGINS ?? 'http://localhost:8100,http://127.0.0.1:8100'
+  )
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+  app.use('/v1/admin', (req, res, next) => {
+    const origin = req.header('Origin');
+    if (origin && adminAllowedOrigins.includes(origin)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader(
+        'Access-Control-Allow-Headers',
+        'Authorization, Content-Type, X-Firebase-AppCheck',
+      );
+      res.setHeader(
+        'Access-Control-Allow-Methods',
+        'GET, POST, PUT, PATCH, DELETE, OPTIONS',
+      );
+    }
+    if (req.method === 'OPTIONS') {
+      res.status(204).end();
+      return;
+    }
+    next();
+  });
+  app.use(
+    '/v1/admin',
+    requireAuth,
+    rateLimit,
+    createAdminRouter(options.db, options.auth, options.geoStore ?? null),
   );
 
   app.use((req, res) => {

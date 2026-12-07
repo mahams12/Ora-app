@@ -34,7 +34,7 @@ const _locations = [
 
 /// Rental host registration — host details, property info and the optional
 /// documents shown in the rentals registration design. Submits server-side
-/// via POST /v1/auth/vendor-application (status → pending).
+/// via POST /v1/vendors/onboarding (D-02 vendors/{uid}_rental → pending).
 class RentalRegistrationView extends ConsumerStatefulWidget {
   const RentalRegistrationView({super.key});
 
@@ -47,6 +47,7 @@ class _RentalRegistrationViewState
     extends ConsumerState<RentalRegistrationView> {
   late final TextEditingController _fullNameController;
   late final TextEditingController _contactController;
+  final _cnicController = TextEditingController();
   final _addressController = TextEditingController();
   final _propertyNameController = TextEditingController();
   final _detailsController = TextEditingController();
@@ -78,6 +79,7 @@ class _RentalRegistrationViewState
   void dispose() {
     _fullNameController.dispose();
     _contactController.dispose();
+    _cnicController.dispose();
     _addressController.dispose();
     _propertyNameController.dispose();
     _detailsController.dispose();
@@ -93,6 +95,9 @@ class _RentalRegistrationViewState
     }
     if (_contactController.text.trim().length < 7) {
       _errors['contactNumber'] = 'Enter a valid contact number.';
+    }
+    if (!RegExp(r'^\d{5}-?\d{7}-?\d$').hasMatch(_cnicController.text.trim())) {
+      _errors['cnicNumber'] = 'Enter CNIC as 35202-1234567-1.';
     }
     if (_addressController.text.trim().length < 4) {
       _errors['address'] = 'Enter your address.';
@@ -143,16 +148,27 @@ class _RentalRegistrationViewState
       _submitError = null;
     });
     try {
-      await ref.read(submitVendorApplicationUseCaseProvider).call(
-        type: 'rental',
-        details: {
-          'fullName': _fullNameController.text.trim(),
-          'contactNumber': _contactController.text.trim(),
-          'address': _addressController.text.trim(),
-          'propertyType': _propertyType ?? '',
-          'propertyName': _propertyNameController.text.trim(),
-          'location': _location ?? '',
-          'details': _detailsController.text.trim(),
+      // D-02 vendor model: vendors/{uid}_rental doc → pending until an
+      // admin approves it. The dashboard gate keys off vendorRoles in /me.
+      final location = _location ?? '';
+      final city = location.contains(',')
+          ? location.substring(location.lastIndexOf(',') + 1).trim()
+          : location;
+      final cnicDigits = _cnicController.text.trim().replaceAll('-', '');
+      await ref.read(submitVendorOnboardingUseCaseProvider).call(
+        body: {
+          'kind': 'rental',
+          'displayName': _fullNameController.text.trim(),
+          'businessName': _propertyNameController.text.trim(),
+          'city': city.isEmpty ? 'Other' : city,
+          'serviceAreas': [if (location.isNotEmpty) location],
+          'publicContactConsent': true,
+          'private': {
+            'legalName': _fullNameController.text.trim(),
+            'cnicNumber':
+                '${cnicDigits.substring(0, 5)}-${cnicDigits.substring(5, 12)}-${cnicDigits.substring(12)}',
+            'phone': _contactController.text.trim(),
+          },
         },
       );
       await ref
@@ -208,6 +224,7 @@ class _RentalRegistrationViewState
     final errorField = switch (field) {
       'full-name' => 'fullName',
       'contact-number' => 'contactNumber',
+      'cnic-number' => 'cnicNumber',
       'address' => 'address',
       'property-name' => 'propertyName',
       _ => field,
@@ -287,6 +304,15 @@ class _RentalRegistrationViewState
                     hint: '0300 1234567',
                     keyboardType: TextInputType.phone,
                     verified: _contactController.text.trim().isNotEmpty,
+                  ),
+                  const SizedBox(height: OraSpacing.sm),
+                  _field(
+                    field: 'cnic-number',
+                    icon: Icons.badge_outlined,
+                    label: 'CNIC Number *',
+                    controller: _cnicController,
+                    hint: '35202-1234567-1',
+                    keyboardType: TextInputType.number,
                   ),
                 ],
               ),

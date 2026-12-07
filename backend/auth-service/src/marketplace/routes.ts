@@ -18,6 +18,7 @@ import {
   getPublishedListing,
   listOwnListings,
   listPublishedListings,
+  toBrowseSummary,
   updateListing,
 } from './listings';
 import { MarketplaceError } from './types';
@@ -168,6 +169,10 @@ export function createMarketplaceRouter(db: Firestore): Router {
       return;
     }
     try {
+      const limit =
+        typeof req.query.limit === 'string'
+          ? Math.max(1, Math.min(Number(req.query.limit) || 20, 50))
+          : 20;
       const listings = await listPublishedListings(db, {
         type: type as VendorType,
         categoryId:
@@ -179,12 +184,18 @@ export function createMarketplaceRouter(db: Firestore): Router {
             ? req.query.subcategoryId
             : undefined,
         q: typeof req.query.q === 'string' ? req.query.q : undefined,
-        limit:
-          typeof req.query.limit === 'string'
-            ? Math.max(1, Math.min(Number(req.query.limit) || 20, 50))
-            : 20,
+        limit,
+        cursor:
+          typeof req.query.cursor === 'string' ? req.query.cursor : undefined,
       });
-      res.status(200).json({ listings });
+      // Browse responses never carry full photos — cards render the small
+      // coverThumb; the gallery loads when someone actually opens a detail.
+      const summaries = listings.map(toBrowseSummary);
+      const nextCursor =
+        listings.length === limit
+          ? (listings[listings.length - 1].publishedAt ?? null)
+          : null;
+      res.status(200).json({ listings: summaries, nextCursor });
     } catch (err) {
       handleError(req, res, 'marketplace_list', err, 'Failed to load listings.');
     }

@@ -197,7 +197,7 @@ void main() {
     await tester.tap(find.text('Contact').first);
     await tester.pumpAndSettle();
     expect(
-      find.text('Booking opens soon — this is sample data, nothing is booked.'),
+      find.text('Sample listing — in the live marketplace you contact the host directly by call or chat. No booking, no payment in-app.'),
       findsOneWidget,
     );
   });
@@ -418,7 +418,7 @@ void main() {
     await tester.tap(find.byTooltip('Open sample listing').first);
     await tester.pumpAndSettle();
     expect(
-      find.text('Booking opens soon — this is sample data, nothing is booked.'),
+      find.text('Sample listing — in the live marketplace you contact the host directly by call or chat. No booking, no payment in-app.'),
       findsOneWidget,
     );
   });

@@ -45,13 +45,17 @@ class RentalFilterSheet extends StatefulWidget {
 }
 
 class _RentalFilterSheetState extends State<RentalFilterSheet> {
+  // Same vocabulary the vendor post form offers — matching is exact
+  // (case-insensitive) against stored listing amenities.
   static const _amenityOptions = [
     'Wi-Fi',
-    'Kitchen',
+    'AC',
     'Parking',
-    'Air conditioning',
-    'Pet-friendly',
-    'Washer',
+    'Furnished',
+    'Kitchen',
+    'TV',
+    'Security',
+    'Laundry',
   ];
 
   late final TextEditingController _cityArea = TextEditingController(

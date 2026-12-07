@@ -15,6 +15,7 @@ import {
 import { DispatchWaveService } from '../rides/dispatch_wave_service';
 import { DispatchFcmProjector } from '../delivery/dispatch_fcm_projector';
 import { RideStateFcmProjector } from '../delivery/ride_state_fcm_projector';
+import { MarketplaceFcmProjector } from '../delivery/marketplace_fcm_projector';
 import type { FcmSender } from '../delivery/fcm_sender';
 import { createNullFcmSender } from '../delivery/fcm_sender';
 import type { GeoStoreClient } from '../geo/types';
@@ -43,6 +44,7 @@ export function createInternalRouter(
   const fcmSender = fcm ?? createNullFcmSender();
   const dispatchFcm = new DispatchFcmProjector(db, fcmSender);
   const rideStateFcm = new RideStateFcmProjector(db, fcmSender);
+  const marketplaceFcm = new MarketplaceFcmProjector(db, fcmSender);
   const expiresAtCleanup = new ExpiresAtCleanupService(db, streamStore);
 
   router.post('/rides/expire-sweep', async (req, res) => {
@@ -393,6 +395,59 @@ export function createInternalRouter(
     } catch (err) {
       logSafe('RS_RIDE_FCM_SWEEP', {
         operation: 'RS_RIDE_FCM_SWEEP',
+        requestId: getRequestId(req),
+        durationMs: Date.now() - started,
+        errorCode: err instanceof RideDomainError ? err.code : 'INTERNAL',
+      });
+      sendRideDomainError(req, res, err);
+    }
+  });
+
+  /**
+   * STEP 6 — outbox→FCM projector for rental booking + inquiry nudges.
+   * Emits identifiers-only RENTAL_UPDATE pushes; recipients resolved
+   * server-side from the booking/inquiry doc (the non-acting party).
+   */
+  router.post('/outbox/marketplace-fcm-sweep', async (req, res) => {
+    const started = Date.now();
+    const limitRaw = req.query.limit;
+    let limit: number | undefined;
+    if (limitRaw != null) {
+      const parsed = Number(String(limitRaw));
+      if (!Number.isInteger(parsed) || parsed < 1) {
+        sendApiError(
+          req,
+          res,
+          400,
+          'VALIDATION_ERROR',
+          'limit must be a positive integer.',
+        );
+        return;
+      }
+      limit = parsed;
+    }
+
+    try {
+      const result = await marketplaceFcm.sweep({
+        correlationId: getRequestId(req),
+        limit,
+      });
+      logSafe('MKT_FCM_SWEEP', {
+        operation: 'MKT_FCM_SWEEP',
+        requestId: getRequestId(req),
+        scanned: result.scanned,
+        processed: result.processed,
+        delivered: result.delivered,
+        retryable: result.retryable,
+        deadLetter: result.deadLetter,
+        skipped: result.skipped,
+        failed: result.failed,
+        durationMs: Date.now() - started,
+      });
+      sendRideData(req, res, 200, result);
+    } catch (err) {
+      logSafe('MKT_FCM_SWEEP', {
+        operation: 'MKT_FCM_SWEEP',
         requestId: getRequestId(req),
         durationMs: Date.now() - started,
         errorCode: err instanceof RideDomainError ? err.code : 'INTERNAL',

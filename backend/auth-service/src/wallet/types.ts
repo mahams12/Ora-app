@@ -21,6 +21,7 @@ export class WalletError extends Error {
     public readonly code: string,
     public readonly httpStatus: number,
     message: string,
+    public readonly details?: Record<string, unknown>,
   ) {
     super(message);
     this.name = 'WalletError';
@@ -35,12 +36,20 @@ export interface WalletConfig {
   commissionBps: Record<PartnerRole, number>;
   /** Below this balance (minor) the wallet shows a low-balance warning. */
   lowBalanceWarnMinor: number;
+  /**
+   * Flat fee in points charged per rental listing publish or content edit.
+   * Admin-configured via PUT /v1/admin/wallet-config — 0 disables the fee.
+   * Unlike commissionBps (a percentage of completed bookings), this is a
+   * fixed charge enforced never-negative at publish/edit time.
+   */
+  rentalListingFeePoints: number;
 }
 
 export const DEFAULT_WALLET_CONFIG: WalletConfig = {
   minorPerPoint: 100,
   commissionBps: { driver: 1000, cargo: 1000, rental: 1000, service: 1000 },
   lowBalanceWarnMinor: 50_000,
+  rentalListingFeePoints: 0,
 };
 
 export interface WalletAccount {
@@ -68,7 +77,7 @@ export interface WalletLedgerEntry {
   pointsDelta: number;
   /** Signed minor-unit delta backing the points movement. */
   amountMinor: number;
-  sourceType?: 'ride' | 'booking' | 'topup' | 'withdrawal' | 'admin';
+  sourceType?: 'ride' | 'booking' | 'listing' | 'topup' | 'withdrawal' | 'admin';
   sourceId?: string;
   role?: PartnerRole;
   /** Gross completed amount (minor) a commission was computed on. */
