@@ -937,11 +937,15 @@ class DriverCountdownRing extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final seconds = remaining.inSeconds.clamp(0, 1 << 20);
+    final seconds = remaining.inSeconds.clamp(0, 1 << 22);
     final progress = total.inMilliseconds <= 0
         ? 0.0
         : (remaining.inMilliseconds / total.inMilliseconds).clamp(0.0, 1.0);
-    final label = seconds >= 60
+    // Long windows (e.g. the 24h logistics request TTL) read as H:MM —
+    // raw minutes:seconds like "439:0" is meaningless past one hour.
+    final label = seconds >= 3600
+        ? '${seconds ~/ 3600}:${((seconds % 3600) ~/ 60).toString().padLeft(2, '0')}'
+        : seconds >= 60
         ? '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}'
         : '0:${seconds.toString().padLeft(2, '0')}';
     return SizedBox(

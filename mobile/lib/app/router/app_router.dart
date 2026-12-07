@@ -41,6 +41,8 @@ import '../../features/ride/presentation/views/ride_history_detail_view.dart';
 import '../../features/ride/presentation/views/ride_rating_view.dart';
 import '../../features/ride/presentation/views/ride_request_created_view.dart';
 import '../../features/ride/presentation/views/ride_request_view.dart';
+import '../../features/marketplace/logistics/presentation/views/logistics_request_view.dart';
+import '../../features/marketplace/logistics/presentation/views/logistics_requests_history_view.dart';
 import 'route_guards.dart';
 import 'routes.dart';
 
@@ -286,10 +288,28 @@ GoRouter createAppRouter({
       GoRoute(
         path: AppRoutes.rideRequest,
         name: 'ride-request',
-        builder: (context, state) => RideRequestView(
-          initialCategoryId: state.uri.queryParameters['category'],
-          initialServiceType: state.uri.queryParameters['service'],
-        ),
+        builder: (context, state) {
+          final service = state.uri.queryParameters['service'];
+          final category = state.uri.queryParameters['category'];
+          // Ora Move — logistics bookings use the dedicated full-page form;
+          // rides/courier keep the original map composer untouched.
+          if (service == 'move') {
+            return LogisticsRequestView(
+              initialCategoryId: category,
+              initialServiceType: service,
+              renewRideId: state.uri.queryParameters['renew'],
+            );
+          }
+          return RideRequestView(
+            initialCategoryId: category,
+            initialServiceType: service,
+          );
+        },
+      ),
+      GoRoute(
+        path: AppRoutes.logisticsRequestsHistory,
+        name: 'logistics-requests-history',
+        builder: (context, state) => const LogisticsRequestsHistoryView(),
       ),
       GoRoute(
         path: AppRoutes.rideRequestCreated,

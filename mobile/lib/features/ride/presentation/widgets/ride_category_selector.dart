@@ -14,6 +14,7 @@ class RideCategorySelector extends StatelessWidget {
     required this.selectedId,
     required this.onSelect,
     this.selectedPriceLabel,
+    this.options = kRideCategoryOptions,
     super.key,
   });
 
@@ -23,11 +24,15 @@ class RideCategorySelector extends StatelessWidget {
   /// Backend-derived label for the selected category only (never fabricated).
   final String? selectedPriceLabel;
 
+  /// Option set — [kRideCategoryOptions] for rides, [kMoveCategoryOptions]
+  /// for move cargo bookings.
+  final List<RideCategoryOption> options;
+
   @override
   Widget build(BuildContext context) {
     return Column(
       children: [
-        for (final cat in kRideCategoryOptions) ...[
+        for (final cat in options) ...[
           _CategoryRow(
             category: cat,
             selected: cat.id == selectedId,
@@ -36,8 +41,7 @@ class RideCategorySelector extends StatelessWidget {
                 : cat.priceLabel,
             onTap: () => onSelect(cat.id),
           ),
-          if (cat != kRideCategoryOptions.last)
-            const SizedBox(height: OraSpacing.xs),
+          if (cat != options.last) const SizedBox(height: OraSpacing.xs),
         ],
       ],
     );

@@ -13,6 +13,7 @@ class RideServiceTiles extends StatelessWidget {
     required this.onCityRides,
     required this.onIntercity,
     required this.onCourier,
+    required this.onBuyDeliver,
     this.courierStatusLabel,
     super.key,
   });
@@ -20,6 +21,7 @@ class RideServiceTiles extends StatelessWidget {
   final VoidCallback onCityRides;
   final VoidCallback onIntercity;
   final VoidCallback onCourier;
+  final VoidCallback onBuyDeliver;
   final String? courierStatusLabel;
 
   @override
@@ -52,6 +54,8 @@ class RideServiceTiles extends StatelessWidget {
           ],
         ),
         const SizedBox(height: OraSpacing.sm),
+        // Logistics ("Move") intentionally removed from the rides page —
+        // it stays reachable from the bottom-bar Logistics module.
         Row(
           children: [
             Expanded(
@@ -65,9 +69,17 @@ class RideServiceTiles extends StatelessWidget {
                 onTap: onCourier,
               ),
             ),
-            // Logistics ("Move") intentionally removed from the rides page —
-            // it stays reachable from the bottom-bar Logistics module.
-            const Spacer(),
+            const SizedBox(width: OraSpacing.sm),
+            Expanded(
+              child: RideServiceTile(
+                title: 'Buy & Deliver',
+                subtitle: 'We shop, you relax',
+                imageAsset: 'assets/marketplace/logistics/bikes.webp',
+                icon: Icons.shopping_bag_outlined,
+                badgeColor: OraColors.info,
+                onTap: onBuyDeliver,
+              ),
+            ),
           ],
         ),
       ],

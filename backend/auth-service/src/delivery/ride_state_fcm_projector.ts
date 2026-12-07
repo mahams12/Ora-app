@@ -94,6 +94,7 @@ type TokenStore = 'driver' | 'passenger';
 interface ResolvedRecipients {
   rideId: string;
   uids: string[];
+  serviceType: string;
 }
 
 export class RideStateFcmProjector {
@@ -209,7 +210,7 @@ export class RideStateFcmProjector {
    */
   async resolveRecipients(event: OutboxEventDoc): Promise<ResolvedRecipients> {
     const rideId = String(event.aggregateId ?? event.payload.rideId ?? '');
-    if (!rideId) return { rideId: '', uids: [] };
+    if (!rideId) return { rideId: '', uids: [], serviceType: '' };
 
     const rideSnap = await this.db.collection(RIDES).doc(rideId).get();
     const ride = rideSnap.exists ? (rideSnap.data() as RideDoc) : null;
@@ -291,7 +292,11 @@ export class RideStateFcmProjector {
         uids = [];
     }
 
-    return { rideId, uids: [...new Set(uids)] };
+    return {
+      rideId,
+      uids: [...new Set(uids)],
+      serviceType: typeof ride?.serviceType === 'string' ? ride.serviceType : '',
+    };
   }
 
   /** A uid may have tokens in either collection; union both, tagged by store. */
@@ -420,7 +425,7 @@ export class RideStateFcmProjector {
       workerId: input.workerId,
       attemptCount: delivery.attemptCount,
     };
-    const { rideId, uids } = await this.resolveRecipients(event);
+    const { rideId, uids, serviceType } = await this.resolveRecipients(event);
     const recipientResults: Record<string, DriverDeliveryResult> = {
       ...delivery.driverResults,
     };
@@ -473,6 +478,11 @@ export class RideStateFcmProjector {
             type: RS_FCM_TYPE,
             rideId,
             eventId: input.eventId,
+            // Event metadata so the client can compose meaningful local
+            // notifications (e.g. offer-arrival alerts) — identifiers-only
+            // contract preserved; never ride state or personal data.
+            eventType: event.eventType,
+            serviceType,
           },
         });
 

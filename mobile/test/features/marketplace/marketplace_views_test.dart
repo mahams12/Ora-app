@@ -35,8 +35,10 @@ void main() {
     // Same shape as the rides hub — service tiles + vehicle grid, and
     // every entry opens the shared request composer (no listings).
     expect(find.text('Move cargo'), findsOneWidget);
-    expect(find.text('Send parcel'), findsOneWidget);
-    expect(find.text('Buy & Deliver'), findsOneWidget);
+    // Parcel delivery is owned by Courier under Rides; Buy & Deliver
+    // lives next to it there — neither appears in Logistics anymore.
+    expect(find.text('Send parcel'), findsNothing);
+    expect(find.text('Buy & Deliver'), findsNothing);
     expect(find.text('Choose a vehicle'), findsOneWidget);
     await tester.scrollUntilVisible(
       find.text(catalogue.logistics.last.name),

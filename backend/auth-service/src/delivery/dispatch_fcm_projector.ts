@@ -306,6 +306,11 @@ export class DispatchFcmProjector {
     const waveNumber = String(event.payload.waveNumber ?? '');
     // Authoritative countdown deadline for the client timer (data-only FCM).
     const inviteExpiresAt = String(event.payload.inviteExpiresAt ?? '');
+    // Service metadata — lets the client compose a service-aware
+    // notification and deep-link into the correct shell. Absent on waves
+    // emitted before this field existed; clients treat it as unknown.
+    const serviceType = String(event.payload.serviceType ?? '');
+    const category = String(event.payload.category ?? '');
     const driverResults: Record<string, DriverDeliveryResult> = {
       ...delivery.driverResults,
     };
@@ -359,6 +364,8 @@ export class DispatchFcmProjector {
             waveNumber,
             eventId: input.eventId,
             inviteExpiresAt,
+            serviceType,
+            category,
           },
         });
 

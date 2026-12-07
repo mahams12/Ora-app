@@ -7,10 +7,13 @@ import type {
 import type { AuthenticatedCaller } from '../types';
 import { hashRequest } from './hash';
 import {
+  assertCanServeServiceType,
   assertDeliveryEligible,
   assertPassenger,
+  canServeServiceType,
   isDeliveryEligible,
   loadActor,
+  type EligibleActor,
 } from './eligibility';
 import {
   assertOfferWithinBounds,
@@ -54,23 +57,36 @@ import {
   type FeePolicyDoc,
 } from '../pricing/fee_policy';
 import {
+  CARGO_DELIVERY_TIME_PREFERENCES,
+  CARGO_PHOTO_MAX_COUNT,
+  CARGO_PHOTOS_MAX_TOTAL_DATA_URL_LENGTH,
+  CARGO_SHIPMENT_TYPES,
+  CARGO_TYPES,
   COURIER_PROTOCOL_EVIDENCE,
   COURIER_VEHICLES,
   DELIVERY_FAILURE_REASONS,
   DISPUTE_CATEGORIES,
   DISPUTES_COLLECTION,
   driverCourierVehicle,
+  moveVehicleFromCargoType,
   IDEMPOTENCY_TTL_MS,
   IdempotencyReplay,
   MAX_OFFERS_SUPERSEDE_IN_TXN,
+  MOVE_VEHICLES,
   PARCEL_CATEGORIES,
   PARCEL_SIZES,
   RIDE_NO_SHOW_WAIT_MS,
-  RIDE_OFFER_TTL_MS,
-  RIDE_SEARCH_TTL_MS,
+  rideOfferTtlMs,
+  rideSearchTtlMs,
   RideDomainError,
   SETTLEMENT_REPORTS,
   STOP_FAILURE_REASONS,
+  type CargoDeliveryTime,
+  type CargoDeliveryTimePreference,
+  type CargoDetails,
+  type CargoDimensionsCm,
+  type CargoShipmentType,
+  type CargoType,
   type CourierVehicle,
   type DeliveryFailureReason,
   type DisputeCategory,
@@ -115,6 +131,14 @@ import {
   discoveryBinding,
   parseOpenDiscoveryQuery,
 } from './open_discovery_query';
+import {
+  DISPATCH_WAVES,
+  DRIVER_INVITE_RESPONSES,
+  inviteResponseDocId,
+  isInviteExpired,
+  type DispatchWaveDoc,
+  type DriverInviteResponseDoc,
+} from './dispatch_types';
 import { normalizeCitySlug } from '../geo/types';
 import {
   assertNoActiveRideTx,
@@ -273,13 +297,14 @@ function parcelString(
   raw: unknown,
   field: string,
   opts: { min: number; max: number; required: boolean },
+  scope = 'parcel',
 ): string | null {
   if (raw == null || raw === '') {
     if (opts.required) {
       throw new RideDomainError(
         'VALIDATION_ERROR',
         400,
-        `parcel.${field} is required.`,
+        `${scope}.${field} is required.`,
       );
     }
     return null;
@@ -288,7 +313,7 @@ function parcelString(
     throw new RideDomainError(
       'VALIDATION_ERROR',
       400,
-      `parcel.${field} must be a string.`,
+      `${scope}.${field} must be a string.`,
     );
   }
   const v = raw.trim();
@@ -296,20 +321,25 @@ function parcelString(
     throw new RideDomainError(
       'VALIDATION_ERROR',
       400,
-      `parcel.${field} must be ${opts.min}–${opts.max} characters.`,
+      `${scope}.${field} must be ${opts.min}–${opts.max} characters.`,
     );
   }
   return v;
 }
 
 /** Loose international phone check — digits, optional +, spaces/dashes. */
-function parcelPhone(raw: unknown, field: string): string {
-  const v = parcelString(raw, field, { min: 7, max: 20, required: true })!;
+function parcelPhone(raw: unknown, field: string, scope = 'parcel'): string {
+  const v = parcelString(
+    raw,
+    field,
+    { min: 7, max: 20, required: true },
+    scope,
+  )!;
   if (!/^\+?[0-9][0-9\s-]{5,18}$/.test(v)) {
     throw new RideDomainError(
       'VALIDATION_ERROR',
       400,
-      `parcel.${field} must be a valid phone number.`,
+      `${scope}.${field} must be a valid phone number.`,
     );
   }
   return v;
@@ -431,6 +461,366 @@ function parseParcelDetails(raw: unknown): ParcelDetails {
       { min: 0, max: 300, required: false },
     ),
     photoUrl,
+  };
+}
+
+/** Ora Move — bounded cargo dimension (cm); shared by all three sides. */
+function cargoDimension(raw: unknown, field: string): number {
+  const v = Number(raw);
+  if (!Number.isFinite(v) || v <= 0 || v > 2000) {
+    throw new RideDomainError(
+      'VALIDATION_ERROR',
+      400,
+      `cargo.dimensionsCm.${field} must be a number greater than 0 and at most 2000 cm.`,
+    );
+  }
+  return v;
+}
+
+/**
+ * Ora Move — validate the cargo manifest at booking time (move service
+ * only). Mirrors parseParcelDetails: strict allowlist, bounded strings,
+ * server stays authoritative. [pickupCity] is the ride's pricing/origin
+ * city — an intercity destination must resolve to a different city slug.
+ */
+function parseCargoDetails(raw: unknown, pickupCity: string): CargoDetails {
+  if (raw == null || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new RideDomainError(
+      'VALIDATION_ERROR',
+      400,
+      'cargo is required for move bookings.',
+    );
+  }
+  const obj = raw as Record<string, unknown>;
+  const allowed = new Set([
+    'shipmentType',
+    'destinationCity',
+    'cargoType',
+    'weightKg',
+    'packageCount',
+    'dimensionsCm',
+    'description',
+    'senderName',
+    'senderPhone',
+    'receiverName',
+    'receiverPhone',
+    'pickupInstructions',
+    'deliveryInstructions',
+    'fragile',
+    'heavyCargo',
+    'handlingInstructions',
+    'deliveryTime',
+    'photos',
+  ]);
+  const extra = Object.keys(obj).filter((k) => !allowed.has(k));
+  if (extra.length > 0) {
+    throw new RideDomainError(
+      'VALIDATION_ERROR',
+      400,
+      `cargo has unknown fields: ${extra.join(', ')}.`,
+    );
+  }
+
+  const shipmentType = parcelString(
+    obj.shipmentType,
+    'shipmentType',
+    { min: 1, max: 20, required: true },
+    'cargo',
+  )!.toLowerCase();
+  if (!(CARGO_SHIPMENT_TYPES as readonly string[]).includes(shipmentType)) {
+    throw new RideDomainError(
+      'VALIDATION_ERROR',
+      400,
+      `cargo.shipmentType must be one of: ${CARGO_SHIPMENT_TYPES.join(', ')}.`,
+    );
+  }
+
+  const destinationCity = normalizeCitySlug(
+    parcelString(
+      obj.destinationCity,
+      'destinationCity',
+      { min: 0, max: 80, required: false },
+      'cargo',
+    ),
+  );
+  if (shipmentType === 'intercity') {
+    if (destinationCity == null) {
+      throw new RideDomainError(
+        'VALIDATION_ERROR',
+        400,
+        'cargo.destinationCity is required for intercity shipments.',
+      );
+    }
+    if (destinationCity === normalizeCitySlug(pickupCity)) {
+      throw new RideDomainError(
+        'VALIDATION_ERROR',
+        400,
+        'cargo.destinationCity must differ from the pickup city for intercity shipments.',
+      );
+    }
+  } else if (destinationCity != null) {
+    throw new RideDomainError(
+      'VALIDATION_ERROR',
+      400,
+      'cargo.destinationCity is only valid for intercity shipments.',
+    );
+  }
+
+  const cargoType = parcelString(
+    obj.cargoType,
+    'cargoType',
+    { min: 1, max: 30, required: true },
+    'cargo',
+  )!.toLowerCase();
+  if (!(CARGO_TYPES as readonly string[]).includes(cargoType)) {
+    throw new RideDomainError(
+      'VALIDATION_ERROR',
+      400,
+      `cargo.cargoType must be one of: ${CARGO_TYPES.join(', ')}.`,
+    );
+  }
+
+  const weightKg = Number(obj.weightKg);
+  if (!Number.isFinite(weightKg) || weightKg <= 0 || weightKg > 30000) {
+    throw new RideDomainError(
+      'VALIDATION_ERROR',
+      400,
+      'cargo.weightKg must be a number greater than 0 and at most 30000 kg.',
+    );
+  }
+  const packageCount = Number(obj.packageCount);
+  if (
+    !Number.isInteger(packageCount) ||
+    packageCount < 1 ||
+    packageCount > 500
+  ) {
+    throw new RideDomainError(
+      'VALIDATION_ERROR',
+      400,
+      'cargo.packageCount must be an integer from 1 to 500.',
+    );
+  }
+
+  const dimsRaw = obj.dimensionsCm;
+  if (dimsRaw == null || typeof dimsRaw !== 'object' || Array.isArray(dimsRaw)) {
+    throw new RideDomainError(
+      'VALIDATION_ERROR',
+      400,
+      'cargo.dimensionsCm is required for move bookings.',
+    );
+  }
+  const dimsObj = dimsRaw as Record<string, unknown>;
+  const dimsExtra = Object.keys(dimsObj).filter(
+    (k) => !new Set(['lengthCm', 'widthCm', 'heightCm']).has(k),
+  );
+  if (dimsExtra.length > 0) {
+    throw new RideDomainError(
+      'VALIDATION_ERROR',
+      400,
+      `cargo.dimensionsCm has unknown fields: ${dimsExtra.join(', ')}.`,
+    );
+  }
+  const dimensionsCm: CargoDimensionsCm = {
+    lengthCm: cargoDimension(dimsObj.lengthCm, 'lengthCm'),
+    widthCm: cargoDimension(dimsObj.widthCm, 'widthCm'),
+    heightCm: cargoDimension(dimsObj.heightCm, 'heightCm'),
+  };
+
+  if (obj.fragile !== undefined && typeof obj.fragile !== 'boolean') {
+    throw new RideDomainError(
+      'VALIDATION_ERROR',
+      400,
+      'cargo.fragile must be a boolean.',
+    );
+  }
+  if (obj.heavyCargo !== undefined && typeof obj.heavyCargo !== 'boolean') {
+    throw new RideDomainError(
+      'VALIDATION_ERROR',
+      400,
+      'cargo.heavyCargo must be a boolean.',
+    );
+  }
+
+  // Delivery-time preference — optional on the wire for old-APK
+  // compatibility (absent => asap), strictly validated when present. Custom
+  // times must be future-dated and within 30 days.
+  let deliveryTime: CargoDeliveryTime = { preference: 'asap', customAt: null };
+  if (obj.deliveryTime !== undefined) {
+    const dtRaw = obj.deliveryTime;
+    if (dtRaw == null || typeof dtRaw !== 'object' || Array.isArray(dtRaw)) {
+      throw new RideDomainError(
+        'VALIDATION_ERROR',
+        400,
+        'cargo.deliveryTime must be an object.',
+      );
+    }
+    const dtObj = dtRaw as Record<string, unknown>;
+    const dtExtra = Object.keys(dtObj).filter(
+      (k) => k !== 'preference' && k !== 'customAt',
+    );
+    if (dtExtra.length > 0) {
+      throw new RideDomainError(
+        'VALIDATION_ERROR',
+        400,
+        `cargo.deliveryTime has unknown fields: ${dtExtra.join(', ')}.`,
+      );
+    }
+    const preference = parcelString(
+      dtObj.preference,
+      'deliveryTime.preference',
+      { min: 1, max: 20, required: true },
+      'cargo',
+    )!.toLowerCase();
+    if (
+      !(CARGO_DELIVERY_TIME_PREFERENCES as readonly string[]).includes(
+        preference,
+      )
+    ) {
+      throw new RideDomainError(
+        'VALIDATION_ERROR',
+        400,
+        `cargo.deliveryTime.preference must be one of: ${CARGO_DELIVERY_TIME_PREFERENCES.join(', ')}.`,
+      );
+    }
+    let customAt: string | null = null;
+    if (preference === 'custom') {
+      const raw = parcelString(
+        dtObj.customAt,
+        'deliveryTime.customAt',
+        { min: 1, max: 40, required: true },
+        'cargo',
+      )!;
+      const ms = Date.parse(raw);
+      if (!Number.isFinite(ms)) {
+        throw new RideDomainError(
+          'VALIDATION_ERROR',
+          400,
+          'cargo.deliveryTime.customAt must be a valid ISO timestamp.',
+        );
+      }
+      const nowMs = Date.now();
+      if (ms <= nowMs) {
+        throw new RideDomainError(
+          'VALIDATION_ERROR',
+          400,
+          'cargo.deliveryTime.customAt must be in the future.',
+        );
+      }
+      if (ms > nowMs + 30 * 24 * 60 * 60 * 1000) {
+        throw new RideDomainError(
+          'VALIDATION_ERROR',
+          400,
+          'cargo.deliveryTime.customAt must be within 30 days.',
+        );
+      }
+      customAt = new Date(ms).toISOString();
+    } else if (dtObj.customAt !== undefined && dtObj.customAt !== null) {
+      throw new RideDomainError(
+        'VALIDATION_ERROR',
+        400,
+        'cargo.deliveryTime.customAt is only valid for custom preference.',
+      );
+    }
+    deliveryTime = {
+      preference: preference as CargoDeliveryTimePreference,
+      customAt,
+    };
+  }
+
+  // Cargo photos — base64 image data URLs, bounded count and size; shown to
+  // partners in the offer sheet so they can examine the cargo.
+  let photos: string[] = [];
+  if (obj.photos !== undefined) {
+    if (!Array.isArray(obj.photos)) {
+      throw new RideDomainError(
+        'VALIDATION_ERROR',
+        400,
+        'cargo.photos must be an array.',
+      );
+    }
+    if (obj.photos.length > CARGO_PHOTO_MAX_COUNT) {
+      throw new RideDomainError(
+        'VALIDATION_ERROR',
+        400,
+        `cargo.photos allows at most ${CARGO_PHOTO_MAX_COUNT} photos.`,
+      );
+    }
+    photos = obj.photos.map((entry, i) => {
+      if (typeof entry !== 'string') {
+        throw new RideDomainError(
+          'VALIDATION_ERROR',
+          400,
+          `cargo.photos[${i}] must be a string.`,
+        );
+      }
+      if (!entry.startsWith('data:image/')) {
+        throw new RideDomainError(
+          'VALIDATION_ERROR',
+          400,
+          `cargo.photos[${i}] must be a data:image/* URL.`,
+        );
+      }
+      return entry;
+    });
+    const total = photos.reduce((sum, entry) => sum + entry.length, 0);
+    if (total > CARGO_PHOTOS_MAX_TOTAL_DATA_URL_LENGTH) {
+      throw new RideDomainError(
+        'VALIDATION_ERROR',
+        400,
+        'cargo.photos exceeds the total size limit.',
+      );
+    }
+  }
+
+  return {
+    shipmentType: shipmentType as CargoShipmentType,
+    destinationCity,
+    cargoType: cargoType as CargoType,
+    weightKg,
+    packageCount,
+    dimensionsCm,
+    description: parcelString(
+      obj.description,
+      'description',
+      { min: 1, max: 500, required: true },
+      'cargo',
+    )!,
+    senderName: parcelString(
+      obj.senderName,
+      'senderName',
+      { min: 1, max: 80, required: true },
+      'cargo',
+    )!,
+    senderPhone: parcelPhone(obj.senderPhone, 'senderPhone', 'cargo'),
+    receiverName: parcelString(
+      obj.receiverName,
+      'receiverName',
+      { min: 1, max: 80, required: true },
+      'cargo',
+    )!,
+    receiverPhone: parcelPhone(obj.receiverPhone, 'receiverPhone', 'cargo'),
+    pickupInstructions: parcelString(
+      obj.pickupInstructions,
+      'pickupInstructions',
+      { min: 0, max: 300, required: false },
+      'cargo',
+    ),
+    deliveryInstructions: parcelString(
+      obj.deliveryInstructions,
+      'deliveryInstructions',
+      { min: 0, max: 300, required: false },
+      'cargo',
+    ),
+    fragile: obj.fragile === true,
+    heavyCargo: obj.heavyCargo === true,
+    handlingInstructions: parcelString(
+      obj.handlingInstructions,
+      'handlingInstructions',
+      { min: 0, max: 300, required: false },
+      'cargo',
+    ),
+    deliveryTime,
+    photos,
   };
 }
 
@@ -781,6 +1171,26 @@ function publicOpenRide(ride: RideDoc) {
           courierVehicle: ride.courierVehicle ?? null,
         }
       : {}),
+    // Ora Move — non-contact cargo summary for partner offer evaluation;
+    // sender/receiver names+phones are never open-discoverable.
+    ...(ride.serviceType === 'move' && ride.cargo
+      ? {
+          cargo: {
+            shipmentType: ride.cargo.shipmentType,
+            destinationCity: ride.cargo.destinationCity,
+            cargoType: ride.cargo.cargoType,
+            weightKg: ride.cargo.weightKg,
+            packageCount: ride.cargo.packageCount,
+            dimensionsCm: ride.cargo.dimensionsCm,
+            description: ride.cargo.description,
+            fragile: ride.cargo.fragile,
+            heavyCargo: ride.cargo.heavyCargo,
+            handlingInstructions: ride.cargo.handlingInstructions,
+            deliveryTime: ride.cargo.deliveryTime ?? null,
+            photos: ride.cargo.photos ?? [],
+          },
+        }
+      : {}),
     // Ora Courier v2 — itinerary summary for driver offer evaluation:
     // types, locations, labels, shopping items; no contacts exist on stops.
     ...(ride.stops && ride.stops.length > 0
@@ -863,6 +1273,7 @@ function publicRide(ride: RideDoc, viewer: RideViewer) {
     rideId: ride.rideId,
     passengerId: ride.passengerId,
     assignedDriverId: ride.assignedDriverId,
+    assignedDriverSnapshot: ride.assignedDriverSnapshot ?? null,
     state: ride.state,
     version: ride.version,
     requestVersion: ride.requestVersion,
@@ -897,6 +1308,11 @@ function publicRide(ride: RideDoc, viewer: RideViewer) {
           parcel: ride.parcel,
           courierVehicle: ride.courierVehicle ?? null,
         }
+      : {}),
+    // Ora Move — full cargo manifest (contacts included) for the passenger
+    // and the assigned logistics partner only.
+    ...(ride.serviceType === 'move' && ride.cargo
+      ? { cargo: ride.cargo }
       : {}),
     ...((ride.serviceType === 'courier' ||
       ride.serviceType === 'buy_deliver')
@@ -1157,6 +1573,18 @@ function assertIdempotencyRecord(
   return null;
 }
 
+
+/** Reads vendorApplications.cargo.vehiclePhotoData when present. */
+function cargoApplicationVehiclePhotoFn(
+  userDoc: Record<string, unknown> | null,
+): unknown {
+  const apps = userDoc?.['vendorApplications'];
+  if (apps == null || typeof apps !== 'object') return null;
+  const cargo = (apps as Record<string, unknown>)['cargo'];
+  if (cargo == null || typeof cargo !== 'object') return null;
+  return (cargo as Record<string, unknown>)['vehiclePhotoData'] ?? null;
+}
+
 export class RideService {
   private readonly tripLocationRtdb: TripLocationRtdb;
   private readonly streamStore: LocationStreamStore | null;
@@ -1230,6 +1658,7 @@ export class RideService {
         'stops',
         'shopping',
         'courierVehicle',
+        'cargo',
       ]),
     );
 
@@ -1324,6 +1753,35 @@ export class RideService {
         );
       }
       courierVehicle = body.courierVehicle as CourierVehicle;
+    }
+
+    // Ora Move — cargo manifest is mandatory for move bookings and rejected
+    // on every other service type (same contract class as the parcel).
+    let cargo: CargoDetails | undefined;
+    if (serviceType === 'move') {
+      cargo = parseCargoDetails(body.cargo, city);
+      // The move category IS the cargo vehicle class — move bookings pick
+      // logistics vehicles (3-wheeler/pickup/van/truck), never passenger
+      // categories. It drives pricing, dispatch matching and the offer gate.
+      if (!(MOVE_VEHICLES as readonly string[]).includes(category)) {
+        throw new RideDomainError(
+          'VALIDATION_ERROR',
+          400,
+          `category must be a cargo vehicle for move bookings: ${MOVE_VEHICLES.join(', ')}.`,
+        );
+      }
+    } else if (body.cargo !== undefined) {
+      throw new RideDomainError(
+        'VALIDATION_ERROR',
+        400,
+        'cargo is only valid for move bookings.',
+      );
+    } else if ((MOVE_VEHICLES as readonly string[]).includes(category)) {
+      throw new RideDomainError(
+        'VALIDATION_ERROR',
+        400,
+        'cargo vehicle categories are only valid for move bookings.',
+      );
     }
 
     // Ora Courier v2 — stops itinerary. `buy_deliver` requires stops;
@@ -1506,6 +1964,7 @@ export class RideService {
       passengerCount,
       ...(parcel ? { parcel } : {}),
       ...(courierVehicle ? { courierVehicle } : {}),
+      ...(cargo ? { cargo } : {}),
       // Ora Courier v2 — protocol stamp + itinerary. v1 (no stops) keeps the
       // OTP-era contract so the shipped APK continues to work.
       ...(stops
@@ -1548,7 +2007,9 @@ export class RideService {
             },
           }
         : {}),
-      expiresAt: new Date(now.getTime() + RIDE_SEARCH_TTL_MS).toISOString(),
+      expiresAt: new Date(
+        now.getTime() + rideSearchTtlMs(serviceType),
+      ).toISOString(),
       assignedAt: null,
       arrivedAt: null,
       startedAt: null,
@@ -1592,6 +2053,17 @@ export class RideService {
 
         const rideRef = this.db.collection(RIDES).doc(rideId);
         tx.set(rideRef, ride);
+        // Snapshot lifecycle: the bound snapshot must outlive the ride's
+        // search window — counteroffer offers re-validate against it while
+        // the request is open (24h for move). Extend never shortens.
+        const snapExpiryMs = Date.parse(snapshot.expiresAt);
+        const rideExpiryMs = Date.parse(ride.expiresAt);
+        if (rideExpiryMs > snapExpiryMs) {
+          tx.update(
+            this.db.collection('pricingSnapshots').doc(snapshot.snapshotId),
+            { expiresAt: ride.expiresAt },
+          );
+        }
         writeActiveRidePointerTx(
           tx,
           this.db,
@@ -1730,11 +2202,11 @@ export class RideService {
     q = q.limit(parsed.limit);
 
     const snap = await q.get();
-    const rides = snap.docs.map(
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (doc: any) =>
-        publicRide(doc.data() as RideDoc, queryRole === 'driver' ? 'driver' : 'passenger'),
-    );
+    const rides = snap.docs
+      .map((doc: { data: () => unknown }) => doc.data() as RideDoc)
+      .map((ride: RideDoc) =>
+        publicRide(ride, queryRole === 'driver' ? 'driver' : 'passenger'),
+      );
 
     let nextCursor: string | null = null;
     if (rides.length === parsed.limit && rides.length > 0) {
@@ -1805,6 +2277,37 @@ export class RideService {
       OPEN_DISCOVERY_SCAN_CAP,
     );
 
+    // One booking → one request per driver: a ride the caller holds a live
+    // invite for already renders as an invite card, so it must not also
+    // surface in the open list. A DECLINED invite doesn't hide the ride —
+    // open offers stay possible after a decline.
+    const inviteWaveSnap = await this.db
+      .collection(DISPATCH_WAVES)
+      .where('driverIds', 'array-contains', input.caller.uid)
+      .orderBy('createdAt', 'desc')
+      .limit(25)
+      .get();
+    const pendingWaves = inviteWaveSnap.docs
+      .map((d) => d.data() as DispatchWaveDoc)
+      .filter((w) => !isInviteExpired(w, nowMs));
+    const invitedRideIds = new Set(pendingWaves.map((w) => w.rideId));
+    if (invitedRideIds.size > 0) {
+      const responseSnaps = await this.db.getAll(
+        ...pendingWaves.map((w) =>
+          this.db
+            .collection(DRIVER_INVITE_RESPONSES)
+            .doc(inviteResponseDocId(w.waveId, input.caller.uid)),
+        ),
+      );
+      for (const s of responseSnaps) {
+        if (!s.exists) continue;
+        const response = s.data() as DriverInviteResponseDoc;
+        if (response.response === 'DECLINED') {
+          invitedRideIds.delete(response.rideId);
+        }
+      }
+    }
+
     // Unordered equality query — works without the composite index required for
     // orderBy(createdAt, rideId). Sort and keyset pagination are applied in-process.
     const snap = await this.db
@@ -1818,6 +2321,11 @@ export class RideService {
     for (const doc of snap.docs) {
       const ride = doc.data() as RideDoc;
       if (!isOpenDiscoverable(ride, nowMs)) continue;
+      // Service-scoped pools — a driver never sees cargo requests and a
+      // cargo partner never sees passenger rides or courier requests;
+      // courier is driver-pool only under the separated operating roles.
+      if (!canServeServiceType(actor, ride.serviceType)) continue;
+      if (invitedRideIds.has(ride.rideId)) continue;
       // Browse filters — exact match on stored fields; narrows the list the
       // driver sees, never what the driver is eligible for.
       if (
@@ -1869,6 +2377,182 @@ export class RideService {
         resultCount: page.length,
         hasNextPage: nextCursor != null,
       },
+    };
+  }
+
+  /**
+   * Driver-scoped "my offers" — GET /v1/rides/offers/mine.
+   *
+   * Powers the partner/driver Offers Given view: every offer the caller has
+   * submitted, newest first, with the effective (expiry-aware) status and
+   * enough ride context to render the card — and to re-offer when the
+   * request is still open. Ride visibility is inherently caller-scoped:
+   * these are the caller's own offers; ride payloads use the same
+   * non-contact projection as open discovery, so no passenger contact data
+   * crosses domain boundaries here either.
+   */
+  async listMyOffers(input: {
+    caller: AuthenticatedCaller;
+    query: Record<string, unknown>;
+  }): Promise<{ httpStatus: number; body: unknown }> {
+    const actor = await loadActor(this.db, input.caller.uid);
+    assertDeliveryEligible(actor);
+
+    const rawLimit = input.query['limit'];
+    let limit = 50;
+    if (rawLimit !== undefined) {
+      const text = Array.isArray(rawLimit) ? rawLimit[0] : rawLimit;
+      const parsedLimit = Number(text);
+      if (
+        typeof text !== 'string' ||
+        !/^\d+$/.test(text) ||
+        !Number.isInteger(parsedLimit) ||
+        parsedLimit < 1 ||
+        parsedLimit > 100
+      ) {
+        throw new RideDomainError(
+          'VALIDATION_ERROR',
+          400,
+          'limit must be an integer between 1 and 100.',
+        );
+      }
+      limit = parsedLimit;
+    }
+
+    const nowMs = Date.now();
+    const snap = await this.db
+      .collection(OFFERS)
+      .where('driverId', '==', input.caller.uid)
+      .orderBy('createdAt', 'desc')
+      .limit(limit)
+      .get();
+
+    const offers = snap.docs.map((d) => d.data() as RideOfferDoc);
+    const rideRefs = offers.map((o) =>
+      this.db.collection(RIDES).doc(o.rideId),
+    );
+    const rideSnaps = rideRefs.length
+      ? await this.db.getAll(...rideRefs)
+      : [];
+
+    const items = offers.map((offer, index) => {
+      const rideSnap = rideSnaps[index];
+      const ride = rideSnap.exists
+        ? (rideSnap.data() as RideDoc)
+        : null;
+      return {
+        ...publicOffer(offer, nowMs),
+        ride: ride == null
+          ? null
+          : {
+              ...publicOpenRide(ride),
+              assigned: ride.assignedDriverId != null &&
+                ride.assignedDriverId !== '',
+            },
+      };
+    });
+
+    return {
+      httpStatus: 200,
+      body: {
+        data: {
+          offers: items,
+          serverNowMs: nowMs,
+        },
+      },
+    };
+  }
+
+  /**
+   * Passenger-visible rating aggregate for a driver — average + count over
+   * the immutable `ratings` collection (passenger_rates_driver direction).
+   * Null average when the driver has no ratings yet.
+   */
+  private async driverRatingSummary(
+    uid: string,
+  ): Promise<{ average: number | null; count: number }> {
+    const snap = await this.db
+      .collection(RATINGS)
+      .where('ratedId', '==', uid)
+      .where('ratingType', '==', 'passenger_rates_driver')
+      .limit(200)
+      .get();
+    if (snap.empty) return { average: null, count: 0 };
+    let total = 0;
+    let count = 0;
+    for (const doc of snap.docs) {
+      const stars = (doc.data() as RatingDoc).stars;
+      if (typeof stars === 'number' && Number.isFinite(stars)) {
+        total += stars;
+        count += 1;
+      }
+    }
+    if (count === 0) return { average: null, count: 0 };
+    return { average: Math.round((total / count) * 10) / 10, count };
+  }
+
+
+  /**
+   * Offer driverSnapshot — real driver identity for the passenger offers
+   * screen: display name (driver profile fullName, falling back to the
+   * account displayName), rating aggregate, registered vehicle and any
+   * uploaded profile/vehicle photo URLs. Nulls when absent — never
+   * fabricated.
+   */
+  private buildDriverSnapshot(
+    driverDoc: Record<string, unknown> | null,
+    userDoc: Record<string, unknown> | null,
+    actor: EligibleActor,
+    ratingSummary: { average: number | null; count: number },
+  ): Record<string, unknown> {
+
+    const fullName =
+      typeof driverDoc?.['fullName'] === 'string'
+        ? (driverDoc['fullName'] as string).trim()
+        : '';
+    const accountName =
+      typeof userDoc?.['displayName'] === 'string'
+        ? (userDoc['displayName'] as string).trim()
+        : '';
+    const displayName = fullName || accountName || null;
+
+    const rawVehicle = driverDoc?.['vehicle'];
+    let vehicle: Record<string, unknown> | null = null;
+    if (rawVehicle != null && typeof rawVehicle === 'object') {
+      const v = rawVehicle as Record<string, unknown>;
+      vehicle = {
+        category: typeof v['category'] === 'string' ? v['category'] : null,
+        make: typeof v['make'] === 'string' ? v['make'] : null,
+        model: typeof v['model'] === 'string' ? v['model'] : null,
+        year: typeof v['year'] === 'number' ? v['year'] : null,
+        color: typeof v['color'] === 'string' ? v['color'] : null,
+        plateNumber:
+          typeof v['plateNumber'] === 'string' ? v['plateNumber'] : null,
+      };
+    }
+
+    const stringOrNull = (value: unknown): string | null =>
+      typeof value === 'string' && value.trim().length > 0
+        ? value.trim()
+        : null;
+
+    return {
+      displayName,
+      role: actor.operatingRole ?? 'driver',
+      ratingAverage: ratingSummary.average,
+      ratingCount: ratingSummary.count,
+      vehicle,
+      profilePhotoUrl:
+        stringOrNull(driverDoc?.['profilePhotoUrl']) ??
+        stringOrNull(userDoc?.['profilePhotoUrl']) ??
+        // Canonical profile avatar (data:image/* base64) — the field the
+        // profile endpoint actually writes.
+        stringOrNull(userDoc?.['avatarData']),
+      vehiclePhotoUrl:
+        stringOrNull(driverDoc?.['vehiclePhotoUrl']) ??
+        // Logistics partners never hold a driver-onboarding profile — their
+        // vehicle photo lives on the cargo vendor application.
+        stringOrNull(cargoApplicationVehiclePhotoFn(userDoc)),
     };
   }
 
@@ -1930,6 +2614,25 @@ export class RideService {
       expectedRequestVersion,
     );
 
+    // Driver snapshot for the passenger offers screen — point-in-time reads
+    // (snapshot semantics; never transaction-critical), deliberately kept
+    // OUTSIDE the offer transaction to keep it small and fast.
+    const [ratingSummary, driverDocSnap, userDocSnap] = await Promise.all([
+      this.driverRatingSummary(input.caller.uid),
+      this.db.collection('drivers').doc(input.caller.uid).get(),
+      this.db.collection('users').doc(input.caller.uid).get(),
+    ]);
+    const driverSnapshot = this.buildDriverSnapshot(
+      driverDocSnap.exists
+        ? (driverDocSnap.data() as Record<string, unknown>)
+        : null,
+      userDocSnap.exists
+        ? (userDocSnap.data() as Record<string, unknown>)
+        : null,
+      actor,
+      ratingSummary,
+    );
+
     let responseBody: unknown;
 
     try {
@@ -1978,6 +2681,13 @@ export class RideService {
           );
         }
 
+        // Service-scoped operating pools — strictly separated: cargo
+        // requests are exclusive to logistics partners, courier and every
+        // passenger service to drivers operating as 'driver'. Checked
+        // before vehicle/busy gates so cross-pool actors always get the
+        // eligibility error.
+        assertCanServeServiceType(actor, ride.serviceType);
+
         // Ora Courier — sender-requested vehicle class is authoritative and
         // checked before the busy gate: a driver who can never do this job
         // gets the clearer mismatch error.
@@ -1993,6 +2703,24 @@ export class RideService {
               'DRIVER_VEHICLE_MISMATCH',
               422,
               `This courier request needs a ${ride.courierVehicle}.`,
+            );
+          }
+        }
+
+        // Ora Move — same gate for cargo bookings: the ride category carries
+        // the requested cargo vehicle class; a partner whose registered
+        // cargo vehicle doesn't match cannot offer.
+        if (
+          ride.serviceType === 'move' &&
+          (MOVE_VEHICLES as readonly string[]).includes(ride.category)
+        ) {
+          if (
+            moveVehicleFromCargoType(actor.cargoVehicleType) !== ride.category
+          ) {
+            throw new RideDomainError(
+              'DRIVER_VEHICLE_MISMATCH',
+              422,
+              `This cargo request needs a ${ride.category}.`,
             );
           }
         }
@@ -2066,18 +2794,19 @@ export class RideService {
         const existingOffer = await tx.get(offerRef);
         if (existingOffer.exists) {
           const existing = existingOffer.data() as RideOfferDoc;
-          if (existing.status === 'PENDING') {
+          const existingEffective = effectiveOfferStatus(existing, now.getTime());
+          if (existingEffective === 'PENDING' || existingEffective === 'SELECTED') {
             throw new RideDomainError(
               'OFFER_ALREADY_EXISTS',
               409,
               'Driver already has a pending offer for this ride.',
             );
           }
-          throw new RideDomainError(
-            'OFFER_ALREADY_EXISTS',
-            409,
-            'Driver already submitted an offer for this requestVersion.',
-          );
+          // EXPIRED / SUPERSEDED / WITHDRAWN — the offer doc id is
+          // deterministic per (ride, driver, requestVersion), so a re-offer
+          // overwrites the dead offer with a fresh PENDING one. This is what
+          // lets a partner whose earlier offer lapsed send a new offer on a
+          // still-open request.
         }
 
         const offer: RideOfferDoc = {
@@ -2089,11 +2818,10 @@ export class RideService {
           type,
           status: 'PENDING',
           requestVersion: ride.requestVersion,
-          expiresAt: new Date(now.getTime() + RIDE_OFFER_TTL_MS).toISOString(),
-          driverSnapshot: {
-            displayName: null,
-            role: 'driver',
-          },
+          expiresAt: new Date(
+            now.getTime() + rideOfferTtlMs(ride.serviceType),
+          ).toISOString(),
+          driverSnapshot,
           createdAt: nowIso,
           selectedAt: null,
           withdrawnAt: null,
@@ -2158,6 +2886,81 @@ export class RideService {
     }
 
     return { httpStatus: 201, body: responseBody };
+  }
+
+  /**
+   * Permanent deletion of a CANCELLED request at the passenger's request.
+   *
+   * Dependency analysis (why this is safe):
+   * - Financial: commission is charged only inside ride COMPLETION;
+   *   cancellationFeeMinor is always 0 — no wallet/financial records exist
+   *   for cancelled rides. Wallet ledgers are independent regardless and
+   *   are NEVER touched here.
+   * - Legal/audit: the outbox events (outboxEvents collection) are the
+   *   audit trail — self-contained documents keyed by eventId carrying
+   *   aggregateId + full payloads. They do not require the ride document
+   *   and are NEVER touched here.
+   * - Operational artifacts ARE removed with the ride: the ride document
+   *   itself, all offers (proposals carry no money), dispatch waves and
+   *   invite responses — these reference rideId and would otherwise be
+   *   permanent orphans.
+   *
+   * Guards: owner-only, CANCELLED-state-only. Not a transaction on purpose:
+   * permanent delete does not need atomicity — a partial failure is simply
+   * retried (deleting an already-deleted doc is a no-op).
+   */
+  async deleteCancelledRide(input: {
+    caller: AuthenticatedCaller;
+    rideId: string;
+  }): Promise<{ httpStatus: number; body: unknown }> {
+    const rideRef = this.db.collection(RIDES).doc(input.rideId);
+    const rideSnap = await rideRef.get();
+    if (!rideSnap.exists) {
+      throw new RideDomainError('RIDE_NOT_FOUND', 404, 'Ride not found.');
+    }
+    const ride = rideSnap.data() as RideDoc;
+    if (ride.passengerId !== input.caller.uid) {
+      throw new RideDomainError(
+        'FORBIDDEN',
+        403,
+        'Only the ride passenger may delete it.',
+      );
+    }
+    if (ride.state !== 'CANCELLED') {
+      throw new RideDomainError(
+        'STATE_CONFLICT',
+        409,
+        'Only cancelled requests can be deleted.',
+      );
+    }
+
+    // Child collections first, ride last — if interrupted, a ride without
+    // children is harmless, and the retry completes the job.
+    const collections: Array<{ name: string }> = [
+      { name: OFFERS },
+      { name: DISPATCH_WAVES },
+      { name: DRIVER_INVITE_RESPONSES },
+    ];
+    for (const { name } of collections) {
+      // Bounded loop — plain per-doc deletes keep this portable across
+      // Firestore implementations; volumes per cancelled ride are small
+      // (a handful of offers, ≤3 waves, a few invite responses).
+      for (let round = 0; round < 25; round += 1) {
+        const snap = await this.db
+          .collection(name)
+          .where('rideId', '==', input.rideId)
+          .limit(400)
+          .get();
+        if (snap.empty) break;
+        for (const doc of snap.docs) {
+          await doc.ref.delete();
+        }
+        if (snap.docs.length < 400) break;
+      }
+    }
+    await rideRef.delete();
+
+    return { httpStatus: 200, body: { data: { rideId: input.rideId } } };
   }
 
   async listOffers(input: {
@@ -2604,6 +3407,7 @@ export class RideService {
         tx.update(rideRef, {
           state: 'DRIVER_ASSIGNED',
           assignedDriverId: offer.driverId,
+          assignedDriverSnapshot: offer.driverSnapshot ?? null,
           agreedOfferId: offer.offerId,
           agreedFareMinor: offer.amountMinor,
           agreedFareCurrency: offer.currency,

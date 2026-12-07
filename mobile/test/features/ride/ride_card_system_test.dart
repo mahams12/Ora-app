@@ -327,6 +327,103 @@ void main() {
       await _pumpCard(tester, model);
       expect(find.text('Ali Raza'), findsWidgets);
     });
+
+    testWidgets(
+        'offer pipes real rating, vehicle make/model/plate and both photo URLs',
+        (tester) async {
+      const offer = RideOffer(
+        offerId: 'off_3',
+        rideId: 'ride_1',
+        driverId: 'd1',
+        amountMinor: 114000,
+        currency: 'PKR',
+        type: 'PASSENGER_PRICE_ACCEPTED',
+        status: 'PENDING',
+        requestVersion: 1,
+        expiresAt: '2099-01-01T12:30:00.000Z',
+        createdAt: '2026-01-01T00:00:00.000Z',
+        driverSnapshot: {
+          'displayName': 'Imran Khan',
+          'role': 'logistics_partner',
+          'ratingAverage': 4.7,
+          'ratingCount': 23,
+          'profilePhotoUrl': 'https://img.example.com/profile.jpg',
+          'vehiclePhotoUrl': 'https://img.example.com/truck.jpg',
+          'vehicle': {
+            'category': 'move_loader',
+            'make': 'Suzuki',
+            'model': 'Shehzore',
+            'year': 2021,
+            'color': 'White',
+            'plateNumber': 'LEA-4421',
+          },
+        },
+      );
+      final model = RideCardAdapters.fromOffer(
+        offer,
+        onSelect: () {},
+        isSelecting: false,
+        enabled: true,
+      );
+      // Real rating piped, not fabricated.
+      expect(model.participant?.rating, 4.7);
+      expect(model.participant?.photoUrl, 'https://img.example.com/profile.jpg');
+      // Real vehicle identity + registered photo URL piped to the strip.
+      expect(model.vehicle?.makeModel, 'Suzuki Shehzore');
+      expect(model.vehicle?.color, 'White');
+      expect(model.vehicle?.registration, 'LEA-4421');
+      expect(model.vehicle?.imageUrl, 'https://img.example.com/truck.jpg');
+      await _pumpCard(tester, model);
+      // Vehicle strip renders the network image (not the generic asset).
+      final images = tester
+          .widgetList<Image>(find.byType(Image))
+          .where((i) => i.image is NetworkImage)
+          .toList();
+      final urls = images
+          .map((i) => (i.image as NetworkImage).url)
+          .toList();
+      expect(urls, contains('https://img.example.com/truck.jpg'));
+      expect(urls, contains('https://img.example.com/profile.jpg'));
+      expect(find.textContaining('Suzuki Shehzore'), findsWidgets);
+      expect(find.text('LEA-4421'), findsOneWidget);
+    });
+
+    testWidgets('offer without photos or ratings fabricates nothing',
+        (tester) async {
+      const offer = RideOffer(
+        offerId: 'off_4',
+        rideId: 'ride_1',
+        driverId: 'd1',
+        amountMinor: 114000,
+        currency: 'PKR',
+        type: 'PASSENGER_PRICE_ACCEPTED',
+        status: 'PENDING',
+        requestVersion: 1,
+        expiresAt: '2099-01-01T12:30:00.000Z',
+        createdAt: '2026-01-01T00:00:00.000Z',
+        driverSnapshot: {
+          'displayName': 'No Photo Driver',
+          'role': 'driver',
+          'vehicle': {'make': 'Honda', 'model': 'City'},
+        },
+      );
+      final model = RideCardAdapters.fromOffer(
+        offer,
+        onSelect: () {},
+        isSelecting: false,
+        enabled: true,
+      );
+      expect(model.participant?.photoUrl, isNull);
+      expect(model.participant?.rating, isNull);
+      expect(model.vehicle?.imageUrl, isNull);
+      expect(model.vehicle?.makeModel, 'Honda City');
+      await _pumpCard(tester, model);
+      final networkImages = tester
+          .widgetList<Image>(find.byType(Image))
+          .where((i) => i.image is NetworkImage)
+          .toList();
+      expect(networkImages, isEmpty);
+    });
   });
 
   group('location labels', () {

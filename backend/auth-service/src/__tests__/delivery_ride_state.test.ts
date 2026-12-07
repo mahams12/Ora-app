@@ -247,6 +247,8 @@ describe('RS-PUSH projector delivery', () => {
         type: 'RIDE_UPDATE',
         rideId: 'ride1',
         eventId: 'ev-assign',
+        eventType: 'ride.assigned',
+        serviceType: expect.any(String),
       });
     }
     const ev = db.getDoc(OUTBOX_EVENTS, 'ev-assign');

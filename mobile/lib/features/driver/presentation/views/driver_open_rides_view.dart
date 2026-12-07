@@ -1,3 +1,4 @@
+import '../../../../core/media/cargo_photo_gallery.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -32,6 +33,8 @@ class DriverOpenRidesView extends ConsumerStatefulWidget {
     this.sheetTitle = 'New Ride Request',
     this.offerLabel = 'Passenger Offer',
     this.invitesSectionLabel = 'Ride requests for you',
+    this.serviceTypeOptions = rideHistoryServiceTypes,
+    this.categoryOptions = kRideCategoryOptions,
   });
 
   final bool active;
@@ -41,6 +44,12 @@ class DriverOpenRidesView extends ConsumerStatefulWidget {
   final String sheetTitle;
   final String offerLabel;
   final String invitesSectionLabel;
+
+  /// Browse-filter chip sets. Defaults cover the driver shell (passenger
+  /// service types + ride categories); the logistics partner shell passes
+  /// cargo-scoped options so filters match what the feed can contain.
+  final List<String> serviceTypeOptions;
+  final List<RideCategoryOption> categoryOptions;
 
   @override
   ConsumerState<DriverOpenRidesView> createState() =>
@@ -91,7 +100,7 @@ class _DriverOpenRidesViewState extends ConsumerState<DriverOpenRidesView> {
           padding: EdgeInsets.only(
             bottom: MediaQuery.viewInsetsOf(context).bottom,
           ),
-          child: _OpenRideOfferSheet(
+          child: OpenRideOfferSheet(
             ride: ride,
             sheetTitle: widget.sheetTitle,
             offerLabel: widget.offerLabel,
@@ -177,7 +186,7 @@ class _DriverOpenRidesViewState extends ConsumerState<DriverOpenRidesView> {
                         selected: state.serviceTypeFilter == null,
                         onTap: () => vm.setServiceTypeFilter(null),
                       ),
-                      for (final type in rideHistoryServiceTypes)
+                      for (final type in widget.serviceTypeOptions)
                         OraChip(
                           label: historyServiceTypeLabel(type),
                           selected: state.serviceTypeFilter == type,
@@ -194,7 +203,7 @@ class _DriverOpenRidesViewState extends ConsumerState<DriverOpenRidesView> {
                         selected: state.categoryFilter == null,
                         onTap: () => vm.setCategoryFilter(null),
                       ),
-                      for (final c in kRideCategoryOptions)
+                      for (final c in widget.categoryOptions)
                         OraChip(
                           label: c.name,
                           selected: state.categoryFilter == c.id,
@@ -362,8 +371,8 @@ class _OpenRidesFilterRow extends StatelessWidget {
   }
 }
 
-class _OpenRideOfferSheet extends ConsumerStatefulWidget {
-  const _OpenRideOfferSheet({
+class OpenRideOfferSheet extends ConsumerStatefulWidget {
+  const OpenRideOfferSheet({
     required this.ride,
     required this.sheetTitle,
     required this.offerLabel,
@@ -374,11 +383,11 @@ class _OpenRideOfferSheet extends ConsumerStatefulWidget {
   final String offerLabel;
 
   @override
-  ConsumerState<_OpenRideOfferSheet> createState() =>
-      _OpenRideOfferSheetState();
+  ConsumerState<OpenRideOfferSheet> createState() =>
+      OpenRideOfferSheetState();
 }
 
-class _OpenRideOfferSheetState extends ConsumerState<_OpenRideOfferSheet> {
+class OpenRideOfferSheetState extends ConsumerState<OpenRideOfferSheet> {
   bool _counterMode = false;
   late final TextEditingController _amountController;
   Timer? _ticker;
@@ -515,6 +524,14 @@ class _OpenRideOfferSheetState extends ConsumerState<_OpenRideOfferSheet> {
                     ],
                   ),
                   const SizedBox(height: OraSpacing.sm),
+                  // Ora Move — complete cargo manifest as saved on the
+                  // request, so the partner can judge the job fully before
+                  // accepting or offering. Server projection only; contact
+                  // details stay hidden until assignment.
+                  if (ride.cargo != null) ...[
+                    _CargoManifestCard(cargo: ride.cargo!),
+                    const SizedBox(height: OraSpacing.sm),
+                  ],
                   DriverOfferCard(
                     label: widget.offerLabel,
                     amountLabel: formatOpenRideFareMinor(
@@ -654,5 +671,114 @@ class _OpenPaginationFooter extends StatelessWidget {
     }
 
     return const SizedBox.shrink();
+  }
+}
+
+/// Ora Move — saved cargo manifest for offer evaluation: type, weight,
+/// packages, dimensions, flags and handling notes exactly as booked.
+class _CargoManifestCard extends StatelessWidget {
+  const _CargoManifestCard({required this.cargo});
+
+  final Map<String, Object?> cargo;
+
+  String? _str(String key) {
+    final v = cargo[key];
+    if (v is! String) return null;
+    final t = v.trim();
+    return t.isEmpty ? null : t;
+  }
+
+  String? _dimensions() {
+    final raw = cargo['dimensionsCm'];
+    if (raw is! Map) return null;
+    final dims = raw.cast<String, Object?>();
+    final l = dims['lengthCm'];
+    final w = dims['widthCm'];
+    final h = dims['heightCm'];
+    if (l == null || w == null || h == null) return null;
+    return '$l × $w × $h cm';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = <(String, String)>[];
+    final shipment = _str('shipmentType');
+    final destinationCity = _str('destinationCity');
+    if (shipment != null) {
+      final citySuffix = destinationCity != null ? ' → $destinationCity' : '';
+      rows.add(('Shipment', '$shipment$citySuffix'));
+    }
+    final cargoType = _str('cargoType');
+    if (cargoType != null) rows.add(('Cargo type', cargoType));
+    final weight = cargo['weightKg'];
+    if (weight != null) rows.add(('Weight', '${weight}kg'));
+    final packages = cargo['packageCount'];
+    if (packages != null) rows.add(('Packages', '$packages'));
+    final dims = _dimensions();
+    if (dims != null) rows.add(('Dimensions (L×W×H)', dims));
+    final flags = <String>[
+      if (cargo['fragile'] == true) 'Fragile',
+      if (cargo['heavyCargo'] == true) 'Heavy cargo',
+    ];
+    if (flags.isNotEmpty) rows.add(('Flags', flags.join(' · ')));
+    final description = _str('description');
+    if (description != null) rows.add(('Description', description));
+    final handling = _str('handlingInstructions');
+    if (handling != null) rows.add(('Handling', handling));
+
+    return Container(
+      padding: const EdgeInsets.all(OraSpacing.md),
+      decoration: BoxDecoration(
+        color: OraColors.navyElevated,
+        borderRadius: BorderRadius.circular(OraRadius.card),
+        border: Border.all(color: OraColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.inventory_2_outlined,
+                size: 15,
+                color: OraColors.tealBright,
+              ),
+              const SizedBox(width: OraSpacing.xs),
+              Text(
+                'Cargo manifest',
+                style: OraTypography.label(OraColors.textSecondary),
+              ),
+            ],
+          ),
+          const SizedBox(height: OraSpacing.sm),
+          if (cargoPhotosOf(cargo).isNotEmpty) ...[
+            CargoPhotoGallery(photos: cargoPhotosOf(cargo)),
+            const SizedBox(height: OraSpacing.sm),
+          ],
+          for (final row in rows) ...[
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: 132,
+                  child: Text(
+                    row.$1,
+                    style: OraTypography.caption(OraColors.textMuted),
+                  ),
+                ),
+                Expanded(
+                  child: Text(
+                    row.$2,
+                    style: OraTypography.caption(OraColors.textPrimary)
+                        .copyWith(fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ],
+            ),
+            if (row != rows.last) const SizedBox(height: OraSpacing.xs),
+          ],
+        ],
+      ),
+    );
   }
 }

@@ -416,6 +416,12 @@ class DemoRideRepository implements RideRepository {
   }
 
   @override
+  Future<List<DriverOfferEntry>> listMyOffers({int? limit}) async {
+    _seed();
+    return const [];
+  }
+
+  @override
   Future<RideOffer> createOffer({
     required String rideId,
     required Map<String, Object?> body,
@@ -515,6 +521,11 @@ class DemoRideRepository implements RideRepository {
   }
 
   // ── Lifecycle transitions ─────────────────────────────────────────────
+
+  @override
+  Future<void> deleteRide({required String rideId}) async {
+    // Demo mode — nothing persisted server-side; treat as done.
+  }
 
   @override
   Future<Ride> cancelRide({

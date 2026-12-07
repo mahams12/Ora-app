@@ -102,6 +102,20 @@ void main() {
     expect(find.text('Logistics'), findsWidgets);
   });
 
+  testWidgets('Buy & Deliver tile opens the buy_deliver ride request', (
+    tester,
+  ) async {
+    final router = _router();
+    addTearDown(router.dispose);
+
+    await tester.pumpWidget(_app(router));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Buy & Deliver'));
+    await tester.pumpAndSettle();
+    expect(find.text('/rides/request?service=buy_deliver'), findsOneWidget);
+  });
+
   test('ride type catalogue keeps typed actions and category IDs', () {
     expect(kRideTypeCatalogue, hasLength(14));
     expect(kRideTypeCatalogue.map((option) => option.name), [

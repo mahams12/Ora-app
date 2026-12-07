@@ -346,6 +346,11 @@ class _ActiveBody extends ConsumerWidget {
               const SizedBox(height: OraSpacing.md),
               _CourierParcelCard(ride: ride),
             ],
+            // Ora Move — cargo manifest summary for the sender.
+            if (ride.isMove && ride.cargo != null) ...[
+              const SizedBox(height: OraSpacing.md),
+              _MoveCargoCard(ride: ride),
+            ],
             // Ora Courier v2 — stop progress, quote approval, cash breakdown,
             // acknowledgement and dispute reporting.
             if (ride.isCourierV2) ...[
@@ -508,6 +513,71 @@ class _CourierParcelCard extends StatelessWidget {
               style: OraTypography.caption(OraColors.textMuted),
             ),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Ora Move — passenger-facing cargo manifest: shipment scope, weight,
+/// dimensions, flags and the sender/receiver contacts as booked.
+class _MoveCargoCard extends StatelessWidget {
+  const _MoveCargoCard({required this.ride});
+
+  final Ride ride;
+
+  @override
+  Widget build(BuildContext context) {
+    final cargo = ride.cargo!;
+    final shipmentType = (cargo['shipmentType'] ?? '').toString();
+    final destinationCity = (cargo['destinationCity'] ?? '').toString();
+    final handling = (cargo['handlingInstructions'] as String?)?.trim();
+    final flags = <String>[
+      if (cargo['fragile'] == true) 'fragile',
+      if (cargo['heavyCargo'] == true) 'heavy',
+    ];
+    final dims =
+        (cargo['dimensionsCm'] as Map?)?.cast<String, Object?>() ??
+        const <String, Object?>{};
+    return OraCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Cargo', style: OraTypography.label(OraColors.textSecondary)),
+          const SizedBox(height: OraSpacing.xs),
+          Text(
+            '${cargo['description'] ?? 'Cargo'} — '
+            '${(cargo['cargoType'] ?? '').toString().toLowerCase()} · '
+            '${cargo['weightKg'] ?? '?'} kg × ${cargo['packageCount'] ?? 1} · '
+            '${dims['lengthCm'] ?? cargo['lengthCm']}×'
+            '${dims['widthCm'] ?? cargo['widthCm']}×'
+            '${dims['heightCm'] ?? cargo['heightCm']} cm'
+            '${flags.isEmpty ? '' : ' · ${flags.join(' · ')}'}',
+            style: OraTypography.bodyEmphasis(OraColors.textPrimary),
+          ),
+          if (shipmentType.isNotEmpty) ...[
+            const SizedBox(height: OraSpacing.xxs),
+            Text(
+              shipmentType == 'intercity' &&
+                      destinationCity.isNotEmpty
+                  ? 'Intercity → $destinationCity'
+                  : 'Intracity shipment',
+              style: OraTypography.caption(OraColors.textMuted),
+            ),
+          ],
+          if (handling != null && handling.isNotEmpty) ...[
+            const SizedBox(height: OraSpacing.xxs),
+            Text(
+              'Handling: $handling',
+              style: OraTypography.caption(OraColors.goldSoft),
+            ),
+          ],
+          const SizedBox(height: OraSpacing.xxs),
+          Text(
+            '${cargo['senderName'] ?? 'Sender'} → '
+            '${cargo['receiverName'] ?? 'Receiver'}',
+            style: OraTypography.caption(OraColors.textMuted),
+          ),
         ],
       ),
     );

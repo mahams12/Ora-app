@@ -13,6 +13,11 @@ class SubmitVendorApplicationUseCase {
   Future<UserProfile> call({
     required String type,
     Map<String, dynamic>? details,
+    String? vehiclePhotoData,
   }) =>
-      _repository.submitVendorApplication(type: type, details: details);
+      _repository.submitVendorApplication(
+        type: type,
+        details: details,
+        vehiclePhotoData: vehiclePhotoData,
+      );
 }

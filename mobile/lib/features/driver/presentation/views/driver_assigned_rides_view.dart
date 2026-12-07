@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,7 +18,10 @@ import '../../../ride/presentation/widgets/ride_card/ride_card.dart';
 import '../../../ride/presentation/widgets/ride_card/ride_card_assets.dart';
 import '../../domain/driver_earnings_summary.dart';
 import '../driver_display.dart';
+import '../open_ride_display.dart';
 import '../view_models/driver_assigned_rides_view_model.dart';
+import '../view_models/driver_my_offers_view_model.dart';
+import 'driver_open_rides_view.dart';
 import '../widgets/driver_ui_kit.dart';
 
 /// Driver "My rides" — Active / Completed tabs over the
@@ -29,6 +34,7 @@ class DriverAssignedRidesView extends ConsumerStatefulWidget {
     this.ridePathFor = AppRoutes.driverRidePath,
     this.jobSingular = 'ride',
     this.jobPlural = 'rides',
+    this.showOffersGiven = false,
   });
 
   final bool active;
@@ -42,12 +48,17 @@ class DriverAssignedRidesView extends ConsumerStatefulWidget {
   final String jobSingular;
   final String jobPlural;
 
+  /// Logistics My Deliveries — adds the Offers Given tab (offers the
+  /// partner submitted, with pending/expired/rejected statuses and the
+  /// send-offer-again action for still-open requests).
+  final bool showOffersGiven;
+
   @override
   ConsumerState<DriverAssignedRidesView> createState() =>
       _DriverAssignedRidesViewState();
 }
 
-enum _BookingTab { active, completed }
+enum _BookingTab { offers, active, completed }
 
 class _DriverAssignedRidesViewState
     extends ConsumerState<DriverAssignedRidesView> {
@@ -83,6 +94,7 @@ class _DriverAssignedRidesViewState
       !_isCompleted(ride) && !isDriverJobTerminalState(ride.state);
 
   List<Ride> _bucket(List<Ride> rides) => switch (_tab) {
+    _BookingTab.offers => const [],
     _BookingTab.active => rides.where(_isActive).toList(),
     _BookingTab.completed => rides.where(_isCompleted).toList(),
   };
@@ -112,9 +124,19 @@ class _DriverAssignedRidesViewState
               OraSpacing.sm,
             ),
             child: DriverSegmentedTabs(
-              tabs: ['Active ($activeCount)', 'Completed'],
-              selectedIndex: _tab.index,
-              onSelected: (i) => setState(() => _tab = _BookingTab.values[i]),
+              tabs: widget.showOffersGiven
+                  ? ['Offers', 'Active ($activeCount)', 'Delivered']
+                  : ['Active ($activeCount)', 'Completed'],
+              selectedIndex: widget.showOffersGiven
+                  ? _tab.index
+                  : _tab.index - 1 < 0
+                  ? 0
+                  : _tab.index - 1,
+              onSelected: (i) => setState(
+                () => _tab = widget.showOffersGiven
+                    ? _BookingTab.values[i]
+                    : _BookingTab.values[i + 1],
+              ),
             ),
           ),
           if (state.errorMessage != null)
@@ -171,6 +193,13 @@ class _Body extends StatelessWidget {
   Widget build(BuildContext context) {
     final padding = Responsive.horizontalPadding(context);
 
+    if (tab == _BookingTab.offers) {
+      return _OffersGivenPane(
+        jobSingular: jobSingular,
+        ridePathFor: ridePathFor,
+      );
+    }
+
     if (state.phase == DriverAssignedRidesPhase.initialLoading) {
       return const Center(
         child: OraLoadingIndicator(message: 'Loading rides…'),
@@ -196,10 +225,12 @@ class _Body extends StatelessWidget {
             SizedBox(height: MediaQuery.sizeOf(context).height * 0.12),
             OraEmptyState(
               title: switch (tab) {
+                _BookingTab.offers => 'No offers yet',
                 _BookingTab.active => 'No active $jobPlural',
                 _BookingTab.completed => 'No completed $jobPlural',
               },
               message: switch (tab) {
+                _BookingTab.offers => '',
                 _BookingTab.active =>
                   'When you are assigned to a $jobSingular, it will appear '
                       'here from the server.',
@@ -468,5 +499,250 @@ class _PaginationFooter extends StatelessWidget {
     }
 
     return const SizedBox.shrink();
+  }
+}
+
+/// Offers Given — every offer the partner submitted, newest first, with
+/// live status (pending / expired / not selected / withdrawn) and the
+/// send-offer-again action while the request is still open. Selected
+/// offers disappear from here once assigned — the delivery itself then
+/// lives in Active, so nothing is duplicated across sections.
+class _OffersGivenPane extends ConsumerStatefulWidget {
+  const _OffersGivenPane({required this.jobSingular, required this.ridePathFor});
+
+  final String jobSingular;
+  final String Function(String rideId) ridePathFor;
+
+  @override
+  ConsumerState<_OffersGivenPane> createState() => _OffersGivenPaneState();
+}
+
+class _OffersGivenPaneState extends ConsumerState<_OffersGivenPane> {
+  bool _initialLoadRequested = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _initialLoadRequested) return;
+      _initialLoadRequested = true;
+      ref.read(driverMyOffersViewModelProvider.notifier).loadInitial();
+    });
+  }
+
+  /// Re-offer on a still-open request — the embedded ride projection is the
+  /// same shape as open discovery, so the standard offer sheet handles the
+  /// submission through the normal offer pipeline.
+  Future<void> _reoffer(OpenRide ride) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: OraColors.surfaceElevated,
+      builder: (context) {
+        return Padding(
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.viewInsetsOf(context).bottom,
+          ),
+          child: OpenRideOfferSheet(
+            ride: ride,
+            sheetTitle: 'Send offer again',
+            offerLabel: 'Customer Offer',
+          ),
+        );
+      },
+    );
+    if (!mounted) return;
+    unawaited(ref.read(driverMyOffersViewModelProvider.notifier).refresh());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = ref.watch(driverMyOffersViewModelProvider);
+    final vm = ref.read(driverMyOffersViewModelProvider.notifier);
+    final padding = Responsive.horizontalPadding(context);
+
+    if (state.phase == DriverMyOffersPhase.initialLoading) {
+      return const Center(
+        child: OraLoadingIndicator(message: 'Loading offers…'),
+      );
+    }
+    if (state.phase == DriverMyOffersPhase.fatalError) {
+      return OraErrorState(
+        title: 'Couldn’t load offers',
+        message: state.errorMessage ?? 'Something went wrong.',
+        onRetry: vm.loadInitial,
+      );
+    }
+
+    // Visibility rules live on the entity: cancelled requests are removed
+    // outright (never shown as 'expired'), and selected-and-assigned offers
+    // move to Active — nothing duplicates across sections.
+    final entries = state.entries
+        .where((entry) => entry.visibleInOffersGiven)
+        .toList();
+
+    if (entries.isEmpty) {
+      return RefreshIndicator(
+        color: OraColors.primary,
+        onRefresh: vm.refresh,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: EdgeInsets.all(padding),
+          children: [
+            SizedBox(height: MediaQuery.sizeOf(context).height * 0.12),
+            const OraEmptyState(
+              title: 'No offers yet',
+              message:
+                  'Offers you send on delivery requests will appear here '
+                  'from the server with their live status.',
+              icon: Icons.local_offer_outlined,
+            ),
+          ],
+        ),
+      );
+    }
+
+    return RefreshIndicator(
+      color: OraColors.primary,
+      onRefresh: vm.refresh,
+      child: ListView.builder(
+        physics: const AlwaysScrollableScrollPhysics(
+          parent: BouncingScrollPhysics(),
+        ),
+        padding: EdgeInsets.fromLTRB(
+          padding,
+          OraSpacing.sm,
+          padding,
+          OraSpacing.xxl,
+        ),
+        itemCount: entries.length,
+        itemBuilder: (context, index) {
+          final entry = entries[index];
+          return Padding(
+            padding: const EdgeInsets.only(bottom: OraSpacing.sm),
+            child: _OfferGivenCard(
+              entry: entry,
+              jobSingular: widget.jobSingular,
+              onReoffer: entry.canReoffer && entry.ride != null
+                  ? () => _reoffer(entry.ride!)
+                  : null,
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _OfferGivenCard extends StatelessWidget {
+  const _OfferGivenCard({
+    required this.entry,
+    required this.jobSingular,
+    this.onReoffer,
+  });
+
+  final DriverOfferEntry entry;
+  final String jobSingular;
+  final VoidCallback? onReoffer;
+
+  (String, Color, Color) _statusStyle() {
+    final status = entry.offer.status.toUpperCase();
+    if (status == 'PENDING') {
+      return ('Pending', OraColors.primaryMuted, OraColors.goldDeep);
+    }
+    if (status == 'EXPIRED') {
+      return entry.rideOpen
+          ? ('Expired — request still open', OraColors.errorSurface, OraColors.dangerForeground)
+          : ('Expired', OraColors.errorSurface, OraColors.dangerForeground);
+    }
+    if (status == 'SUPERSEDED') {
+      // The customer picked a different offer — the system-level rejection
+      // signal. When the request is somehow still open and unassigned the
+      // card offers send-offer-again via canReoffer.
+      return ('Rejected', OraColors.errorSurface, OraColors.dangerForeground);
+    }
+    if (status == 'WITHDRAWN') {
+      return ('Withdrawn', OraColors.surfaceElevated, OraColors.textMuted);
+    }
+    if (status == 'SELECTED') {
+      return ('Selected', OraColors.successSurface, OraColors.successForeground);
+    }
+    return (status, OraColors.surfaceElevated, OraColors.textMuted);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ride = entry.ride;
+    final pickup = ride == null ? 'Pickup' : openRideLocationLabel(ride.pickup, fallback: 'Pickup');
+    final destination = ride == null
+        ? 'Destination'
+        : openRideLocationLabel(ride.destination, fallback: 'Destination');
+    final amount = formatOpenRideFareMinor(entry.offer.amountMinor);
+    final (label, bg, fg) = _statusStyle();
+
+    return OraCard(
+      padding: const EdgeInsets.all(OraSpacing.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '$pickup → $destination',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: OraTypography.bodyEmphasis(
+                    OraColors.textPrimary,
+                  ).copyWith(fontSize: 14),
+                ),
+              ),
+              const SizedBox(width: OraSpacing.sm),
+              Text(
+                amount,
+                style: OraTypography.bodyEmphasis(
+                  OraColors.textPrimary,
+                ).copyWith(fontSize: 14),
+              ),
+            ],
+          ),
+          if (ride != null) ...[
+            const SizedBox(height: OraSpacing.xxs),
+            Text(
+              '${historyServiceTypeLabel(ride.serviceType)} · ${ride.category}',
+              style: OraTypography.caption(OraColors.textMuted),
+            ),
+          ],
+          const SizedBox(height: OraSpacing.sm),
+          Wrap(
+            spacing: OraSpacing.sm,
+            runSpacing: OraSpacing.xs,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: bg,
+                  borderRadius: BorderRadius.circular(OraRadius.pill),
+                ),
+                child: Text(
+                  label,
+                  style: OraTypography.caption(
+                    fg,
+                  ).copyWith(fontSize: 11, fontWeight: FontWeight.w700),
+                ),
+              ),
+              if (onReoffer != null)
+                OraButton(
+                  label: 'Send offer again',
+                  expand: false,
+                  onPressed: onReoffer,
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 }

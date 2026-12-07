@@ -186,9 +186,23 @@ class AuthRepositoryImpl implements AuthRepository {
   }
 
   @override
+  Future<UserProfile> setOperatingRole({required String role}) async {
+    final context = _apiClient.newContext(
+      operationId: 'operating_role',
+      idempotencyKey: 'operating_role_${role}_${_uuid.v4()}',
+    );
+    final model = await _remote.setOperatingRole(
+      role: role,
+      context: context,
+    );
+    return model.toDomain();
+  }
+
+  @override
   Future<UserProfile> submitVendorApplication({
     required String type,
     Map<String, dynamic>? details,
+    String? vehiclePhotoData,
   }) async {
     final context = _apiClient.newContext(
       operationId: 'vendor_application',
@@ -197,6 +211,7 @@ class AuthRepositoryImpl implements AuthRepository {
     final model = await _remote.submitVendorApplication(
       type: type,
       details: details,
+      vehiclePhotoData: vehiclePhotoData,
       context: context,
     );
     return model.toDomain();

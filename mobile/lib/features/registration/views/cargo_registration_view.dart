@@ -11,6 +11,7 @@ import '../../../app/theme/ora_typography.dart';
 import '../../../app/theme/widgets/widgets.dart';
 import '../../auth/presentation/view_models/session_user_profile.dart';
 import '../widgets/registration_scaffold.dart';
+import '../../marketplace/data/listing_photo_codec.dart';
 
 const _businessTypes = [
   'Cargo Owner',
@@ -159,6 +160,12 @@ class _CargoRegistrationViewState
       _submitError = null;
     });
     try {
+      // Encode the vehicle photo with the marketplace codec (bounded
+      // base64 data-url) — previously collected but silently dropped.
+      String? vehiclePhotoData;
+      if (_vehiclePhoto != null) {
+        vehiclePhotoData = await encodeListingPhoto(_vehiclePhoto!);
+      }
       await ref.read(submitVendorApplicationUseCaseProvider).call(
         type: 'cargo',
         details: {
@@ -171,6 +178,7 @@ class _CargoRegistrationViewState
           'registrationNumber': _registrationNumberController.text.trim(),
           'vehicleColour': _vehicleColour ?? '',
         },
+        vehiclePhotoData: vehiclePhotoData,
       );
       await ref
           .read(authStateNotifierProvider.notifier)

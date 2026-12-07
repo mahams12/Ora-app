@@ -1,3 +1,4 @@
+import '../../../../core/media/cargo_photo_gallery.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -492,6 +493,11 @@ class _JobBody extends ConsumerWidget {
               const SizedBox(height: OraSpacing.md),
               _DriverParcelCard(ride: ride),
             ],
+            // Ora Move — cargo manifest + contacts for the assigned driver.
+            if (ride.isMove && ride.cargo != null) ...[
+              const SizedBox(height: OraSpacing.md),
+              _DriverCargoCard(ride: ride),
+            ],
             // Ora Courier v2 — per-stop checklist + B&D shopping + cash.
             if (ride.isCourierV2) ...[
               const SizedBox(height: OraSpacing.md),
@@ -652,6 +658,96 @@ class _DriverParcelCard extends StatelessWidget {
           Text(
             'Receiver: ${parcel['receiverName'] ?? '—'} '
             '(${parcel['receiverPhone'] ?? '—'})',
+            style: OraTypography.body(OraColors.textSecondary),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Ora Move — driver-facing cargo manifest. The assigned driver gets the
+/// full projection (contacts + instructions) for pickup/drop-off handover;
+/// non-assigned drivers only see the non-contact summary on discovery.
+class _DriverCargoCard extends StatelessWidget {
+  const _DriverCargoCard({required this.ride});
+
+  final Ride ride;
+
+  @override
+  Widget build(BuildContext context) {
+    final cargo = ride.cargo!;
+    final shipmentType = (cargo['shipmentType'] ?? '').toString();
+    final destinationCity = (cargo['destinationCity'] ?? '').toString();
+    final handling = (cargo['handlingInstructions'] as String?)?.trim();
+    final pickupInstr = (cargo['pickupInstructions'] as String?)?.trim();
+    final deliveryInstr = (cargo['deliveryInstructions'] as String?)?.trim();
+    final flags = <String>[
+      if (cargo['fragile'] == true) 'fragile',
+      if (cargo['heavyCargo'] == true) 'heavy',
+    ];
+    final dims =
+        (cargo['dimensionsCm'] as Map?)?.cast<String, Object?>() ??
+        const <String, Object?>{};
+    return OraCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Cargo', style: OraTypography.label(OraColors.textSecondary)),
+          const SizedBox(height: OraSpacing.xs),
+          Text(
+            '${cargo['description'] ?? 'Cargo'} — '
+            '${(cargo['cargoType'] ?? '').toString().toLowerCase()} · '
+            '${cargo['weightKg'] ?? '?'} kg × ${cargo['packageCount'] ?? 1} · '
+            '${dims['lengthCm'] ?? cargo['lengthCm']}×'
+            '${dims['widthCm'] ?? cargo['widthCm']}×'
+            '${dims['heightCm'] ?? cargo['heightCm']} cm'
+            '${flags.isEmpty ? '' : ' · ${flags.join(' · ')}'}',
+            style: OraTypography.bodyEmphasis(OraColors.textPrimary),
+          ),
+          if (cargoPhotosOf(cargo).isNotEmpty) ...[
+            const SizedBox(height: OraSpacing.sm),
+            CargoPhotoGallery(photos: cargoPhotosOf(cargo)),
+          ],
+          if (shipmentType.isNotEmpty) ...[
+            const SizedBox(height: OraSpacing.xxs),
+            Text(
+              shipmentType == 'intercity' && destinationCity.isNotEmpty
+                  ? 'Intercity → $destinationCity'
+                  : 'Intracity shipment',
+              style: OraTypography.caption(OraColors.textMuted),
+            ),
+          ],
+          if (handling != null && handling.isNotEmpty) ...[
+            const SizedBox(height: OraSpacing.xxs),
+            Text(
+              'Handling: $handling',
+              style: OraTypography.caption(OraColors.goldSoft),
+            ),
+          ],
+          if (pickupInstr != null && pickupInstr.isNotEmpty) ...[
+            const SizedBox(height: OraSpacing.xxs),
+            Text(
+              'Pickup: $pickupInstr',
+              style: OraTypography.caption(OraColors.textMuted),
+            ),
+          ],
+          if (deliveryInstr != null && deliveryInstr.isNotEmpty) ...[
+            const SizedBox(height: OraSpacing.xxs),
+            Text(
+              'Delivery: $deliveryInstr',
+              style: OraTypography.caption(OraColors.textMuted),
+            ),
+          ],
+          const SizedBox(height: OraSpacing.sm),
+          Text(
+            'Sender: ${cargo['senderName'] ?? '—'} '
+            '(${cargo['senderPhone'] ?? '—'})',
+            style: OraTypography.body(OraColors.textSecondary),
+          ),
+          Text(
+            'Receiver: ${cargo['receiverName'] ?? '—'} '
+            '(${cargo['receiverPhone'] ?? '—'})',
             style: OraTypography.body(OraColors.textSecondary),
           ),
         ],

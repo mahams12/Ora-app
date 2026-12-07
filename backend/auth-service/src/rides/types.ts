@@ -213,6 +213,23 @@ export const MAX_OFFERS_SUPERSEDE_IN_TXN = 50;
 
 export const RIDE_OFFER_TTL_MS = 3 * 60 * 1000;
 export const RIDE_SEARCH_TTL_MS = 5 * 60 * 1000;
+
+/**
+ * Ora Move — cargo requests stay actionable far longer than passenger rides:
+ * partners need time to see the manifest and respond. Request availability,
+ * invite acceptance and pending offers all follow this window; cleanup and
+ * expiry sweeps key off the ride `expiresAt` derived from it.
+ */
+export const MOVE_SEARCH_TTL_MS = 24 * 60 * 60 * 1000;
+export const MOVE_OFFER_TTL_MS = 24 * 60 * 60 * 1000;
+
+export function rideSearchTtlMs(serviceType: string): number {
+  return serviceType === 'move' ? MOVE_SEARCH_TTL_MS : RIDE_SEARCH_TTL_MS;
+}
+
+export function rideOfferTtlMs(serviceType: string): number {
+  return serviceType === 'move' ? MOVE_OFFER_TTL_MS : RIDE_OFFER_TTL_MS;
+}
 /** Phase 2M — passenger wait after DRIVER_ARRIVED before server NO_SHOW. */
 export const RIDE_NO_SHOW_WAIT_MS = 5 * 60 * 1000;
 export const IDEMPOTENCY_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -325,6 +342,161 @@ export interface ParcelDetails {
 }
 
 /**
+ * Ora Move — shipment scope for cargo bookings.
+ * `intracity` runs inside one city (the ride `city`); `intercity` runs
+ * between two cities and requires cargo.destinationCity (≠ ride city).
+ */
+export const CARGO_SHIPMENT_TYPES = ['intracity', 'intercity'] as const;
+export type CargoShipmentType = (typeof CARGO_SHIPMENT_TYPES)[number];
+
+/** Ora Move — cargo content classes surfaced in the booking UI. */
+export const CARGO_TYPES = [
+  'general',
+  'furniture',
+  'electronics',
+  'appliances',
+  'construction',
+  'perishable',
+  'documents',
+  'other',
+] as const;
+export type CargoType = (typeof CARGO_TYPES)[number];
+
+/** Ora Move — per-package dimensions in centimetres. */
+export interface CargoDimensionsCm {
+  lengthCm: number;
+  widthCm: number;
+  heightCm: number;
+}
+
+/**
+ * Ora Move — immutable cargo manifest captured at booking.
+ * Same privacy class as the courier parcel manifest: contact fields are
+ * visible to the passenger and the assigned driver only (publicRide viewer
+ * projection); discovery/invite listings get a non-contact summary.
+ */
+export const CARGO_DELIVERY_TIME_PREFERENCES = [
+  'asap',
+  'within_6h',
+  'within_12h',
+  'within_24h',
+  'custom',
+] as const;
+export type CargoDeliveryTimePreference =
+  (typeof CARGO_DELIVERY_TIME_PREFERENCES)[number];
+
+/**
+ * Ora Move — sender's delivery-time preference. `customAt` is an ISO
+ * timestamp required iff preference is `custom`; validated future-dated and
+ * bounded at booking time. Null on the relative preferences.
+ */
+export interface CargoDeliveryTime {
+  preference: CargoDeliveryTimePreference;
+  customAt: string | null;
+}
+
+/**
+ * Caps mirroring the marketplace photo rules (base64 JPEG data URLs). The
+ * TOTAL across all photos is bounded so the manifest always fits inside the
+ * Firestore 1MiB document limit alongside the rest of the ride.
+ */
+export const CARGO_PHOTO_MAX_COUNT = 4;
+export const CARGO_PHOTOS_MAX_TOTAL_DATA_URL_LENGTH = 600_000; // ~450KB binary
+
+export interface CargoDetails {
+  shipmentType: CargoShipmentType;
+  /** intercity only — destination city slug (normalized); null on intracity. */
+  destinationCity: string | null;
+  cargoType: CargoType;
+  weightKg: number;
+  packageCount: number;
+  dimensionsCm: CargoDimensionsCm;
+  description: string;
+  senderName: string;
+  senderPhone: string;
+  receiverName: string;
+  receiverPhone: string;
+  pickupInstructions: string | null;
+  deliveryInstructions: string | null;
+  fragile: boolean;
+  heavyCargo: boolean;
+  handlingInstructions: string | null;
+  /** Sender delivery-time preference — always present after introduction. */
+  deliveryTime: CargoDeliveryTime;
+  /** Base64 image data URLs of the cargo, shown to partners in the offer sheet. */
+  photos: string[];
+}
+
+/**
+ * Ora Move — cargo vehicle classes the sender may request. The selected
+ * class is carried on `ride.category` (pricing key + driver matching),
+ * mirroring how courier requests carry `courierVehicle`.
+ */
+export const MOVE_VEHICLES = [
+  'move_loader',
+  'move_pickup',
+  'move_van',
+  'move_truck',
+] as const;
+export type MoveVehicle = (typeof MOVE_VEHICLES)[number];
+
+/**
+ * Move vehicle class → cargo-partner `details.vehicleType` values that
+ * qualify. Cargo partners register their vehicle on the logistics
+ * application (`users/{uid}.vendorApplications.cargo.details.vehicleType`)
+ * with display labels like "Loader Rickshaw" — never on the driver
+ * onboarding profile. Canonical `move_*` ids and common fleet aliases are
+ * accepted for seeded/imported applications.
+ */
+const CARGO_PARTNER_VEHICLE_TYPES: Record<MoveVehicle, readonly string[]> = {
+  move_loader: ['loader rickshaw', 'loader', 'move_loader'],
+  move_pickup: ['pickup', 'shehzore', 'move_pickup'],
+  move_van: ['cargo van', 'van', 'move_van'],
+  move_truck: [
+    'truck / lorry',
+    'trailer',
+    'container truck',
+    'truck',
+    'move_truck',
+  ],
+};
+
+/**
+ * Map a cargo-partner `details.vehicleType` value to its move vehicle
+ * class — case-insensitive; null/unknown values yield null.
+ */
+export function moveVehicleFromCargoType(
+  vehicleType: string | null | undefined,
+): MoveVehicle | null {
+  if (vehicleType == null) return null;
+  const normalized = vehicleType.trim().toLowerCase();
+  if (!normalized) return null;
+  for (const [cls, types] of Object.entries(CARGO_PARTNER_VEHICLE_TYPES)) {
+    if (types.includes(normalized)) return cls as MoveVehicle;
+  }
+  return null;
+}
+
+/**
+ * Cargo vehicle class of a users/{uid} doc — the logistics partner's
+ * registered vehicle from `vendorApplications.cargo.details.vehicleType`.
+ */
+export function cargoPartnerMoveVehicle(
+  userDoc: Record<string, unknown> | null | undefined,
+): MoveVehicle | null {
+  const apps = userDoc?.['vendorApplications'];
+  if (apps == null || typeof apps !== 'object') return null;
+  const cargo = (apps as Record<string, unknown>)['cargo'];
+  if (cargo == null || typeof cargo !== 'object') return null;
+  const details = (cargo as Record<string, unknown>)['details'];
+  if (details == null || typeof details !== 'object') return null;
+  const vehicleType = (details as Record<string, unknown>)['vehicleType'];
+  return moveVehicleFromCargoType(
+    typeof vehicleType === 'string' ? vehicleType : null,
+  );
+}
+
+/**
  * Ora Courier — server-issued single-use confirmation codes.
  * Generated inside the offer-select transaction; each code is consumed by its
  * transition (pickup→RIDE_STARTED, delivery→RIDE_COMPLETED, return→RETURNED).
@@ -358,6 +530,13 @@ export interface RideDoc {
   rideId: string;
   passengerId: string;
   assignedDriverId: string | null;
+  /**
+   * Denormalized identity of the assigned driver copied from the selected
+   * offer at assignment time. The passenger already sees this exact snapshot
+   * in the offers inbox before selecting — zero new privacy exposure. Null
+   * until assignment.
+   */
+  assignedDriverSnapshot?: Record<string, unknown> | null;
   state: RideState;
   version: number;
   requestVersion: number;
@@ -416,6 +595,12 @@ export interface RideDoc {
    * mismatched drivers cannot offer. Immutable after create.
    */
   courierVehicle?: CourierVehicle;
+  /**
+   * Ora Move — present only when serviceType === 'move'.
+   * Validated at create; immutable thereafter (cargo contents can't change
+   * once partners have quoted on it).
+   */
+  cargo?: CargoDetails;
   /**
    * Ora Courier — server-issued confirmation codes (pickup/delivery/return).
    * Present only on assigned courier rides; NEVER serialized to drivers.

@@ -11,6 +11,7 @@ class UserProfile {
     this.role,
     this.driverStatus,
     this.activeMode,
+    this.operatingRole,
     this.isActive = true,
     this.banned = false,
     this.profileComplete = false,
@@ -31,6 +32,12 @@ class UserProfile {
   /// Server-authoritative operating mode (Switch to Driver):
   /// 'passenger' | 'driver'. Restored after app restart from GET /v1/auth/me.
   final String? activeMode;
+
+  /// Server-resolved operating role: 'driver' | 'logistics_partner' | null.
+  /// Driver and logistics partner roles are mutually exclusive — null on a
+  /// dual-approved legacy account means it must select via
+  /// POST /v1/auth/operating-role before either pool will serve it.
+  final String? operatingRole;
 
   /// Base64 image data URL (`data:image/...;base64,...`) set via profile edit.
   final String? avatarData;
@@ -53,6 +60,12 @@ class UserProfile {
   /// Never set by the client; values come from GET /v1/auth/me.
   bool get isApprovedDriver =>
       role == 'driver' && driverStatus == 'approved';
+
+  /// True when the account holds BOTH operating approvals but the server
+  /// could not resolve a single operating role — it must pick one before
+  /// driver or logistics features will serve it.
+  bool get needsOperatingRoleSelection =>
+      isApprovedDriver && isApprovedVendor('cargo') && operatingRole == null;
 
   /// Status for a partner application of [type] ('cargo' | 'rental' |
   /// 'service'), or null when never applied.

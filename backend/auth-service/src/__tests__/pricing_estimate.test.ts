@@ -354,4 +354,28 @@ describe('POST /v1/pricing/estimate', () => {
       expected.recommendedFareMinor,
     );
   });
+
+  it('rejects a passenger category on a move estimate', async () => {
+    const db = memoryDb();
+    seedEasy(db);
+    const app = appWith(db, mockRouting({ distanceKm: 5.8, durationMin: 14 }));
+    const res = await request(app)
+      .post('/v1/pricing/estimate')
+      .set('Authorization', 'Bearer t')
+      .send({ ...validBody, serviceType: 'move' });
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('VALIDATION_ERROR');
+  });
+
+  it('rejects a cargo vehicle category on a non-move estimate', async () => {
+    const db = memoryDb();
+    seedEasy(db);
+    const app = appWith(db, mockRouting({ distanceKm: 5.8, durationMin: 14 }));
+    const res = await request(app)
+      .post('/v1/pricing/estimate')
+      .set('Authorization', 'Bearer t')
+      .send({ ...validBody, category: 'move_van' });
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('VALIDATION_ERROR');
+  });
 });

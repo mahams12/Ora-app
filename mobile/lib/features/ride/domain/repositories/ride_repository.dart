@@ -40,6 +40,11 @@ abstract interface class RideRepository {
 
   Future<List<RideOffer>> listOffers(String rideId);
 
+  /// Driver-scoped offers — GET /v1/rides/offers/mine. Powers the Offers
+  /// Given section: every offer the caller submitted, newest first, with
+  /// embedded ride context for re-offer evaluation.
+  Future<List<DriverOfferEntry>> listMyOffers({int? limit});
+
   Future<RideOffer> createOffer({
     required String rideId,
     required Map<String, Object?> body,
@@ -58,6 +63,11 @@ abstract interface class RideRepository {
     int? expectedVersion,
     required String operationKey,
   });
+
+  /// Permanently delete a CANCELLED request owned by the caller
+  /// (DELETE /v1/rides/:id). Server enforces owner+cancelled-only and
+  /// preserves the outbox audit trail. Success-or-already-gone semantics.
+  Future<void> deleteRide({required String rideId});
 
   Future<Ride> cancelRide({
     required String rideId,

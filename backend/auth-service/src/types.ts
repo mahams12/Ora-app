@@ -18,6 +18,14 @@ export interface VendorApplication {
  */
 export type ActiveMode = 'passenger' | 'driver';
 
+/**
+ * The single business system an account operates in — Driver (rides +
+ * courier) XOR Logistics Partner (move cargo). Mutually exclusive:
+ * approval guards prevent holding both, and `users/{uid}.operatingRole`
+ * records the explicit choice for legacy dual-approved accounts.
+ */
+export type OperatingRole = 'driver' | 'logistics_partner';
+
 /** Server-authoritative user document shape for GET /v1/auth/me. */
 export interface UserProfile {
   uid: string;
@@ -26,6 +34,12 @@ export interface UserProfile {
   role: UserRole;
   driverStatus: DriverStatus;
   activeMode: ActiveMode;
+  /**
+   * Resolved operating role — explicit `operatingRole` field when set,
+   * otherwise derived from held approvals. Null when the account holds
+   * both driver and cargo approvals without an explicit choice.
+   */
+  operatingRole: OperatingRole | null;
   isActive: boolean;
   banned: boolean;
   profileComplete: boolean;

@@ -8,7 +8,9 @@ import {
   applyVendorApplication,
   getMe,
   ModeSwitchBlockedError,
+  OperatingRoleError,
   registerUser,
+  setOperatingRole,
   switchMode,
   updateProfile,
   UserNotFoundError,
@@ -19,7 +21,8 @@ import { DriverDomainError } from '../drivers/types';
 
 const PROFILE_ALLOWED_KEYS = new Set(['displayName', 'avatarData']);
 const MODE_ALLOWED_KEYS = new Set(['mode']);
-const VENDOR_APP_ALLOWED_KEYS = new Set(['type', 'details']);
+const OPERATING_ROLE_ALLOWED_KEYS = new Set(['role']);
+const VENDOR_APP_ALLOWED_KEYS = new Set(['type', 'details', 'vehiclePhotoData']);
 
 function rejectUnknownProfileFields(
   req: AuthedRequest,
@@ -53,6 +56,7 @@ function rejectUnknownProfileFields(
 export function createAuthRouter(
   db: Firestore,
   driverAvailability?: DriverAvailabilityService | null,
+  vendorAutoApprove = false,
 ): Router {
   const router = Router();
 
@@ -354,6 +358,83 @@ export function createAuthRouter(
   });
 
   /**
+   * POST /v1/auth/operating-role
+   *
+   * Selects the account's single operating role (Driver XOR Logistics
+   * Partner). Only needed for legacy accounts holding BOTH approvals
+   * without an operatingRole field — single-role accounts resolve
+   * implicitly. Once set the choice is locked.
+   */
+  router.post('/operating-role', async (req: AuthedRequest, res) => {
+    const caller = req.caller;
+    if (!caller) {
+      sendApiError(req, res, 401, 'UNAUTHENTICATED', 'Not authenticated.');
+      return;
+    }
+    const idempotencyKey = req.header('Idempotency-Key');
+    if (!idempotencyKey || idempotencyKey.trim().length < 8) {
+      sendApiError(
+        req,
+        res,
+        400,
+        'IDEMPOTENCY_KEY_REQUIRED',
+        'Idempotency-Key header (min 8 chars) is required.',
+      );
+      return;
+    }
+    const body = req.body;
+    if (body == null || typeof body !== 'object' || Array.isArray(body)) {
+      sendApiError(req, res, 400, 'VALIDATION_ERROR', 'Request body must be a JSON object.');
+      return;
+    }
+    const extra = Object.keys(body).filter(
+      (k) => !OPERATING_ROLE_ALLOWED_KEYS.has(k),
+    );
+    if (extra.length > 0) {
+      sendApiError(req, res, 400, 'VALIDATION_ERROR', 'Only role may be set.');
+      return;
+    }
+
+    try {
+      const profile = await setOperatingRole(
+        db,
+        caller,
+        (body as { role?: unknown }).role,
+        new Date(),
+      );
+      logSafe('operating_role_ok', {
+        requestId: getRequestId(req),
+        uid: caller.uid,
+        op: 'operating_role',
+        operatingRole: profile.operatingRole,
+      });
+      res.status(200).json(profile);
+    } catch (err) {
+      if (err instanceof OperatingRoleError) {
+        sendApiError(req, res, err.httpStatus, err.code, err.message);
+        return;
+      }
+      if (err instanceof UserNotFoundError) {
+        sendApiError(
+          req,
+          res,
+          404,
+          'USER_NOT_FOUND',
+          'User profile does not exist. Call POST /v1/auth/register.',
+        );
+        return;
+      }
+      logSafe('operating_role_failed', {
+        requestId: getRequestId(req),
+        uid: caller.uid,
+        op: 'operating_role',
+        errorType: err instanceof Error ? err.name : 'unknown',
+      });
+      sendApiError(req, res, 500, 'INTERNAL', 'Failed to set operating role.');
+    }
+  });
+
+  /**
    * POST /v1/auth/vendor-application
    *
    * Partner onboarding (cargo / rental host / service provider). uid comes
@@ -388,7 +469,7 @@ export function createAuthRouter(
       (k) => !VENDOR_APP_ALLOWED_KEYS.has(k),
     );
     if (extra.length > 0) {
-      sendApiError(req, res, 400, 'VALIDATION_ERROR', 'Only type and details may be set.');
+      sendApiError(req, res, 400, 'VALIDATION_ERROR', 'Only type, details and vehiclePhotoData may be set.');
       return;
     }
 
@@ -399,6 +480,8 @@ export function createAuthRouter(
         (body as { type?: unknown }).type,
         (body as { details?: unknown }).details,
         new Date(),
+        vendorAutoApprove,
+        (body as { vehiclePhotoData?: unknown }).vehiclePhotoData,
       );
       logSafe('vendor_application_ok', {
         requestId: getRequestId(req),

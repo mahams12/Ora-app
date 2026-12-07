@@ -1,3 +1,4 @@
+import '../../../../../core/media/adaptive_image.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../../app/theme/ora_colors.dart';
@@ -17,11 +18,20 @@ class RideCardVehicleRow extends StatelessWidget {
     this.vehicle,
     this.fallbackAssetPath,
     this.showPlateSlot = true,
+    this.imageWidth = 56,
+    this.imageHeight = 36,
+    this.enableFullscreenPreview = false,
   });
 
   final RideCardVehicle? vehicle;
   final String? fallbackAssetPath;
   final bool showPlateSlot;
+
+  /// Photo dimensions — default preserves the original compact strip;
+  /// logistics offer cards opt into a larger, tappable photo.
+  final double imageWidth;
+  final double imageHeight;
+  final bool enableFullscreenPreview;
 
   @override
   Widget build(BuildContext context) {
@@ -37,14 +47,23 @@ class RideCardVehicleRow extends StatelessWidget {
     return Row(
       children: [
         if (imageUrl != null && imageUrl.isNotEmpty)
-          ClipRRect(
-            borderRadius: BorderRadius.circular(OraRadius.xs),
-            child: Image.network(
-              imageUrl,
-              width: 56,
-              height: 36,
-              fit: BoxFit.cover,
-              errorBuilder: (_, __, ___) => _AssetOrIcon(fallbackAssetPath),
+          GestureDetector(
+            onTap: enableFullscreenPreview
+                ? () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => _VehiclePhotoFullscreen(url: imageUrl),
+                      ),
+                    )
+                : null,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(OraRadius.xs),
+              child: AdaptiveImage(
+                url: imageUrl,
+                width: imageWidth,
+                height: imageHeight,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => _AssetOrIcon(fallbackAssetPath),
+              ),
             ),
           )
         else
@@ -112,6 +131,29 @@ class _AssetOrIcon extends StatelessWidget {
         Icons.directions_car_filled_outlined,
         size: 18,
         color: OraColors.info.withValues(alpha: 0.7),
+      ),
+    );
+  }
+}
+
+/// Full-screen vehicle photo preview — dark backdrop, tap to dismiss.
+class _VehiclePhotoFullscreen extends StatelessWidget {
+  const _VehiclePhotoFullscreen({required this.url});
+
+  final String url;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        backgroundColor: Colors.black,
+        foregroundColor: Colors.white,
+      ),
+      body: Center(
+        child: InteractiveViewer(
+          child: AdaptiveImage(url: url, fit: BoxFit.contain),
+        ),
       ),
     );
   }

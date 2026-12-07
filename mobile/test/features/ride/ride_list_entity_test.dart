@@ -27,6 +27,9 @@ class _FakeRideRepository implements RideRepository {
   }
 
   @override
+  Future<void> deleteRide({required String rideId}) => throw UnimplementedError();
+
+  @override
   Future<DriverInvitePage> listInvited() => throw UnimplementedError();
 
   @override
@@ -64,6 +67,10 @@ class _FakeRideRepository implements RideRepository {
 
   @override
   Future<List<RideOffer>> listOffers(String rideId) =>
+      throw UnimplementedError();
+
+  @override
+  Future<List<DriverOfferEntry>> listMyOffers({int? limit}) =>
       throw UnimplementedError();
 
   @override

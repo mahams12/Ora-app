@@ -266,16 +266,27 @@ class RideCardAdapters {
     );
   }
 
-  /// Offer inbox — empty driver slot when snapshot has no displayName.
+  /// Offer inbox — real driver identity (name, rating, registered vehicle,
+  /// photos) from the server-populated driverSnapshot; empty slots only
+  /// when the snapshot genuinely lacks a field — nothing is invented.
   static RideCardModel fromOffer(
     RideOffer offer, {
     required VoidCallback? onSelect,
     required bool isSelecting,
     required bool enabled,
+    String? serviceType,
   }) {
+    // Terminology: logistics customers see the correct partner role —
+    // never the generic rides "Driver" label. Rides/courier unchanged.
+    final isMove = serviceType == 'move';
+    final partnerRole = isMove ? 'Logistics Partner' : 'Driver';
+    final partnerOfferCaption = isMove ? 'Logistics Partner offer' : 'Driver offer';
     final selectable = enabled && isOfferSelectable(offer) && !isSelecting;
     final amount = formatOfferAmountMinor(offer.amountMinor, offer.currency);
     final snapshotName = _snapshotDisplayName(offer.driverSnapshot);
+    final snapshotPhoto = _snapshotString(offer.driverSnapshot, 'profilePhotoUrl');
+    final snapshotRating = _snapshotRating(offer.driverSnapshot);
+    final vehicle = _snapshotVehicle(offer.driverSnapshot);
     final pending = offer.status.toUpperCase() == 'PENDING';
 
     return RideCardModel(
@@ -292,11 +303,18 @@ class RideCardAdapters {
       showMapThumb: false,
       showCarAccent: true,
       carAsset: _carAssetFor(offer.offerId),
-      participant: snapshotName == null
+      participant: snapshotName == null && snapshotPhoto == null
           ? null
-          : RideCardParticipant(roleLabel: 'Driver', displayName: snapshotName),
+          : RideCardParticipant(
+              roleLabel: partnerRole,
+              displayName: snapshotName,
+              photoUrl: snapshotPhoto,
+              rating: snapshotRating,
+            ),
+      vehicle: vehicle,
+      enlargeVehicleImage: isMove,
       fareLabel: amount,
-      fareCaption: 'Driver offer',
+      fareCaption: partnerOfferCaption,
       serviceLabel: offer.type.trim().isEmpty ? null : offer.type.trim(),
       expiresLabel: offer.expiresAt.trim().isEmpty
           ? null
@@ -313,7 +331,7 @@ class RideCardAdapters {
           ),
       ],
       semanticsLabel:
-          '${snapshotName ?? 'Driver offer'}, $amount, ${offer.status}',
+          '${snapshotName ?? partnerOfferCaption}, $amount, ${offer.status}',
     );
   }
 
@@ -325,6 +343,21 @@ class RideCardAdapters {
       if (size.isNotEmpty) size,
       if (weight != null) '${weight}kg',
       if (qty != null && qty != '1') '×$qty',
+    ];
+  }
+
+  /// Ora Move — non-contact cargo summary so the driver can judge vehicle
+  /// fit before offering ("intercity · 120kg × 4 · fragile").
+  static List<String> _cargoParts(Map<String, Object?> c) {
+    final shipmentType = (c['shipmentType'] ?? '').toString().toLowerCase();
+    final weight = c['weightKg']?.toString();
+    final packages = c['packageCount']?.toString();
+    return <String>[
+      if (shipmentType.isNotEmpty) shipmentType,
+      if (weight != null) '${weight}kg',
+      if (packages != null && packages != '1') '×$packages',
+      if (c['fragile'] == true) 'fragile',
+      if (c['heavyCargo'] == true) 'heavy',
     ];
   }
 
@@ -366,6 +399,7 @@ class RideCardAdapters {
       ..._v2Parts(stops: ride.stops, shopping: ride.shopping),
       ..._courierVehicleParts(ride.courierVehicle),
       if (ride.parcel != null) ..._courierParcelParts(ride.parcel!),
+      if (ride.cargo != null) ..._cargoParts(ride.cargo!),
     ];
     return parts.isEmpty ? base : parts.join(' · ');
   }
@@ -379,6 +413,7 @@ class RideCardAdapters {
       ..._v2Parts(stops: invite.stops, shopping: invite.shopping),
       ..._courierVehicleParts(invite.courierVehicle),
       if (invite.parcel != null) ..._courierParcelParts(invite.parcel!),
+      if (invite.cargo != null) ..._cargoParts(invite.cargo!),
     ];
     return parts.isEmpty ? base : parts.join(' · ');
   }
@@ -426,6 +461,55 @@ class RideCardAdapters {
     return trimmed.isEmpty ? null : trimmed;
   }
 
+  static String? _snapshotString(Map<String, Object?>? snapshot, String key) {
+    if (snapshot == null) return null;
+    final raw = snapshot[key];
+    if (raw is! String) return null;
+    final trimmed = raw.trim();
+    return trimmed.isEmpty ? null : trimmed;
+  }
+
+  static double? _snapshotRating(Map<String, Object?>? snapshot) {
+    if (snapshot == null) return null;
+    final raw = snapshot['ratingAverage'];
+    if (raw is num) return raw.toDouble();
+    return null;
+  }
+
+  /// Registered vehicle projection — "Toyota Corolla", color, plate and
+  /// photo when the driver record carries them.
+  static RideCardVehicle? _snapshotVehicle(Map<String, Object?>? snapshot) {
+    if (snapshot == null) return null;
+    final raw = snapshot['vehicle'];
+    final photoUrl = _snapshotString(snapshot, 'vehiclePhotoUrl');
+    if (raw is! Map) {
+      return photoUrl == null
+          ? null
+          : RideCardVehicle(imageUrl: photoUrl);
+    }
+    final vehicle = raw.cast<String, Object?>();
+    String? str(String key) {
+      final v = vehicle[key];
+      if (v is! String) return null;
+      final t = v.trim();
+      return t.isEmpty ? null : t;
+    }
+
+    final make = str('make');
+    final model = str('model');
+    final makeModel = [
+      if (make != null) make,
+      if (model != null) model,
+    ].join(' ');
+    final result = RideCardVehicle(
+      makeModel: makeModel.isEmpty ? null : makeModel,
+      color: str('color'),
+      registration: str('plateNumber'),
+      imageUrl: photoUrl,
+    );
+    return result.hasAnyField ? result : null;
+  }
+
   static String _shortIso(String iso) {
     if (iso.length >= 16) return iso.substring(11, 16);
     return iso;
@@ -470,7 +554,10 @@ class RideCardAdapters {
 
   static String? _formatDurationMin(int? minutes) {
     if (minutes == null) return null;
-    return '$minutes min';
+    if (minutes < 60) return '$minutes min';
+    final hours = minutes ~/ 60;
+    final mins = minutes % 60;
+    return mins == 0 ? '${hours}h' : '${hours}h ${mins}m';
   }
 
   /// Settlement-aware fare caption — never claims "Paid" unless the server
@@ -515,6 +602,14 @@ class RideCardAdapters {
         return ('Medium', RideCardCategoryTone.medium);
       case 'hard':
         return ('Hard', RideCardCategoryTone.hard);
+      case 'move_loader':
+        return ('Loader', RideCardCategoryTone.none);
+      case 'move_pickup':
+        return ('Pickup', RideCardCategoryTone.none);
+      case 'move_van':
+        return ('Van', RideCardCategoryTone.none);
+      case 'move_truck':
+        return ('Truck', RideCardCategoryTone.none);
       default:
         final t = raw.trim();
         if (t.isEmpty) return (null, RideCardCategoryTone.none);

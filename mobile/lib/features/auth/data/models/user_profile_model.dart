@@ -11,6 +11,7 @@ class UserProfileModel {
     this.role,
     this.driverStatus,
     this.activeMode,
+    this.operatingRole,
     this.isActive = true,
     this.banned = false,
     this.profileComplete = false,
@@ -26,6 +27,7 @@ class UserProfileModel {
       role: json['role'] as String?,
       driverStatus: json['driverStatus'] as String?,
       activeMode: json['activeMode'] as String?,
+      operatingRole: json['operatingRole'] as String?,
       isActive: json['isActive'] as bool? ?? true,
       banned: json['banned'] as bool? ?? false,
       // Read verbatim from the server; never recomputed from role/isActive.
@@ -65,6 +67,9 @@ class UserProfileModel {
 
   /// Server-authoritative mode (Switch to Driver): 'passenger' | 'driver'.
   final String? activeMode;
+
+  /// Server-resolved operating role: 'driver' | 'logistics_partner' | null.
+  final String? operatingRole;
   final bool isActive;
   final bool banned;
 
@@ -84,6 +89,7 @@ class UserProfileModel {
         role: role,
         driverStatus: driverStatus,
         activeMode: activeMode,
+        operatingRole: operatingRole,
         isActive: isActive,
         banned: banned,
         profileComplete: profileComplete,

@@ -19,7 +19,12 @@ import type { AuthenticatedCaller } from '../types';
 import { logSafe } from '../http/errors';
 import { assertWalletEligibleInsideTx } from '../wallet/wallet';
 import { WalletError } from '../wallet/types';
-import { assertDeliveryEligible, loadActor } from './eligibility';
+import {
+  assertCanServeServiceType,
+  assertDeliveryEligible,
+  canServeServiceType,
+  loadActor,
+} from './eligibility';
 import { RideService } from './ride_service';
 import { RideDomainError, type RideDoc } from './types';
 import {
@@ -27,6 +32,7 @@ import {
   DRIVER_INVITE_RESPONSES,
   DISPATCHABLE_STATES,
   inviteResponseDocId,
+  isInviteExpired,
   type DispatchWaveDoc,
   type DriverInviteResponseDoc,
   type InviteResponseKind,
@@ -92,17 +98,8 @@ export interface InvitedRideItem {
   shopping?: { totalBudgetMinor: number; paymentArrangement: string } | null;
 }
 
-function inviteExpiryMs(wave: DispatchWaveDoc): number | null {
-  if (!wave.inviteExpiresAt) return null;
-  const ms = Date.parse(wave.inviteExpiresAt);
-  return Number.isFinite(ms) ? ms : null;
-}
-
-function isInviteExpired(wave: DispatchWaveDoc, nowMs: number): boolean {
-  const expiry = inviteExpiryMs(wave);
-  if (expiry == null) return true; // legacy wave without deadline → treat as expired
-  return nowMs >= expiry;
-}
+// inviteExpiryMs/isInviteExpired live in dispatch_types (shared with
+// listOpenRides invite-aware filtering).
 
 export interface InviteServiceHooks {
   /**
@@ -164,6 +161,11 @@ export class InviteService {
       const rideSnap = rideSnaps[i];
       if (!rideSnap.exists) continue; // ride gone — nothing actionable
       const ride = rideSnap.data() as RideDoc;
+      // Domain isolation — invitations are already pool-scoped at wave
+      // creation, but a caller must never surface cross-domain work even if
+      // legacy/foreign wave membership exists: logistics requests are
+      // exclusive to logistics partners, everything else to drivers.
+      if (!canServeServiceType(actor, ride.serviceType)) continue;
       const response = responseSnaps[i].exists
         ? (responseSnaps[i].data() as DriverInviteResponseDoc)
         : null;
@@ -215,6 +217,25 @@ export class InviteService {
               courierVehicle: ride.courierVehicle ?? null,
             }
           : {}),
+        // Ora Move — non-contact cargo summary for invite evaluation.
+        ...(ride.serviceType === 'move' && ride.cargo
+          ? {
+              cargo: {
+                shipmentType: ride.cargo.shipmentType,
+                destinationCity: ride.cargo.destinationCity,
+                cargoType: ride.cargo.cargoType,
+                weightKg: ride.cargo.weightKg,
+                packageCount: ride.cargo.packageCount,
+                dimensionsCm: ride.cargo.dimensionsCm,
+                description: ride.cargo.description,
+                fragile: ride.cargo.fragile,
+                heavyCargo: ride.cargo.heavyCargo,
+                handlingInstructions: ride.cargo.handlingInstructions,
+                deliveryTime: ride.cargo.deliveryTime ?? null,
+                photos: ride.cargo.photos ?? [],
+              },
+            }
+          : {}),
         // Ora Courier v2 — itinerary + shopping budget for invite eval.
         ...(Array.isArray(ride.stops) && ride.stops.length > 0
           ? {
@@ -264,6 +285,21 @@ export class InviteService {
   }): Promise<{ httpStatus: number; body: unknown }> {
     const nowMs = input.nowMs ?? Date.now();
     const wave = await this.loadOwnedWave(input);
+
+    // Domain isolation, checked BEFORE the accept claim is written — a
+    // cross-domain actor must fail fast with the eligibility error rather
+    // than burning their one-shot claim and tripping over createOffer later.
+    const preRideSnap = await this.db
+      .collection(RIDES)
+      .doc(input.rideId)
+      .get();
+    if (preRideSnap.exists) {
+      const actor = await loadActor(this.db, input.caller.uid);
+      assertCanServeServiceType(
+        actor,
+        (preRideSnap.data() as RideDoc).serviceType,
+      );
+    }
 
     const responseRef = this.db
       .collection(DRIVER_INVITE_RESPONSES)

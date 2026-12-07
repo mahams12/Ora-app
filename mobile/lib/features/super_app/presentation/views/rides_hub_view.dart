@@ -110,6 +110,26 @@ class RidesHubView extends ConsumerWidget {
                               );
                           unawaited(context.push<void>(route));
                         },
+                        onBuyDeliver: () {
+                          final route = AppRoutes.rideRequestUri(
+                            service: 'buy_deliver',
+                          );
+                          ref
+                              .read(recentActivityProvider.notifier)
+                              .record(
+                                RecentActivity(
+                                  kind: RecentActivityKind.ride,
+                                  id: 'buy_deliver',
+                                  title: 'Buy & Deliver',
+                                  subtitle: 'We shop, you relax',
+                                  imageAsset:
+                                      'assets/marketplace/logistics/bikes.webp',
+                                  route: route,
+                                  atMs: DateTime.now().millisecondsSinceEpoch,
+                                ),
+                              );
+                          unawaited(context.push<void>(route));
+                        },
                       ),
                       const SizedBox(height: OraSpacing.lg),
                       const OraSectionHeader(title: 'Choose a ride'),

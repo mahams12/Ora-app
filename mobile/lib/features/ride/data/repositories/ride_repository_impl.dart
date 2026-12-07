@@ -1,3 +1,5 @@
+import 'package:dio/dio.dart';
+
 import '../../../../core/network/api_client.dart';
 import '../../../../core/storage/idempotency_nonce_store.dart';
 import '../../domain/entities/ride.dart';
@@ -119,6 +121,14 @@ class RideRepositoryImpl implements RideRepository {
   }
 
   @override
+  Future<List<DriverOfferEntry>> listMyOffers({int? limit}) {
+    return _remote.listMyOffers(
+      limit: limit,
+      context: _apiClient.newContext(),
+    );
+  }
+
+  @override
   Future<RideOffer> createOffer({
     required String rideId,
     required Map<String, Object?> body,
@@ -173,6 +183,21 @@ class RideRepositoryImpl implements RideRepository {
   }
 
   @override
+  @override
+  Future<void> deleteRide({required String rideId}) async {
+    try {
+      await _remote.deleteRide(
+        rideId: rideId,
+        context: _apiClient.newContext(),
+      );
+    } catch (err) {
+      // Already gone = the customer's goal is met — permanent delete is
+      // naturally idempotent. Every other failure propagates.
+      if (err is DioException && err.response?.statusCode == 404) return;
+      rethrow;
+    }
+  }
+
   Future<Ride> cancelRide({
     required String rideId,
     String? reason,

@@ -276,6 +276,7 @@ class _OffersBody extends ConsumerWidget {
                       isSelecting: selectingOfferId == offer.offerId,
                       enabled: phase != OffersInboxPhase.selecting,
                       onSelect: () => onSelect(offer.offerId),
+                      serviceType: ride?.serviceType,
                     ),
                     const SizedBox(height: OraSpacing.sm),
                   ],

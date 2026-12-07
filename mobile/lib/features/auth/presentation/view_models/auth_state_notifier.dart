@@ -282,6 +282,15 @@ class AuthStateNotifier extends Notifier<AuthStatus> {
     await _applyServerProfile(profile, epoch: ++_profileEpoch);
   }
 
+  /// Locks the account's operating role (Driver XOR Logistics Partner)
+  /// for legacy dual-approved accounts, then applies the returned profile.
+  /// Single-role accounts never need this — the server resolves their role
+  /// implicitly.
+  Future<void> selectOperatingRole(String role) async {
+    final profile = await _authRepository.setOperatingRole(role: role);
+    await _applyServerProfile(profile, epoch: ++_profileEpoch);
+  }
+
   /// Reloads canonical `GET /v1/auth/me` after a profile mutation.
   ///
   /// Does not register again, does not move to splash first, and does not

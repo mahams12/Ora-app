@@ -44,7 +44,7 @@ class DispatchFcmService {
   }) async {
     await DispatchFcmLocalNotifications.ensureInitialized(
       onNotificationTap: (payload) {
-        _navigateToOpenRides(router, ref, eventId: payload);
+        _routeNotificationTap(router, ref, payload);
       },
     );
 
@@ -176,12 +176,17 @@ class DispatchFcmService {
       return;
     }
     if (fromTap) {
-      _navigateToOpenRides(router, ref, eventId: invite.eventId);
+      _navigateToOpenRides(
+        router,
+        ref,
+        eventId: invite.eventId,
+        serviceType: invite.serviceType,
+      );
       return;
     }
     await DispatchFcmLocalNotifications.showDispatchInvite(
       invite: invite,
-      payload: invite.eventId,
+      payload: 'dispatch|${invite.eventId}|${invite.serviceType ?? ''}',
     );
     _refreshOpenRides(ref);
   }
@@ -197,6 +202,7 @@ class DispatchFcmService {
     if (eventId != null && !_markEventSeen(eventId)) {
       return;
     }
+    _showPassengerAlert(nudge);
     _rideNudgeController.add(nudge);
   }
 
@@ -215,10 +221,98 @@ class DispatchFcmService {
     GoRouter router,
     WidgetRef ref, {
     required String eventId,
+    String? serviceType,
   }) {
     _markEventSeen(eventId);
-    router.go(AppRoutes.driverOpen);
+    // Service-aware deep link — cargo/courier invites land in the
+    // logistics partner shell; passenger rides in the driver open feed.
+    if (serviceType == 'move' || serviceType == 'courier') {
+      router.go(AppRoutes.logisticsVendorHome);
+    } else {
+      router.go(AppRoutes.driverOpen);
+    }
     _refreshOpenRides(ref);
+  }
+
+  /// Route a local-notification tap. Payloads are prefixed at creation:
+  /// `dispatch|<eventId>|<serviceType>` for invites, `passenger|<rideId>`
+  /// for passenger alerts. Bare ids (pre-prefix installs) fall back to the
+  /// driver open feed, matching historical behavior.
+  void _routeNotificationTap(GoRouter router, WidgetRef ref, String payload) {
+    final parts = payload.split('|');
+    if (parts.length >= 2 && parts.first == 'dispatch') {
+      _navigateToOpenRides(
+        router,
+        ref,
+        eventId: parts[1],
+        serviceType: parts.length > 2 && parts[2].isNotEmpty ? parts[2] : null,
+      );
+      return;
+    }
+    if (parts.length >= 2 && parts.first == 'passenger') {
+      final rideId = parts[1];
+      final eventType = parts.length > 2 ? parts[2] : '';
+      // Event-aware destination — offers go to the inbox, active milestones
+      // to the live ride, terminal events to the historical detail.
+      if (eventType == 'ride.assigned' ||
+          eventType == 'ride.driver.arrived' ||
+          eventType == 'ride.driver.en_route' ||
+          eventType == 'ride.started') {
+        router.go(AppRoutes.activeRidePath(rideId));
+      } else if (eventType == 'ride.cancelled' ||
+          eventType == 'ride.completed' ||
+          eventType == 'ride.closed' ||
+          eventType == 'ride.expired') {
+        router.go(AppRoutes.rideHistoryDetailPath(rideId));
+      } else {
+        router.go(AppRoutes.offersInboxPath(rideId));
+      }
+      return;
+    }
+    _navigateToOpenRides(router, ref, eventId: payload);
+  }
+
+  /// Passenger-visible alerts for high-signal lifecycle events. Everything
+  /// else stays a silent poll-hint — notification noise is a product bug.
+  void _showPassengerAlert(RideFcmNudge nudge) {
+    final key = nudge.eventId ?? nudge.rideId;
+    final payload = 'passenger|${nudge.rideId}|${nudge.eventType ?? ''}';
+    switch (nudge.eventType) {
+      case 'ride.offer.received':
+        unawaited(
+          DispatchFcmLocalNotifications.showOfferReceived(
+            eventKey: key,
+            payload: payload,
+          ),
+        );
+      case 'ride.assigned':
+        unawaited(
+          DispatchFcmLocalNotifications.showRideProgress(
+            eventKey: key,
+            title: 'Driver assigned',
+            body: 'A driver is on the way to your pickup — tap to follow along.',
+            payload: payload,
+          ),
+        );
+      case 'ride.driver.arrived':
+        unawaited(
+          DispatchFcmLocalNotifications.showRideProgress(
+            eventKey: key,
+            title: 'Driver has arrived',
+            body: 'Your driver is at the pickup point.',
+            payload: payload,
+          ),
+        );
+      case 'ride.cancelled':
+        unawaited(
+          DispatchFcmLocalNotifications.showRideProgress(
+            eventKey: key,
+            title: 'Request cancelled',
+            body: 'Your request was cancelled — tap to view details.',
+            payload: payload,
+          ),
+        );
+    }
   }
 
   void _refreshOpenRides(WidgetRef ref) {

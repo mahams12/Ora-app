@@ -113,7 +113,8 @@ describe('driver onboarding', () => {
     expect(response.body.error.message).toContain('licenseExpiry');
   });
 
-  it('defaults auto-approval off and enables only for explicit true or one', () => {
+  it('defaults auto-approval off and enables only for explicit true or one in emulator env', () => {
+    const emu = { FIRESTORE_EMULATOR_HOST: '127.0.0.1:8181' };
     expect(driverAutoApproveFromEnv({})).toBe(false);
     expect(driverAutoApproveFromEnv({ DRIVER_AUTO_APPROVE: 'false' })).toBe(
       false,
@@ -125,10 +126,25 @@ describe('driver onboarding', () => {
     expect(driverAutoApproveFromEnv({ DRIVER_AUTO_APPROVE: 'yes' })).toBe(
       false,
     );
-    expect(driverAutoApproveFromEnv({ DRIVER_AUTO_APPROVE: 'true' })).toBe(
+    expect(
+      driverAutoApproveFromEnv({ ...emu, DRIVER_AUTO_APPROVE: 'true' }),
+    ).toBe(true);
+    expect(driverAutoApproveFromEnv({ ...emu, DRIVER_AUTO_APPROVE: '1' })).toBe(
       true,
     );
-    expect(driverAutoApproveFromEnv({ DRIVER_AUTO_APPROVE: '1' })).toBe(true);
+  });
+
+  it('ignores the flag outside emulator env (production-safe)', () => {
+    expect(driverAutoApproveFromEnv({ DRIVER_AUTO_APPROVE: 'true' })).toBe(
+      false,
+    );
+    expect(
+      driverAutoApproveFromEnv({
+        DRIVER_AUTO_APPROVE: 'true',
+        ORA_ENV: 'production',
+        FIRESTORE_EMULATOR_HOST: '127.0.0.1:8181',
+      }),
+    ).toBe(false);
   });
 
   it('auto-approves a none-status account and stores normalized application data', async () => {

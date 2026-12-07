@@ -19,13 +19,19 @@ import {
 } from '../drivers/nearby_service';
 import { logSafe } from '../http/errors';
 import type { DispatchTaskScheduler } from '../tasks/dispatch_tasks';
-import { driverCourierVehicle, type RideDoc } from './types';
+import {
+  cargoPartnerMoveVehicle,
+  driverCourierVehicle,
+  MOVE_VEHICLES,
+  type RideDoc,
+} from './types';
 import { RideDomainError } from './types';
+import { resolveOperatingRoleFromDoc } from './eligibility';
 import {
   DISPATCH_WAVES,
   DISPATCHABLE_STATES,
   DRIVER_INVITE_RESPONSES,
-  N4_INVITE_TTL_MS,
+  inviteTtlMs,
   N4_MAX_TOTAL_INVITES,
   N4_MAX_WAVES,
   N4_WAVE_CADENCE_MS,
@@ -319,6 +325,43 @@ export class DispatchWaveService {
         }
       }
 
+      // Service-scoped operating pools — strictly separated:
+      // move invites go only to cargo partners operating as
+      // 'logistics_partner' whose registered vehicle matches; courier,
+      // rides and every other passenger service go only to approved
+      // drivers operating as 'driver'. Courier keeps its vehicle-class
+      // filter above on top of the driver pool.
+      const candidateUserDoc =
+        revalidationCtx?.prefetched.userByDriverId.get(candidate.driverId) ??
+        null;
+      if (
+        ride.serviceType === 'move' &&
+        (MOVE_VEHICLES as readonly string[]).includes(ride.category)
+      ) {
+        const cargoApp = (
+          (candidateUserDoc?.['vendorApplications'] ?? {}) as Record<
+            string,
+            unknown
+          >
+        )['cargo'] as Record<string, unknown> | undefined;
+        if (
+          cargoApp?.['status'] !== 'approved' ||
+          resolveOperatingRoleFromDoc(candidateUserDoc) !==
+            'logistics_partner' ||
+          cargoPartnerMoveVehicle(candidateUserDoc) !== ride.category
+        ) {
+          continue;
+        }
+      } else {
+        if (
+          candidateUserDoc?.['role'] !== 'driver' ||
+          candidateUserDoc['driverStatus'] !== 'approved' ||
+          resolveOperatingRoleFromDoc(candidateUserDoc) !== 'driver'
+        ) {
+          continue;
+        }
+      }
+
       selected.push(candidate.driverId);
     }
 
@@ -407,12 +450,12 @@ export class DispatchWaveService {
         };
       }
 
-      // Authoritative invite deadline: 20s from wave completion, never past
-      // the ride's own expiry (isRideDispatchable already guarantees a finite
-      // future expiresAt).
+      // Authoritative invite deadline: service-scoped TTL from wave
+      // completion (20s rides/courier, 24h move), never past the ride's own
+      // expiry (isRideDispatchable already guarantees a finite expiresAt).
       const rideExpiryMs = Date.parse(rideTx.expiresAt);
       const inviteExpiresAt = new Date(
-        Math.min(nowMs + N4_INVITE_TTL_MS, rideExpiryMs),
+        Math.min(nowMs + inviteTtlMs(rideTx.serviceType), rideExpiryMs),
       ).toISOString();
 
       const waveDoc: DispatchWaveDoc = {
@@ -460,6 +503,11 @@ export class DispatchWaveService {
           invitedCount: selected.length,
           radiusKm: searchRadiusKm,
           inviteExpiresAt,
+          // Non-sensitive service metadata for the client notification
+          // composer + deep-link routing. Never contact/location data —
+          // the identifiers-only contract is preserved.
+          serviceType: rideTx.serviceType,
+          category: rideTx.category,
         },
         publishState: 'PENDING',
         attemptCount: 0,

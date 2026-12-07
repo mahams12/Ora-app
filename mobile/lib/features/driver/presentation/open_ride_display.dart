@@ -80,7 +80,10 @@ String? formatOpenRideDistanceKm(double? km) {
 
 String? formatOpenRideDurationMin(int? minutes) {
   if (minutes == null) return null;
-  return '$minutes min (server)';
+  if (minutes < 60) return '$minutes min (server)';
+  final hours = minutes ~/ 60;
+  final mins = minutes % 60;
+  return mins == 0 ? '${hours}h (server)' : '${hours}h ${mins}m (server)';
 }
 
 String? openRideExpiresLabel(String expiresAt, {DateTime? now}) {

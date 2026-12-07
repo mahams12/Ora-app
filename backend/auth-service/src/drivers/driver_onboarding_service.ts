@@ -202,6 +202,23 @@ export class DriverOnboardingService {
           'This driver account is suspended.',
         );
       }
+      // Operating roles are mutually exclusive — an approved cargo partner
+      // cannot onboard as a driver (the vendor-application path applies
+      // the mirror-image guard).
+      const cargoApp = (
+        (user.vendorApplications ?? {}) as Record<string, unknown>
+      )['cargo'] as Record<string, unknown> | undefined;
+      if (
+        cargoApp?.['status'] === 'approved' ||
+        user.operatingRole === 'logistics_partner'
+      ) {
+        throw new DriverDomainError(
+          'ROLE_CONFLICT',
+          409,
+          'Driver and logistics partner roles are mutually exclusive. ' +
+            'This account already operates as a logistics partner.',
+        );
+      }
       if (currentStatus !== 'none' && currentStatus !== 'pending') {
         throw new DriverDomainError(
           'DRIVER_STATUS_UNAVAILABLE',
@@ -219,6 +236,9 @@ export class DriverOnboardingService {
             role: 'driver',
             driverStatus,
             driverApprovalSource: 'auto',
+            // Driver approval claims the operating role — cargo partners
+            // resolve 'logistics_partner' on their own approval path.
+            operatingRole: 'driver',
             updatedAt: nowIso,
           }
         : { driverStatus };

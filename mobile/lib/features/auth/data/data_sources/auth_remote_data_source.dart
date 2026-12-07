@@ -75,6 +75,23 @@ class AuthRemoteDataSource {
     return UserProfileModel.fromJson(response.data!);
   }
 
+  /// POST /v1/auth/operating-role — locks the account's single operating
+  /// role ('driver' | 'logistics_partner') for legacy dual-approved
+  /// accounts. Conflict codes: OPERATING_ROLE_NOT_HELD (403),
+  /// OPERATING_ROLE_LOCKED (409).
+  Future<UserProfileModel> setOperatingRole({
+    required String role,
+    required RequestContext context,
+  }) async {
+    final response = await _apiClient.post<Map<String, dynamic>>(
+      '/auth/operating-role',
+      data: {'role': role},
+      context: context,
+      idempotent: true,
+    );
+    return UserProfileModel.fromJson(response.data!);
+  }
+
   /// POST /v1/drivers/onboarding — first-time driver application.
   /// Idempotent server-side: replaying while pending/approved returns the
   /// current status unchanged.
@@ -109,6 +126,7 @@ class AuthRemoteDataSource {
   Future<UserProfileModel> submitVendorApplication({
     required String type,
     Map<String, dynamic>? details,
+    String? vehiclePhotoData,
     required RequestContext context,
   }) async {
     final response = await _apiClient.post<Map<String, dynamic>>(
@@ -116,6 +134,8 @@ class AuthRemoteDataSource {
       data: {
         'type': type,
         if (details != null && details.isNotEmpty) 'details': details,
+        if (vehiclePhotoData != null && vehiclePhotoData.isNotEmpty)
+          'vehiclePhotoData': vehiclePhotoData,
       },
       context: context,
       idempotent: true,

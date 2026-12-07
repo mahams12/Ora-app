@@ -23,6 +23,18 @@ export const N4_WAVE_SIZES: readonly [number, number, number] = [5, 10, 15];
  */
 export const N4_INVITE_TTL_MS = 20_000;
 
+/**
+ * Ora Move — cargo invitations stay actionable for the request's full 24h
+ * availability window (MOVE_SEARCH_TTL_MS). Every invited partner can answer
+ * while the request is open; expiry still caps at ride.expiresAt.
+ */
+export const N4_MOVE_INVITE_TTL_MS = 24 * 60 * 60 * 1000;
+
+/** Invite accept deadline by service type — move only; rides/courier unchanged. */
+export function inviteTtlMs(serviceType: string): number {
+  return serviceType === 'move' ? N4_MOVE_INVITE_TTL_MS : N4_INVITE_TTL_MS;
+}
+
 export const DRIVER_INVITE_RESPONSES = 'driverInviteResponses';
 
 export const DISPATCHABLE_STATES = ['SEARCHING', 'OFFERS_AVAILABLE'] as const;
@@ -65,6 +77,19 @@ export function inviteResponseDocId(
   driverId: string,
 ): string {
   return `${waveId}_${driverId}`;
+}
+
+/** Parsed wave invite deadline; null when absent/unparseable (legacy doc). */
+export function inviteExpiryMs(wave: DispatchWaveDoc): number | null {
+  if (!wave.inviteExpiresAt) return null;
+  const ms = Date.parse(wave.inviteExpiresAt);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+export function isInviteExpired(wave: DispatchWaveDoc, nowMs: number): boolean {
+  const expiry = inviteExpiryMs(wave);
+  if (expiry == null) return true; // legacy wave without deadline → expired
+  return nowMs >= expiry;
 }
 
 export type DispatchTickOutcome =

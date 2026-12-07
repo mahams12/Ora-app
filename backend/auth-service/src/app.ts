@@ -80,6 +80,11 @@ export interface CreateAppOptions {
   /** Defaults to auto-approving driver applications until admin review exists. */
   driverAutoApprove?: boolean;
   /**
+   * DEV-ONLY exception (VENDOR_AUTO_APPROVE): partner applications land as
+   * 'approved' instead of 'pending'. Production never sets this.
+   */
+  vendorAutoApprove?: boolean;
+  /**
    * LOCATION_ADAPTIVE_FRESHNESS — N3 matching filters on the per-driver
    * freshUntilMs twin instead of a fixed 15s window (Phase A).
    */
@@ -121,6 +126,10 @@ export function createApp(options: CreateAppOptions) {
   // Profile avatar uploads are base64 data URLs up to the validator's 400KB
   // cap — the global 32kb limit would reject them before validation.
   app.patch('/v1/auth/profile', express.json({ limit: '512kb' }));
+  // Move bookings may carry up to 4 cargo photos as base64 data URLs capped
+  // at 600KB total inside parseCargoDetails — the global 32kb limit would
+  // reject them before validation.
+  app.post('/v1/rides', express.json({ limit: '1mb' }));
   app.use(express.json({ limit: '32kb' }));
 
   app.get('/healthz', (_req, res) => {
@@ -166,7 +175,11 @@ export function createApp(options: CreateAppOptions) {
     '/v1/auth',
     requireAuth,
     rateLimit,
-    createAuthRouter(options.db, availability),
+    createAuthRouter(
+      options.db,
+      availability,
+      options.vendorAutoApprove ?? false,
+    ),
   );
 
   // Event-driven dispatch wiring — shared scheduler across the rides router

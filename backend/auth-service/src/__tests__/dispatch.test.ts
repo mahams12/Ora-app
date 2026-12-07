@@ -66,6 +66,40 @@ function seedApprovedOnline(
   });
 }
 
+/**
+ * Logistics cargo partner — approved cargo application carrying the
+ * registered vehicle in details.vehicleType, plus online presence.
+ * No driver role: the logistics and driver pools are separate.
+ */
+function seedCargoPartnerOnline(
+  db: ReturnType<typeof memoryDb>,
+  uid: string,
+  vehicleType: string | null,
+  status = 'approved',
+  homeCity: string | null = 'lahore',
+) {
+  db.seed('users', uid, {
+    uid,
+    role: 'passenger',
+    driverStatus: 'none',
+    isActive: true,
+    banned: false,
+    displayName: uid,
+    vendorApplications: {
+      cargo: {
+        status,
+        ...(vehicleType != null ? { details: { vehicleType } } : {}),
+      },
+    },
+  });
+  db.seed('drivers', uid, {
+    driverId: uid,
+    userId: uid,
+    availabilityState: 'online',
+    ...(homeCity != null ? { homeCity } : {}),
+  });
+}
+
 async function seedGeo(
   geoStore: ReturnType<typeof createMemoryGeoStore>,
   driverId: string,
@@ -734,5 +768,209 @@ describe('N4 dispatch wave MVP', () => {
       })
       .expect(409);
     expect(res.body.error.code).toBe('STATE_CONFLICT');
+  });
+
+  it('Ora Move — invite deadline follows the 24h move window, capped at ride expiry', async () => {
+    const db = memoryDb();
+    const geoStore = createMemoryGeoStore();
+    const now = Date.now();
+    // Cargo-only logistics partner (no driver approval) whose registered
+    // cargo vehicle matches — the move invite pool.
+    seedCargoPartnerOnline(db, 'cp0', 'Cargo Van');
+    await seedGeo(geoStore, 'cp0', PICKUP.lng, PICKUP.lat, {
+      lastLocationTs: now,
+      accuracy: 5,
+    });
+    // An approved driver next to the pickup must NOT be invited to a cargo
+    // request — the driver and logistics pools are separate.
+    seedApprovedOnline(db, 'd-mv1');
+    await seedGeo(geoStore, 'd-mv1', PICKUP.lng + 0.001, PICKUP.lat, {
+      lastLocationTs: now,
+      accuracy: 5,
+    });
+    seedDispatchableRide(db, 'mv1', {
+      serviceType: 'move',
+      category: 'move_van',
+      expiresAt: new Date(now + 30 * 60 * 60_000).toISOString(),
+    });
+    const app = appFor(db, geoStore);
+
+    const res = await tick(app, 'mv1');
+    expect(res.body.data.outcome).toBe('wave_completed');
+    expect(res.body.data.driverIds).toEqual(['cp0']);
+
+    const wave = db.getDoc('rideDispatchWaves', waveDocId('mv1', 1))!;
+    const inviteExpMs = Date.parse(String(wave.inviteExpiresAt));
+    const completedMs = Date.parse(String(wave.completedAt));
+    // 24h accept window — the ride expiry (+30h) does not cap it.
+    expect(inviteExpMs - completedMs).toBe(24 * 60 * 60 * 1000);
+  });
+
+  it('Ora Move — only approved cargo partners with a matching vehicle are invited', async () => {
+    const db = memoryDb();
+    const geoStore = createMemoryGeoStore();
+    const now = Date.now();
+    // cp0 'Cargo Van' (matches move_van); cp1 'Truck / Lorry' (different
+    // class); cp2 approved without a vehicle type; cp3 cargo pending.
+    const partners: Array<[string, string | null, string]> = [
+      ['cp0', 'Cargo Van', 'approved'],
+      ['cp1', 'Truck / Lorry', 'approved'],
+      ['cp2', null, 'approved'],
+      ['cp3', 'Cargo Van', 'pending'],
+    ];
+    for (const [i, [id, vehicleType, status]] of partners.entries()) {
+      seedCargoPartnerOnline(db, id, vehicleType, status);
+      await seedGeo(geoStore, id, PICKUP.lng + i * 0.001, PICKUP.lat, {
+        lastLocationTs: now,
+        accuracy: 5,
+      });
+    }
+    // Approved driver — never invite-eligible for cargo requests.
+    seedApprovedOnline(db, 'd-mv2');
+    await seedGeo(geoStore, 'd-mv2', PICKUP.lng + 0.004, PICKUP.lat, {
+      lastLocationTs: now,
+      accuracy: 5,
+    });
+    seedDispatchableRide(db, 'mv2', {
+      serviceType: 'move',
+      category: 'move_van',
+    });
+    const app = appFor(db, geoStore);
+
+    const res = await tick(app, 'mv2');
+    expect(res.body.data.outcome).toBe('wave_completed');
+    expect(res.body.data.driverIds).toEqual(['cp0']);
+  });
+
+  it('cargo partners are never invited to normal passenger rides', async () => {
+    const db = memoryDb();
+    const geoStore = createMemoryGeoStore();
+    const now = Date.now();
+    // Cargo-only partner nearest the pickup — excluded from ride waves.
+    seedCargoPartnerOnline(db, 'cp0', 'Cargo Van');
+    await seedGeo(geoStore, 'cp0', PICKUP.lng, PICKUP.lat, {
+      lastLocationTs: now,
+      accuracy: 5,
+    });
+    seedApprovedOnline(db, 'd-sep');
+    await seedGeo(geoStore, 'd-sep', PICKUP.lng + 0.001, PICKUP.lat, {
+      lastLocationTs: now,
+      accuracy: 5,
+    });
+    seedDispatchableRide(db, 'r-sep');
+    const app = appFor(db, geoStore);
+
+    const res = await tick(app, 'r-sep');
+    expect(res.body.data.outcome).toBe('wave_completed');
+    expect(res.body.data.driverIds).toEqual(['d-sep']);
+  });
+
+  it('courier waves invite drivers only — cargo partners excluded even without a vehicle request', async () => {
+    const db = memoryDb();
+    const geoStore = createMemoryGeoStore();
+    const now = Date.now();
+    // Cargo partner online nearest the pickup — courier is a driver
+    // product, so the partner must not be wave-invited even though v1
+    // courier bookings carry no courierVehicle filter.
+    seedCargoPartnerOnline(db, 'cp-courier', 'Cargo Van');
+    await seedGeo(geoStore, 'cp-courier', PICKUP.lng, PICKUP.lat, {
+      lastLocationTs: now,
+      accuracy: 5,
+    });
+    seedApprovedOnline(db, 'd-courier');
+    await seedGeo(geoStore, 'd-courier', PICKUP.lng + 0.001, PICKUP.lat, {
+      lastLocationTs: now,
+      accuracy: 5,
+    });
+    seedDispatchableRide(db, 'cr1', {
+      serviceType: 'courier',
+      category: 'courier',
+    });
+    const app = appFor(db, geoStore);
+
+    const res = await tick(app, 'cr1');
+    expect(res.body.data.outcome).toBe('wave_completed');
+    expect(res.body.data.driverIds).toEqual(['d-courier']);
+  });
+
+  it('dual-approved accounts without an operatingRole are invited to nothing', async () => {
+    const db = memoryDb();
+    const geoStore = createMemoryGeoStore();
+    const now = Date.now();
+    // Both approvals held, no operatingRole — ambiguous legacy state.
+    db.seed('users', 'dual-amb', {
+      uid: 'dual-amb',
+      role: 'driver',
+      driverStatus: 'approved',
+      isActive: true,
+      banned: false,
+      displayName: 'dual-amb',
+      vendorApplications: {
+        cargo: { status: 'approved', details: { vehicleType: 'Cargo Van' } },
+      },
+    });
+    db.seed('drivers', 'dual-amb', {
+      driverId: 'dual-amb',
+      userId: 'dual-amb',
+      availabilityState: 'online',
+      homeCity: 'lahore',
+    });
+    await seedGeo(geoStore, 'dual-amb', PICKUP.lng, PICKUP.lat, {
+      lastLocationTs: now,
+      accuracy: 5,
+    });
+    seedApprovedOnline(db, 'd-amb');
+    await seedGeo(geoStore, 'd-amb', PICKUP.lng + 0.001, PICKUP.lat, {
+      lastLocationTs: now,
+      accuracy: 5,
+    });
+    seedDispatchableRide(db, 'r-amb');
+    const app = appFor(db, geoStore);
+
+    const res = await tick(app, 'r-amb');
+    expect(res.body.data.outcome).toBe('wave_completed');
+    expect(res.body.data.driverIds).toEqual(['d-amb']);
+  });
+
+  it('operatingRole=driver excludes the account from move waves despite cargo approval', async () => {
+    const db = memoryDb();
+    const geoStore = createMemoryGeoStore();
+    const now = Date.now();
+    db.seed('users', 'dual-drv', {
+      uid: 'dual-drv',
+      role: 'driver',
+      driverStatus: 'approved',
+      operatingRole: 'driver',
+      isActive: true,
+      banned: false,
+      displayName: 'dual-drv',
+      vendorApplications: {
+        cargo: { status: 'approved', details: { vehicleType: 'Cargo Van' } },
+      },
+    });
+    db.seed('drivers', 'dual-drv', {
+      driverId: 'dual-drv',
+      userId: 'dual-drv',
+      availabilityState: 'online',
+      homeCity: 'lahore',
+    });
+    await seedGeo(geoStore, 'dual-drv', PICKUP.lng, PICKUP.lat, {
+      lastLocationTs: now,
+      accuracy: 5,
+    });
+    seedCargoPartnerOnline(db, 'cp-mv3', 'Cargo Van');
+    await seedGeo(geoStore, 'cp-mv3', PICKUP.lng + 0.001, PICKUP.lat, {
+      lastLocationTs: now,
+      accuracy: 5,
+    });
+    seedDispatchableRide(db, 'mv3', {
+      serviceType: 'move',
+      category: 'move_van',
+    });
+    const app = appFor(db, geoStore);
+
+    const res = await tick(app, 'mv3');
+    expect(res.body.data.outcome).toBe('wave_completed');
+    expect(res.body.data.driverIds).toEqual(['cp-mv3']);
   });
 });

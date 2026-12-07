@@ -220,7 +220,7 @@ describe('D1 dispatch invite delivery', () => {
       Date.now(),
     );
     expect(Object.keys(sent[0]!.data).sort()).toEqual(
-      ['eventId', 'inviteExpiresAt', 'rideId', 'type', 'waveNumber'].sort(),
+      ['category', 'eventId', 'inviteExpiresAt', 'rideId', 'serviceType', 'type', 'waveNumber'].sort(),
     );
     expect(db.getDoc(OUTBOX_EVENTS, 'evt1')!.publishState).toBe('DELIVERED');
   });

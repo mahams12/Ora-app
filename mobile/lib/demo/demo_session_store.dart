@@ -106,6 +106,10 @@ class DemoSessionStore {
     return save(_copy(_require(), activeMode: mode));
   }
 
+  Future<UserProfile> setOperatingRole(String role) {
+    return save(_copy(_require(), operatingRole: role));
+  }
+
   Future<UserProfile> update({
     String? displayName,
     String? avatarData,
@@ -143,6 +147,7 @@ class DemoSessionStore {
     String? role,
     String? driverStatus,
     String? activeMode,
+    String? operatingRole,
     String? avatarData,
     bool clearAvatar = false,
     bool? profileComplete,
@@ -154,6 +159,7 @@ class DemoSessionStore {
     role: role ?? p.role,
     driverStatus: driverStatus ?? p.driverStatus,
     activeMode: activeMode ?? p.activeMode,
+    operatingRole: operatingRole ?? p.operatingRole,
     isActive: p.isActive,
     banned: p.banned,
     profileComplete: profileComplete ?? p.profileComplete,
@@ -168,6 +174,7 @@ class DemoSessionStore {
     'role': p.role,
     'driverStatus': p.driverStatus,
     'activeMode': p.activeMode,
+    'operatingRole': p.operatingRole,
     'isActive': p.isActive,
     'banned': p.banned,
     'profileComplete': p.profileComplete,
@@ -182,6 +189,7 @@ class DemoSessionStore {
     role: j['role'] as String?,
     driverStatus: j['driverStatus'] as String?,
     activeMode: j['activeMode'] as String?,
+    operatingRole: j['operatingRole'] as String?,
     isActive: j['isActive'] as bool? ?? true,
     banned: j['banned'] as bool? ?? false,
     profileComplete: j['profileComplete'] as bool? ?? false,

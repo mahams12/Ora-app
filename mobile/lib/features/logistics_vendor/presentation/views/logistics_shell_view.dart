@@ -21,6 +21,7 @@ import '../../../driver/presentation/views/driver_wallet_view.dart';
 import '../../../driver/presentation/widgets/driver_nav_bar.dart';
 import '../../../driver/presentation/widgets/driver_ui_kit.dart';
 import '../../../driver/recent/driver_recents.dart';
+import '../../../ride/domain/models/ride_category_option.dart';
 
 enum LogisticsShellPage { home, open, assigned, earnings, wallet, profile }
 
@@ -404,6 +405,11 @@ class _LogisticsShellViewState extends ConsumerState<LogisticsShellView>
               sheetTitle: 'New Delivery Request',
               offerLabel: 'Customer Offer',
               invitesSectionLabel: 'Delivery requests for you',
+              // Cargo-scoped browse filters — the partner feed only ever
+              // contains move requests, so passenger service/category
+              // chips would be dead filters.
+              serviceTypeOptions: const ['move'],
+              categoryOptions: kMoveCategoryOptions,
             ),
           ),
           _LogisticsSubpage(
@@ -413,6 +419,7 @@ class _LogisticsShellViewState extends ConsumerState<LogisticsShellView>
               ridePathFor: AppRoutes.logisticsDeliveryPath,
               jobSingular: 'delivery',
               jobPlural: 'deliveries',
+              showOffersGiven: true,
             ),
           ),
           _LogisticsSubpage(

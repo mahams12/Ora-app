@@ -734,6 +734,7 @@ export function createInternalRouter(
             'No driver application exists for this user.',
           );
         }
+        const userData = userSnap.data() ?? {};
         const userPatch: Record<string, unknown> = {
           driverStatus: status,
           driverApprovalSource: 'admin',
@@ -742,7 +743,27 @@ export function createInternalRouter(
         // Approval grants the driver role; non-approved states leave the
         // stored role untouched — eligibility requires BOTH role=driver AND
         // driverStatus=approved, so status alone fully gates access.
-        if (status === 'approved') userPatch.role = 'driver';
+        if (status === 'approved') {
+          // Operating roles are mutually exclusive — refuse to approve a
+          // driver application while the account operates as a cargo
+          // partner (vendor-application + onboarding apply mirror guards).
+          const cargoApp = (
+            (userData.vendorApplications ?? {}) as Record<string, unknown>
+          )['cargo'] as Record<string, unknown> | undefined;
+          if (
+            cargoApp?.['status'] === 'approved' ||
+            userData.operatingRole === 'logistics_partner'
+          ) {
+            throw new RideDomainError(
+              'ROLE_CONFLICT',
+              409,
+              'Driver and logistics partner roles are mutually exclusive. ' +
+                'This account already operates as a logistics partner.',
+            );
+          }
+          userPatch.role = 'driver';
+          userPatch.operatingRole = 'driver';
+        }
         tx.update(userRef, userPatch);
         const driverPatch: Record<string, unknown> = { updatedAt: nowIso };
         if (status === 'approved') driverPatch.approvedAt = nowIso;

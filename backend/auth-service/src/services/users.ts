@@ -5,6 +5,7 @@ import { N3_BUSY_RIDE_STATES } from '../drivers/nearby_service';
 import type {
   ActiveMode,
   AuthenticatedCaller,
+  OperatingRole,
   UserProfile,
   VendorType,
 } from '../types';
@@ -250,6 +251,99 @@ export async function switchMode(
   return profile;
 }
 
+export const OPERATING_ROLES: readonly OperatingRole[] = [
+  'driver',
+  'logistics_partner',
+];
+
+export class OperatingRoleError extends Error {
+  constructor(
+    readonly code: string,
+    readonly httpStatus: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'OperatingRoleError';
+  }
+}
+
+/**
+ * Records the account's single operating role (Driver XOR Logistics
+ * Partner). Called explicitly only for legacy dual-approved accounts that
+ * hold both approvals without an `operatingRole` field — single-role
+ * accounts resolve implicitly and never need this. Once set the role is
+ * locked; switching professions requires admin action on the approvals.
+ */
+export async function setOperatingRole(
+  db: Firestore,
+  caller: AuthenticatedCaller,
+  roleRaw: unknown,
+  now: Date,
+): Promise<UserProfile> {
+  if (
+    typeof roleRaw !== 'string' ||
+    !(OPERATING_ROLES as readonly string[]).includes(roleRaw)
+  ) {
+    throw new OperatingRoleError(
+      'VALIDATION_ERROR',
+      400,
+      "role must be 'driver' or 'logistics_partner'.",
+    );
+  }
+  const role = roleRaw as OperatingRole;
+  const ref = db.collection(USERS).doc(caller.uid);
+  const nowIso = now.toISOString();
+
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) {
+      throw new UserNotFoundError();
+    }
+    const data = snap.data() ?? {};
+    if (data.isActive === false || data.banned === true) {
+      throw new OperatingRoleError(
+        'ACCOUNT_DISABLED',
+        403,
+        'This account is disabled.',
+      );
+    }
+    const driverApproved =
+      data.role === 'driver' && data.driverStatus === 'approved';
+    const apps = (data.vendorApplications ?? {}) as Record<
+      string,
+      Record<string, unknown>
+    >;
+    const cargoApproved = apps['cargo']?.['status'] === 'approved';
+    const held = role === 'driver' ? driverApproved : cargoApproved;
+    if (!held) {
+      throw new OperatingRoleError(
+        'OPERATING_ROLE_NOT_HELD',
+        403,
+        role === 'driver'
+          ? 'This account does not hold an approved driver application.'
+          : 'This account does not hold an approved cargo partner application.',
+      );
+    }
+    const existing = data.operatingRole;
+    if (existing != null && existing !== role) {
+      throw new OperatingRoleError(
+        'OPERATING_ROLE_LOCKED',
+        409,
+        'Operating role is already set and cannot be changed here.',
+      );
+    }
+    if (existing !== role) {
+      tx.update(ref, { operatingRole: role, updatedAt: nowIso });
+    }
+  });
+
+  const profile = await getMe(db, caller);
+  if (!profile) {
+    throw new UserNotFoundError();
+  }
+  return profile;
+}
+
 export class VendorApplicationError extends Error {
   constructor(
     readonly code: string,
@@ -316,6 +410,10 @@ function normalizeVendorDetails(
  * gate: apply once → pending until an admin flips vendorApplications.{type}
  * to approved/rejected/suspended (seed script or console).
  *
+ * [autoApprove] is a DEV-ONLY bypass (VENDOR_AUTO_APPROVE env, emulator
+ * scripts): the application lands as 'approved' with an `autoApproved`
+ * marker instead of 'pending'. Production never enables it.
+ *
  * Idempotent: re-submitting while pending or approved is a no-op that
  * returns the current profile. Rejected applicants may re-apply; suspended
  * is hard-blocked like DRIVER_SUSPENDED.
@@ -326,6 +424,8 @@ export async function applyVendorApplication(
   typeRaw: unknown,
   detailsRaw: unknown,
   now: Date,
+  autoApprove = false,
+  vehiclePhotoDataRaw?: unknown,
 ): Promise<UserProfile> {
   if (
     typeof typeRaw !== 'string' ||
@@ -339,6 +439,24 @@ export async function applyVendorApplication(
   }
   const type = typeRaw as VendorType;
   const details = normalizeVendorDetails(detailsRaw);
+  // Vehicle photo — data:image/* base64, same shape/cap as profile avatars.
+  // Stored on the application object (not inside details, whose values are
+  // capped at 500 chars for abuse resistance).
+  let vehiclePhotoData: string | undefined;
+  if (vehiclePhotoDataRaw !== undefined && vehiclePhotoDataRaw !== null) {
+    if (
+      typeof vehiclePhotoDataRaw !== 'string' ||
+      !vehiclePhotoDataRaw.startsWith('data:image/') ||
+      vehiclePhotoDataRaw.length > 400_000
+    ) {
+      throw new VendorApplicationError(
+        'VALIDATION_ERROR',
+        400,
+        'vehiclePhotoData must be a data:image/* URL under 400KB.',
+      );
+    }
+    vehiclePhotoData = vehiclePhotoDataRaw;
+  }
   const ref = db.collection(USERS).doc(caller.uid);
   const nowIso = now.toISOString();
 
@@ -374,12 +492,36 @@ export async function applyVendorApplication(
         'This partner access is suspended — contact support.',
       );
     }
+    // Operating roles are mutually exclusive: an approved driver cannot
+    // hold cargo partner access (and vice versa — the driver onboarding
+    // and approval paths apply the mirror-image guard).
+    if (type === 'cargo') {
+      const driverApproved =
+        data.role === 'driver' && data.driverStatus === 'approved';
+      if (driverApproved || data.operatingRole === 'driver') {
+        throw new VendorApplicationError(
+          'ROLE_CONFLICT',
+          409,
+          'Driver and logistics partner roles are mutually exclusive. ' +
+            'This account already operates as a driver.',
+        );
+      }
+    }
     tx.update(ref, {
       [`vendorApplications.${type}`]: {
-        status: 'pending',
+        status: autoApprove ? 'approved' : 'pending',
         submittedAt: nowIso,
+        ...(autoApprove ? { autoApproved: true } : {}),
         ...(details ? { details } : {}),
+        ...(vehiclePhotoData ? { vehiclePhotoData } : {}),
       },
+      // DEV auto-approve lands the cargo approval AND its operating role
+      // in one write; production approvals resolve the role implicitly
+      // (single approval) or via POST /v1/auth/operating-role (legacy
+      // dual-approved accounts).
+      ...(autoApprove && type === 'cargo'
+        ? { operatingRole: 'logistics_partner' as const }
+        : {}),
       updatedAt: nowIso,
     });
   });

@@ -1,3 +1,4 @@
+import '../../../../../core/media/adaptive_image.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../../app/theme/ora_colors.dart';
@@ -233,8 +234,8 @@ class _Avatar extends StatelessWidget {
       ),
       clipBehavior: Clip.antiAlias,
       child: hasPhoto
-          ? Image.network(
-              url,
+          ? AdaptiveImage(
+              url: url,
               fit: BoxFit.cover,
               errorBuilder: (_, __, ___) => _EmptyAvatar(size: size),
               loadingBuilder: (context, child, progress) {

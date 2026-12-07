@@ -109,6 +109,10 @@ class AppRoutes {
   static String offersInboxPath(String rideId) =>
       '/rides/${Uri.encodeComponent(rideId)}/offers';
 
+  /// Ora Move — customer's logistics request history (active/cancelled/
+  /// completed), reached from the logistics booking form.
+  static const logisticsRequestsHistory = '/logistics/requests';
+
   static String rideRequestUri({String? category, String? service}) => Uri(
     path: rideRequest,
     queryParameters: {

@@ -8,6 +8,7 @@ import { InviteService } from './invite_service';
 import { DispatchWaveService } from './dispatch_wave_service';
 import { NearbyDriversService } from '../drivers/nearby_service';
 import { DispatchFcmProjector } from '../delivery/dispatch_fcm_projector';
+import { RideStateFcmProjector } from '../delivery/ride_state_fcm_projector';
 import { createNullFcmSender } from '../delivery/fcm_sender';
 import type { FcmSender } from '../delivery/fcm_sender';
 import type { GeoStoreClient } from '../geo/types';
@@ -42,6 +43,10 @@ export function createRidesRouter(
   const dispatchTaskSchedulerRef = dispatchDeps?.scheduler ?? null;
   let dispatch: DispatchWaveService | null = null;
   let dispatchFcm: DispatchFcmProjector | null = null;
+  // NOTIF-RS inline kick — mirrors the dispatch wake-up pattern: offer and
+  // lifecycle events fan out to passengers/drivers inside the mutating
+  // request instead of waiting for the low-frequency recovery sweep.
+  let rideStateFcm: RideStateFcmProjector | null = null;
   if (dispatchDeps) {
     const nearby = new NearbyDriversService(
       db,
@@ -54,6 +59,10 @@ export function createRidesRouter(
       dispatchDeps.scheduler,
     );
     dispatchFcm = new DispatchFcmProjector(
+      db,
+      dispatchDeps.fcmSender ?? createNullFcmSender(),
+    );
+    rideStateFcm = new RideStateFcmProjector(
       db,
       dispatchDeps.fcmSender ?? createNullFcmSender(),
     );
@@ -249,6 +258,43 @@ export function createRidesRouter(
     }
   });
 
+  // Driver-scoped offers ("Offers Given") — registered before GET /:rideId
+  // so the literal path segments are never captured as a rideId.
+  router.get('/offers/mine', async (req: AuthedRequest, res) => {
+    if (!req.caller) {
+      sendApiError(req, res, 401, 'UNAUTHENTICATED', 'Not authenticated.');
+      return;
+    }
+    const started = Date.now();
+    try {
+      const result = await rides.listMyOffers({
+        caller: req.caller,
+        query: req.query as Record<string, unknown>,
+      });
+      logSafe('RIDE_MY_OFFERS', {
+        operation: 'RIDE_MY_OFFERS',
+        requestId: getRequestId(req),
+        actorId: req.caller.uid,
+        durationMs: Date.now() - started,
+      });
+      sendRideData(
+        req,
+        res,
+        result.httpStatus,
+        (result.body as { data: unknown }).data,
+      );
+    } catch (err) {
+      logSafe('RIDE_MY_OFFERS', {
+        operation: 'RIDE_MY_OFFERS',
+        requestId: getRequestId(req),
+        actorId: req.caller.uid,
+        durationMs: Date.now() - started,
+        errorCode: err instanceof RideDomainError ? err.code : 'INTERNAL',
+      });
+      sendRideDomainError(req, res, err);
+    }
+  });
+
   // Driver invitations — registered before GET /:rideId so "invited" is not
   // captured as a rideId.
   router.get('/invited', async (req: AuthedRequest, res) => {
@@ -387,6 +433,20 @@ export function createRidesRouter(
         idempotencyKeyHeader: req.header('Idempotency-Key') ?? undefined,
         correlationId: getRequestId(req),
       });
+      // Inline ride-state FCM kick — the passenger's offer-received wake-up
+      // fires inside this request rather than on the next periodic sweep.
+      // Best-effort: sweep failure is logged, never fails the offer.
+      if (rideStateFcm && result.httpStatus === 201) {
+        try {
+          await rideStateFcm.sweep({ correlationId: getRequestId(req) });
+        } catch (sweepErr) {
+          logSafe('ride_state_fcm_kick_failed', {
+            requestId: getRequestId(req),
+            errorType:
+              sweepErr instanceof Error ? sweepErr.name : 'unknown',
+          });
+        }
+      }
       sendRideData(req, res, result.httpStatus, (result.body as { data: unknown }).data);
     } catch (err) {
       logSafe('ride_offer_create_failed', {
@@ -470,6 +530,25 @@ export function createRidesRouter(
         body: req.body,
         idempotencyKeyHeader: req.header('Idempotency-Key') ?? undefined,
         correlationId: getRequestId(req),
+      });
+      sendRideData(req, res, result.httpStatus, (result.body as { data: unknown }).data);
+    } catch (err) {
+      sendRideDomainError(req, res, err);
+    }
+  });
+
+  // Permanent deletion of a CANCELLED request (owner-only). Operational
+  // artifacts (ride, offers, waves, invite responses) are removed; the
+  // outbox audit trail and wallet ledgers are never touched.
+  router.delete('/:rideId', async (req: AuthedRequest, res) => {
+    if (!req.caller) {
+      sendApiError(req, res, 401, 'UNAUTHENTICATED', 'Not authenticated.');
+      return;
+    }
+    try {
+      const result = await rides.deleteCancelledRide({
+        caller: req.caller,
+        rideId: req.params.rideId,
       });
       sendRideData(req, res, result.httpStatus, (result.body as { data: unknown }).data);
     } catch (err) {

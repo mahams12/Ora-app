@@ -11,6 +11,8 @@ class RideFcmNudge {
     required this.rideId,
     this.eventId,
     this.type,
+    this.eventType,
+    this.serviceType,
   });
 
   final String rideId;
@@ -20,6 +22,13 @@ class RideFcmNudge {
 
   /// Backend message `type` when present (e.g. `ride_update`) — diagnostic only.
   final String? type;
+
+  /// Backend outbox event type (e.g. `ride.offer.received`) — lets the app
+  /// compose meaningful local notifications without exposing any state.
+  final String? eventType;
+
+  /// Ride service domain (`ride`/`courier`/`move`) when present.
+  final String? serviceType;
 
   /// Returns null when the message carries no usable ride id.
   static RideFcmNudge? tryParse(RemoteMessage message) {
@@ -34,10 +43,17 @@ class RideFcmNudge {
     final eventId = rawEventId?.toString().trim();
     final rawType = data['type'];
     final type = rawType?.toString().trim();
+    final rawEventType = data['eventType'];
+    final eventType = rawEventType?.toString().trim();
+    final rawService = data['serviceType'];
+    final serviceType = rawService?.toString().trim();
     return RideFcmNudge(
       rideId: rideId,
       eventId: (eventId == null || eventId.isEmpty) ? null : eventId,
       type: (type == null || type.isEmpty) ? null : type,
+      eventType: (eventType == null || eventType.isEmpty) ? null : eventType,
+      serviceType:
+          (serviceType == null || serviceType.isEmpty) ? null : serviceType,
     );
   }
 }

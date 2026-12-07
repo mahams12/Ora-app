@@ -22,11 +22,21 @@ import '../../../shared/widgets/marketplace_empty_state.dart';
 
 /// Passenger Logistics — same shape as the Rides hub: hero, service
 /// tiles and a vehicle picker grid. Every card deep-links into the
-/// shared ride request composer (`?service=move` / courier / buy_deliver)
+/// shared ride request composer (`?service=move`)
 /// so delivery requests flow through the same dispatch pipeline the
 /// logistics partners watch — no listings, no posting.
 class LogisticsHomeView extends ConsumerWidget {
   const LogisticsHomeView({super.key});
+
+  /// Ora Move — catalogue vehicle group → cargo category seeded in the
+  /// composer (drives pricing, backend matching and booking).
+  static const _moveCategoryByVehicleGroup = <String, String>{
+    'three_wheeler': 'move_loader',
+    'pickups': 'move_pickup',
+    'vans': 'move_van',
+    'trucks': 'move_truck',
+    'trailers': 'move_truck',
+  };
 
   void _openComposer(
     BuildContext context,
@@ -36,8 +46,12 @@ class LogisticsHomeView extends ConsumerWidget {
     required String title,
     required String subtitle,
     required String imageAsset,
+    String? category,
   }) {
-    final route = AppRoutes.rideRequestUri(service: service);
+    final route = AppRoutes.rideRequestUri(
+      service: service,
+      category: category,
+    );
     ref
         .read(recentActivityProvider.notifier)
         .record(
@@ -106,52 +120,10 @@ class LogisticsHomeView extends ConsumerWidget {
                                   ),
                                 ),
                               ),
-                              const SizedBox(width: OraSpacing.sm),
-                              Expanded(
-                                child: RideServiceTile(
-                                  title: 'Send parcel',
-                                  subtitle: 'Same-day courier',
-                                  imageAsset:
-                                      AppConstants.serviceCourierAsset,
-                                  icon: Icons.inventory_2_outlined,
-                                  badgeColor: OraColors.accentPurple,
-                                  onTap: () => _openComposer(
-                                    context,
-                                    ref,
-                                    service: 'courier',
-                                    recentId: 'courier',
-                                    title: 'Send parcel',
-                                    subtitle: 'Same-day courier',
-                                    imageAsset:
-                                        AppConstants.serviceCourierAsset,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: OraSpacing.sm),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: RideServiceTile(
-                                  title: 'Buy & Deliver',
-                                  subtitle: 'We shop, you relax',
-                                  imageAsset:
-                                      'assets/marketplace/logistics/bikes.webp',
-                                  icon: Icons.shopping_bag_outlined,
-                                  badgeColor: OraColors.info,
-                                  onTap: () => _openComposer(
-                                    context,
-                                    ref,
-                                    service: 'buy_deliver',
-                                    recentId: 'buy_deliver',
-                                    title: 'Buy & Deliver',
-                                    subtitle: 'We shop, you relax',
-                                    imageAsset:
-                                        'assets/marketplace/logistics/bikes.webp',
-                                  ),
-                                ),
-                              ),
+                              // Parcel delivery is owned by the Courier
+                              // service under Rides, and Buy & Deliver sits
+                              // next to it there — Logistics keeps only the
+                              // cargo/move flow.
                               const Spacer(),
                             ],
                           ),
@@ -206,6 +178,7 @@ class LogisticsHomeView extends ConsumerWidget {
                           title: category.name,
                           subtitle: 'Book a delivery',
                           imageAsset: image,
+                          category: _moveCategoryByVehicleGroup[category.id],
                         ),
                       );
                     }, childCount: data.logistics.length),

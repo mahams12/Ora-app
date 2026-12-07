@@ -141,9 +141,28 @@ class DemoAuthRepository implements AuthRepository {
   }
 
   @override
+  Future<UserProfile> setOperatingRole({required String role}) async {
+    final profile = await _store.load();
+    if (profile == null) throw const AppFailure.unauthorized();
+    final held = role == 'driver'
+        ? profile.isApprovedDriver
+        : profile.isApprovedVendor('cargo');
+    if (!held) {
+      throw const AppFailure.forbidden(
+        message: 'OPERATING_ROLE_NOT_HELD',
+      );
+    }
+    if (profile.operatingRole != null && profile.operatingRole != role) {
+      throw const AppFailure.conflict(code: 'OPERATING_ROLE_LOCKED');
+    }
+    return _store.setOperatingRole(role);
+  }
+
+  @override
   Future<UserProfile> submitVendorApplication({
     required String type,
     Map<String, dynamic>? details,
+    String? vehiclePhotoData,
   }) {
     // DEMO-ONLY auto-approval. Production keeps 'pending' until admin review.
     return _store.approveVendor(type);

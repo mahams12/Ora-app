@@ -6,6 +6,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:ora/app/di/providers.dart';
 import 'package:ora/core/errors/failure_mapper.dart';
 import 'package:ora/features/ride/domain/entities/ride.dart';
+import 'package:ora/features/ride/domain/models/cargo_draft.dart';
 import 'package:ora/features/ride/domain/models/delivery_stop_draft.dart';
 import 'package:ora/features/ride/domain/models/resolved_passenger_location.dart';
 import 'package:ora/features/ride/domain/ports/device_location_port.dart';
@@ -1974,6 +1975,198 @@ void main() {
         );
       },
     );
+  });
+
+  group('Ora Move — cargo manifest', () {
+    const validCargo = CargoDraft(
+      cargoType: 'furniture',
+      weightText: '120',
+      packageCountText: '4',
+      lengthText: '180',
+      widthText: '90',
+      heightText: '60',
+      description: 'Two sofas and a dining table',
+      senderName: 'Ali Sender',
+      senderPhone: '+923001111111',
+      receiverName: 'Bilal Receiver',
+      receiverPhone: '+923009999999',
+      fragile: true,
+      heavyCargo: true,
+    );
+
+    test('cargo gate blocks submit until the manifest is complete', () async {
+      final createRide = MockCreateRideUseCase();
+      final places = FakePlaceSearch(resolved: _pickupResolved);
+      final c = container(
+        createRide: createRide,
+        places: places,
+        caps: const RideRequestCapabilities(
+          pricingSnapshotId: 'snap-1',
+          passengerOfferMinor: 25000,
+        ),
+      );
+      addTearDown(c.dispose);
+      final vm = c.read(rideRequestViewModelProvider.notifier);
+
+      vm.seedServiceType('move');
+      await confirmBoth(vm, places: places);
+      vm.goToReview();
+
+      expect(c.read(rideRequestViewModelProvider).isMove, isTrue);
+      expect(c.read(rideRequestViewModelProvider).hasValidCargo, isFalse);
+      expect(vm.canSubmitRideRequest, isFalse);
+      expect(
+        vm.submitBlockReason,
+        RideRequestBlockReason.cargoIncomplete,
+      );
+
+      await vm.submit();
+      verifyNever(
+        () => createRide(
+          body: any(named: 'body'),
+          operationKey: any(named: 'operationKey'),
+        ),
+      );
+    });
+
+    test('complete intracity manifest submits a cargo payload', () async {
+      final createRide = MockCreateRideUseCase();
+      when(
+        () => createRide(
+          body: any(named: 'body'),
+          operationKey: any(named: 'operationKey'),
+        ),
+      ).thenAnswer((_) async => _sampleRide());
+      final places = FakePlaceSearch(resolved: _pickupResolved);
+      final c = container(
+        createRide: createRide,
+        places: places,
+        caps: const RideRequestCapabilities(
+          pricingSnapshotId: 'snap-1',
+          passengerOfferMinor: 25000,
+        ),
+      );
+      addTearDown(c.dispose);
+      final vm = c.read(rideRequestViewModelProvider.notifier);
+
+      vm.seedServiceType('move');
+      await confirmBoth(vm, places: places);
+      vm.updateCargo(validCargo);
+      vm.goToReview();
+
+      expect(c.read(rideRequestViewModelProvider).hasValidCargo, isTrue);
+      expect(vm.canSubmitRideRequest, isTrue);
+
+      await vm.submit();
+      expect(
+        c.read(rideRequestViewModelProvider).phase,
+        RideRequestPhase.created,
+      );
+      final captured = verify(
+        () => createRide(
+          body: captureAny(named: 'body'),
+          operationKey: any(named: 'operationKey'),
+        ),
+      ).captured.single as Map<String, Object?>;
+      expect(captured['serviceType'], 'move');
+      final cargo = captured['cargo'] as Map<String, Object?>;
+      expect(cargo['shipmentType'], 'intracity');
+      expect(cargo['cargoType'], 'furniture');
+      expect(cargo['weightKg'], 120.0);
+      expect(cargo['packageCount'], 4);
+      expect(
+        (cargo['dimensionsCm'] as Map<String, Object?>)['lengthCm'],
+        180.0,
+      );
+      expect(cargo['fragile'], isTrue);
+      expect(cargo['heavyCargo'], isTrue);
+      expect(cargo['receiverPhone'], '+923009999999');
+      expect(cargo.containsKey('destinationCity'), isFalse);
+    });
+
+    test('intercity requires a destination city different from pickup', () async {
+      final places = FakePlaceSearch(resolved: _pickupResolved);
+      final c = container(
+        places: places,
+        caps: const RideRequestCapabilities(
+          pricingSnapshotId: 'snap-1',
+          passengerOfferMinor: 25000,
+        ),
+      );
+      addTearDown(c.dispose);
+      final vm = c.read(rideRequestViewModelProvider.notifier);
+
+      vm.seedServiceType('move');
+      await confirmBoth(vm, places: places);
+      expect(c.read(rideRequestViewModelProvider).citySlug, 'lahore');
+
+      vm.selectShipmentType('intercity');
+      expect(c.read(rideRequestViewModelProvider).cargo.isIntercity, isTrue);
+
+      // Manifest complete except the destination city → still blocked.
+      vm.updateCargo(validCargo.copyWith(shipmentType: 'intercity'));
+      expect(c.read(rideRequestViewModelProvider).hasValidCargo, isFalse);
+      expect(
+        vm.submitBlockReason,
+        RideRequestBlockReason.cargoIncomplete,
+      );
+
+      // Same-city destination is rejected (trip city is Lahore).
+      vm.updateCargo(
+        validCargo.copyWith(
+          shipmentType: 'intercity',
+          destinationCity: 'lahore',
+        ),
+      );
+      expect(c.read(rideRequestViewModelProvider).hasValidCargo, isFalse);
+
+      // Different city clears the gate.
+      vm.updateCargo(
+        validCargo.copyWith(
+          shipmentType: 'intercity',
+          destinationCity: 'karachi',
+        ),
+      );
+      expect(c.read(rideRequestViewModelProvider).hasValidCargo, isTrue);
+      expect(vm.submitBlockReason, isNull);
+    });
+
+    test('switching back to intracity clears the destination city', () {
+      final c = container();
+      addTearDown(c.dispose);
+      final vm = c.read(rideRequestViewModelProvider.notifier);
+
+      vm.seedServiceType('move');
+      vm.selectShipmentType('intercity');
+      vm.updateCargo(
+        const CargoDraft(
+          shipmentType: 'intercity',
+          destinationCity: 'karachi',
+        ),
+      );
+      expect(
+        c.read(rideRequestViewModelProvider).cargo.destinationCity,
+        'karachi',
+      );
+
+      vm.selectShipmentType('intracity');
+      final cargo = c.read(rideRequestViewModelProvider).cargo;
+      expect(cargo.shipmentType, 'intracity');
+      expect(cargo.destinationCity, isEmpty);
+    });
+
+    test('updateCargo is a no-op on non-move service types', () {
+      final c = container();
+      addTearDown(c.dispose);
+      final vm = c.read(rideRequestViewModelProvider.notifier);
+
+      expect(c.read(rideRequestViewModelProvider).serviceType, 'ride');
+      vm.updateCargo(validCargo);
+      vm.selectShipmentType('intercity');
+      final state = c.read(rideRequestViewModelProvider);
+      expect(state.cargo.weightText, isEmpty);
+      expect(state.cargo.shipmentType, 'intracity');
+    });
   });
 }
 

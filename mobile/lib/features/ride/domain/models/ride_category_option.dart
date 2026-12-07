@@ -60,6 +60,36 @@ const kRideCategoryOptions = <RideCategoryOption>[
   ),
 ];
 
+/// Ora Move — cargo vehicle classes for `serviceType == 'move'`. The id is
+/// sent as the ride `category`; backend validates membership in MOVE_VEHICLES
+/// and uses it for pricing, dispatch matching and the driver offer gate.
+const kMoveCategoryOptions = <RideCategoryOption>[
+  RideCategoryOption(
+    id: 'move_loader',
+    name: 'Loader',
+    blurb: '3-wheeler cargo rickshaw',
+    icon: Icons.electric_rickshaw,
+  ),
+  RideCategoryOption(
+    id: 'move_pickup',
+    name: 'Pickup',
+    blurb: 'Small truck for goods',
+    icon: Icons.local_shipping_outlined,
+  ),
+  RideCategoryOption(
+    id: 'move_van',
+    name: 'Van',
+    blurb: 'Enclosed cargo van',
+    icon: Icons.airport_shuttle_rounded,
+  ),
+  RideCategoryOption(
+    id: 'move_truck',
+    name: 'Truck',
+    blurb: 'Large & heavy loads',
+    icon: Icons.local_shipping_rounded,
+  ),
+];
+
 RideCategoryOption? rideCategoryById(String? id) {
   if (id == null) return null;
   for (final c in kRideCategoryOptions) {
@@ -67,3 +97,15 @@ RideCategoryOption? rideCategoryById(String? id) {
   }
   return null;
 }
+
+RideCategoryOption? moveCategoryById(String? id) {
+  if (id == null) return null;
+  for (final c in kMoveCategoryOptions) {
+    if (c.id == id) return c;
+  }
+  return null;
+}
+
+/// Lookup across both option sets (deep-link seeds, driver-side filters).
+RideCategoryOption? anyCategoryById(String? id) =>
+    rideCategoryById(id) ?? moveCategoryById(id);

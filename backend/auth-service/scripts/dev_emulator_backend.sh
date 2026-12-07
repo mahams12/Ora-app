@@ -42,6 +42,9 @@ export LOCATION_IDLE_MERGED_CURSOR="${LOCATION_IDLE_MERGED_CURSOR:-true}"
 # Local-emulator exception: skip admin review so dev/E2E driver onboarding is
 # instant. Production deploys leave DRIVER_AUTO_APPROVE unset (= off).
 export DRIVER_AUTO_APPROVE="${DRIVER_AUTO_APPROVE:-true}"
+# Same exception for partner applications (cargo/rental/service) — dev/E2E
+# runs land as 'approved' instead of 'pending'. Production never sets this.
+export VENDOR_AUTO_APPROVE="${VENDOR_AUTO_APPROVE:-true}"
 export LOCATION_TRIP_GEO_MIN_INTERVAL_MS="${LOCATION_TRIP_GEO_MIN_INTERVAL_MS:-45000}"
 # Never source .env here: it may contain keys for paid Google services
 # (GOOGLE_MAPS_SERVER_KEY etc.). Paid routing stays disabled.

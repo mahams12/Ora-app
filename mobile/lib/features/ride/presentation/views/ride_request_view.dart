@@ -15,6 +15,7 @@ import '../../../../core/utils/responsive.dart';
 import '../../../saved_places/domain/entities/passenger_places.dart';
 import '../../../saved_places/presentation/view_models/passenger_places_view_model.dart';
 import '../../../saved_places/presentation/widgets/passenger_places_sections.dart';
+import '../../domain/models/cargo_draft.dart';
 import '../../domain/models/delivery_stop_draft.dart';
 import '../../domain/models/parcel_draft.dart';
 import '../../domain/models/passenger_city.dart';
@@ -25,6 +26,8 @@ import '../offers/offer_display.dart';
 import '../models/ride_map_preview_model.dart';
 import '../utils/ride_request_map_layout.dart';
 import '../view_models/ride_request_view_model.dart';
+import '../widgets/cargo_manifest_section.dart';
+import '../widgets/ride_request_shared_widgets.dart';
 import '../widgets/ride_category_selector.dart';
 import '../widgets/ride_map_preview.dart';
 
@@ -236,6 +239,7 @@ class _RideRequestViewState extends ConsumerState<RideRequestView> {
           RideRequestBlockReason.pricingUnavailable => 'Pricing unavailable',
           RideRequestBlockReason.locationUnavailable => 'Location unavailable',
           RideRequestBlockReason.parcelIncomplete => 'Parcel details needed',
+          RideRequestBlockReason.cargoIncomplete => 'Cargo details needed',
         };
         _showGateSheet(title, vm.messageFor(reason)).then((_) {
           if (mounted) vm.clearBlocked();
@@ -518,22 +522,34 @@ class _ComposePane extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: OraSpacing.md),
-              Text(
-                'Where to?',
-                style: OraTypography.headline(OraColors.textPrimary),
-              ),
-              const SizedBox(height: OraSpacing.xxs),
-              Text(
-                'Search a place, use your current location, or set a point '
-                'on the map. Confirm each point before continuing — text '
-                'alone is not enough.',
-                style: OraTypography.caption(OraColors.textMuted),
-              ),
-              const SizedBox(height: OraSpacing.sm),
-              _ServiceTypeSelector(
-                selected: state.serviceType,
-                onSelect: onSelectServiceType,
-              ),
+              // Ora Move — the shipment form leads; the passenger header and
+              // service chips are hidden on logistics. Everything else keeps
+              // the standard compose header.
+              if (!state.isMove) ...[
+                Text(
+                  'Where to?',
+                  style: OraTypography.headline(OraColors.textPrimary),
+                ),
+                const SizedBox(height: OraSpacing.xxs),
+                Text(
+                  'Search a place, use your current location, or set a point '
+                  'on the map. Confirm each point before continuing — text '
+                  'alone is not enough.',
+                  style: OraTypography.caption(OraColors.textMuted),
+                ),
+                const SizedBox(height: OraSpacing.sm),
+                _ServiceTypeSelector(
+                  selected: state.serviceType,
+                  onSelect: onSelectServiceType,
+                ),
+              ] else ...[
+                // Ora Move — shipment scope (intracity/intercity) leads the
+                // booking: it classifies which route fields are required.
+                _ShipmentTypeSelector(
+                  selected: state.cargo.shipmentType,
+                  onSelect: vm.selectShipmentType,
+                ),
+              ],
               const SizedBox(height: OraSpacing.md),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -673,7 +689,7 @@ class _ComposePane extends StatelessWidget {
                         if (!state.isBuyDeliver &&
                             state.proposedPickup != null &&
                             !state.hasConfirmedPickup)
-                          _ProposalCard(
+                          ProposalCard(
                             title: 'Confirm pickup',
                             location: state.proposedPickup!,
                             onConfirm: onConfirmPickup,
@@ -759,7 +775,7 @@ class _ComposePane extends StatelessWidget {
                             !state.hasConfirmedDestination)
                           KeyedSubtree(
                             key: destinationProposalKey,
-                            child: _ProposalCard(
+                            child: ProposalCard(
                               title: 'Confirm destination',
                               location: state.proposedDestination!,
                               onConfirm: onConfirmDestination,
@@ -816,6 +832,16 @@ class _ComposePane extends StatelessWidget {
                 const SizedBox(height: OraSpacing.md),
                 _ShoppingSection(state: state, vm: vm),
               ],
+              // Ora Move — intercity shipments need a destination city on top
+              // of the two endpoint fields; the cargo manifest follows.
+              if (state.isMove) ...[
+                const SizedBox(height: OraSpacing.lg),
+                if (state.cargo.isIntercity) ...[
+                  CargoCitiesCard(state: state, vm: vm),
+                  const SizedBox(height: OraSpacing.lg),
+                ],
+                CargoManifestSection(cargo: state.cargo, onChanged: vm.updateCargo),
+              ],
             ],
           ),
         ),
@@ -832,135 +858,6 @@ class _ComposePane extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-class _ProposalCard extends StatelessWidget {
-  const _ProposalCard({
-    required this.title,
-    required this.location,
-    required this.onConfirm,
-    this.nameUnresolved = false,
-    this.onRetryName,
-    this.onAdjustOnMap,
-    this.onSave,
-  });
-
-  final String title;
-  final ResolvedPassengerLocation location;
-  final VoidCallback onConfirm;
-
-  /// Coordinates are authoritative but no place name resolved — explain and
-  /// offer a name-only retry (never re-runs GPS or blocks confirm).
-  final bool nameUnresolved;
-  final VoidCallback? onRetryName;
-
-  /// MAP-PIN-ADJUST: expands the map in set-point mode for this endpoint.
-  final VoidCallback? onAdjustOnMap;
-
-  /// SAVED-PLACES: save this proposed point as a favorite (optional).
-  final VoidCallback? onSave;
-
-  @override
-  Widget build(BuildContext context) {
-    final sourceLabel = switch (location.source) {
-      PassengerLocationSource.gps => 'Current location',
-      PassengerLocationSource.place => 'Place search',
-      PassengerLocationSource.mapPin => 'Map pin',
-      PassengerLocationSource.savedPlace => 'Saved place',
-      PassengerLocationSource.recent => 'Recent destination',
-    };
-
-    return Padding(
-      padding: const EdgeInsets.only(top: OraSpacing.sm),
-      child: OraCard(
-        padding: const EdgeInsets.all(OraSpacing.md),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              location.displayLabel,
-              style: OraTypography.bodyEmphasis(OraColors.textPrimary),
-            ),
-            const SizedBox(height: OraSpacing.xxs),
-            Text(
-              sourceLabel,
-              style: OraTypography.caption(OraColors.textMuted),
-            ),
-            // GPS fix accuracy — shown only when the provider reported it.
-            // Distinct from address accuracy; never invents a value.
-            if (location.horizontalAccuracyMeters != null) ...[
-              const SizedBox(height: OraSpacing.xxs),
-              Text(
-                'GPS fix accuracy ±'
-                '${location.horizontalAccuracyMeters!.round()} m',
-                style: OraTypography.caption(OraColors.textMuted),
-              ),
-            ],
-            if (nameUnresolved) ...[
-              const SizedBox(height: OraSpacing.xxs),
-              Text(
-                location.source == PassengerLocationSource.mapPin
-                    ? 'Couldn\'t fetch a place name — the pinned point is '
-                          'still used. Tap "Adjust on map" to move it, or '
-                          'search above.'
-                    : 'Couldn\'t fetch a place name — your exact position is '
-                          'still used. Tap "Adjust on map" to move the pin, or '
-                          'search above.',
-                style: OraTypography.caption(OraColors.textMuted),
-              ),
-              if (onRetryName != null)
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: TextButton(
-                    onPressed: onRetryName,
-                    style: TextButton.styleFrom(
-                      padding: EdgeInsets.zero,
-                      minimumSize: const Size(0, 32),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    child: const Text('Retry name lookup'),
-                  ),
-                ),
-            ],
-            const SizedBox(height: OraSpacing.sm),
-            OraButton(label: title, onPressed: onConfirm),
-            if (onAdjustOnMap != null || onSave != null)
-              Row(
-                children: [
-                  if (onAdjustOnMap != null)
-                    TextButton.icon(
-                      onPressed: onAdjustOnMap,
-                      icon: const Icon(
-                        Icons.edit_location_alt_outlined,
-                        size: 18,
-                      ),
-                      label: const Text('Adjust on map'),
-                      style: TextButton.styleFrom(
-                        padding: EdgeInsets.zero,
-                        minimumSize: const Size(0, 32),
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ),
-                    ),
-                  if (onAdjustOnMap != null && onSave != null)
-                    const SizedBox(width: OraSpacing.sm),
-                  if (onSave != null)
-                    TextButton.icon(
-                      onPressed: onSave,
-                      icon: const Icon(Icons.bookmark_add_outlined, size: 18),
-                      label: const Text('Save place'),
-                      style: TextButton.styleFrom(
-                        padding: EdgeInsets.zero,
-                        minimumSize: const Size(0, 32),
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ),
-                    ),
-                ],
-              ),
-          ],
-        ),
-      ),
     );
   }
 }
@@ -1034,20 +931,30 @@ class _ReviewPane extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: OraSpacing.md),
-              _ServiceTypeSelector(
-                selected: state.serviceType,
-                onSelect: onSelectServiceType,
-              ),
-              const SizedBox(height: OraSpacing.sm),
+              // Ora Move — the review pane must not offer passenger service
+              // chips: tapping one would silently convert the cargo booking
+              // into a ride/courier/buy_deliver request (compose pane already
+              // hides them for move).
+              if (!state.isMove) ...[
+                _ServiceTypeSelector(
+                  selected: state.serviceType,
+                  onSelect: onSelectServiceType,
+                ),
+                const SizedBox(height: OraSpacing.sm),
+              ],
               OraSectionHeader(
                 title: state.isBuyDeliver
                     ? 'Buy & Deliver'
                     : state.isCourier
                     ? 'Parcel delivery'
+                    : state.isMove
+                    ? 'Move cargo'
                     : 'Select a ride',
                 action: Text(
                   state.isDelivery
                       ? 'Same-day delivery'
+                      : state.isMove
+                      ? cargoShipmentTypeLabel(state.cargo.shipmentType)
                       : '${kRideCategoryOptions.length} options',
                   style: OraTypography.caption(OraColors.textMuted),
                 ),
@@ -1083,13 +990,19 @@ class _ReviewPane extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: OraSpacing.md),
-              _PricingCard(
+              PricingCard(
                 state: state,
                 onRetry: onRetryPricing,
                 onOfferDraftChanged: onOfferDraftChanged,
               ),
               const SizedBox(height: OraSpacing.md),
-              _CityRow(citySlug: state.citySlug, onSelectCity: onSelectCity),
+              CityRow(
+                citySlug: state.citySlug,
+                title: state.isMove && state.cargo.isIntercity
+                    ? 'Pickup city'
+                    : 'City',
+                onSelectCity: onSelectCity,
+              ),
               // Ora Courier — parcel manifest + requested vehicle class are
               // part of the booking. The ride-category selector stays hidden
               // (single 'courier' pricing class); vehicle is courierVehicle.
@@ -1101,6 +1014,12 @@ class _ReviewPane extends StatelessWidget {
                   onChanged: onUpdateParcel,
                   onSelectVehicle: onSelectCourierVehicle,
                 ),
+              ],
+              // Ora Move — cargo manifest summary sits beside the trip
+              // summary; incomplete manifests surface the go-back hint.
+              if (state.isMove) ...[
+                const SizedBox(height: OraSpacing.md),
+                CargoSummaryCard(state: state),
               ],
               // Ora Courier v2 — ordered itinerary + B&D shopping summary.
               if (state.isDelivery) ...[
@@ -1117,6 +1036,10 @@ class _ReviewPane extends StatelessWidget {
                   selectedId: state.categoryId,
                   onSelect: onSelectCategory,
                   selectedPriceLabel: _selectedPriceLabel,
+                  // Ora Move — cargo vehicles, not passenger-car classes.
+                  options: state.isMove
+                      ? kMoveCategoryOptions
+                      : kRideCategoryOptions,
                 ),
               ],
               const SizedBox(height: OraSpacing.md),
@@ -1157,234 +1080,13 @@ class _ReviewPane extends StatelessWidget {
                 ? 'Request Buy & Deliver'
                 : state.isCourier
                 ? 'Request courier'
+                : state.isMove
+                ? 'Request cargo move'
                 : 'Request ${cat.name}',
             onPressed: canSubmit ? onSubmit : null,
           ),
         ),
       ],
-    );
-  }
-}
-
-class _CityRow extends StatelessWidget {
-  const _CityRow({required this.citySlug, required this.onSelectCity});
-
-  final String? citySlug;
-  final ValueChanged<String> onSelectCity;
-
-  @override
-  Widget build(BuildContext context) {
-    final label = passengerCityLabel(citySlug) ?? 'Select city';
-    return OraCard(
-      padding: const EdgeInsets.all(OraSpacing.md),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text('City', style: OraTypography.label(OraColors.textSecondary)),
-          const SizedBox(height: OraSpacing.xs),
-          Text(label, style: OraTypography.bodyEmphasis(OraColors.textPrimary)),
-          if (citySlug == null) ...[
-            const SizedBox(height: OraSpacing.xxs),
-            Text(
-              'Needed for pricing. Choose the city for this trip.',
-              style: OraTypography.caption(OraColors.goldSoft),
-            ),
-          ],
-          const SizedBox(height: OraSpacing.sm),
-          Wrap(
-            spacing: OraSpacing.xs,
-            runSpacing: OraSpacing.xs,
-            children: [
-              for (final city in kPassengerCityOptions)
-                OraChip(
-                  label: city.label,
-                  selected: citySlug == city.id,
-                  onTap: () => onSelectCity(city.id),
-                ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _PricingCard extends StatelessWidget {
-  const _PricingCard({
-    required this.state,
-    required this.onRetry,
-    required this.onOfferDraftChanged,
-  });
-
-  final RideRequestUiState state;
-  final VoidCallback onRetry;
-  final ValueChanged<String> onOfferDraftChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    if (state.pricingStatus == PricingStatus.loading) {
-      return OraCard(
-        padding: const EdgeInsets.all(OraSpacing.md),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Estimated fare',
-              style: OraTypography.label(OraColors.textSecondary),
-            ),
-            const SizedBox(height: OraSpacing.sm),
-            const LinearProgressIndicator(minHeight: 2),
-            const SizedBox(height: OraSpacing.xs),
-            Text(
-              'Getting a price for this trip…',
-              style: OraTypography.caption(OraColors.textMuted),
-            ),
-          ],
-        ),
-      );
-    }
-
-    if (state.hasUsablePricing && state.pricingEstimate != null) {
-      final estimate = state.pricingEstimate!;
-      final fare = formatOfferAmountMinor(
-        estimate.recommendedFareMinor,
-        estimate.currency,
-      );
-      final minFare = formatOfferAmountMinor(
-        estimate.offerBoundMinMinor,
-        estimate.currency,
-      );
-      final maxFare = formatOfferAmountMinor(
-        estimate.offerBoundMaxMinor,
-        estimate.currency,
-      );
-      final distance = _formatDistanceKm(estimate.distanceKm);
-      final duration = _formatDurationMin(estimate.durationMin);
-
-      return OraCard(
-        padding: const EdgeInsets.all(OraSpacing.md),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              'Estimated fare',
-              style: OraTypography.label(OraColors.textSecondary),
-            ),
-            const SizedBox(height: OraSpacing.xxs),
-            Text(fare, style: OraTypography.headline(OraColors.textPrimary)),
-            const SizedBox(height: OraSpacing.xxs),
-            Text(
-              'Guidance only — set your offer below.',
-              style: OraTypography.caption(OraColors.textMuted),
-            ),
-            const SizedBox(height: OraSpacing.xs),
-            Text(
-              'Offer range $minFare – $maxFare',
-              style: OraTypography.body(OraColors.textSecondary),
-            ),
-            const SizedBox(height: OraSpacing.xs),
-            Text(
-              '$distance · $duration',
-              style: OraTypography.caption(OraColors.textMuted),
-            ),
-            const SizedBox(height: OraSpacing.md),
-            _PassengerOfferField(
-              key: ValueKey<String>(estimate.pricingSnapshotId),
-              draftText: state.passengerOfferDraftText,
-              errorText: state.passengerOfferError,
-              enabled: state.phase != RideRequestPhase.submitting,
-              onChanged: onOfferDraftChanged,
-            ),
-          ],
-        ),
-      );
-    }
-
-    final message =
-        state.pricingDisplayError ??
-        'Pricing isn\'t available right now. Please try again later.';
-    return OraCard(
-      padding: const EdgeInsets.all(OraSpacing.md),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            'Estimated fare',
-            style: OraTypography.label(OraColors.textSecondary),
-          ),
-          const SizedBox(height: OraSpacing.xs),
-          Text(message, style: OraTypography.body(OraColors.danger)),
-          const SizedBox(height: OraSpacing.sm),
-          OraButton(label: 'Retry pricing', onPressed: onRetry),
-        ],
-      ),
-    );
-  }
-}
-
-String _formatDistanceKm(double km) {
-  final rounded = km >= 10 ? km.toStringAsFixed(0) : km.toStringAsFixed(1);
-  return '$rounded km';
-}
-
-String _formatDurationMin(double minutes) {
-  final whole = minutes.round();
-  return '~$whole min';
-}
-
-/// Local text controller remounted when [key] (pricingSnapshotId) changes.
-class _PassengerOfferField extends StatefulWidget {
-  const _PassengerOfferField({
-    super.key,
-    required this.draftText,
-    required this.errorText,
-    required this.enabled,
-    required this.onChanged,
-  });
-
-  final String draftText;
-  final String? errorText;
-  final bool enabled;
-  final ValueChanged<String> onChanged;
-
-  @override
-  State<_PassengerOfferField> createState() => _PassengerOfferFieldState();
-}
-
-class _PassengerOfferFieldState extends State<_PassengerOfferField> {
-  late final TextEditingController _controller;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = TextEditingController(text: widget.draftText);
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    // OraTextField paints the label as a sibling Text, so TalkBack would only
-    // hear the bare digits. Attach identifier + label onto the child TextField
-    // semantics — do NOT set textField/value here (that made Android expose a
-    // non-clickable EditText and blocked physical focus/typing).
-    return Semantics(
-      identifier: 'passenger_offer_field',
-      label: 'Your offer',
-      child: OraTextField(
-        controller: _controller,
-        label: 'Your offer',
-        hint: 'Amount in PKR',
-        errorText: widget.errorText,
-        enabled: widget.enabled,
-        keyboardType: TextInputType.number,
-        textInputAction: TextInputAction.done,
-        onChanged: widget.onChanged,
-      ),
     );
   }
 }
@@ -2446,3 +2148,66 @@ class _MoneyRow extends StatelessWidget {
     );
   }
 }
+
+// ── Ora Move ─────────────────────────────────────────────────────────────────
+
+/// Ora Move — shipment scope chips (intracity within one city, intercity
+/// between cities). Drives which route fields the compose pane requires.
+class _ShipmentTypeSelector extends StatelessWidget {
+  const _ShipmentTypeSelector({
+    required this.selected,
+    required this.onSelect,
+  });
+
+  final String selected;
+  final ValueChanged<String> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    return OraCard(
+      padding: const EdgeInsets.all(OraSpacing.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Shipment type',
+            style: OraTypography.title(OraColors.textPrimary),
+          ),
+          const SizedBox(height: OraSpacing.xxs),
+          Text(
+            'Within the same city, or between different cities.',
+            style: OraTypography.caption(OraColors.textMuted),
+          ),
+          const SizedBox(height: OraSpacing.sm),
+          Wrap(
+            spacing: OraSpacing.xs,
+            runSpacing: OraSpacing.xs,
+            children: [
+              OraChip(
+                label: 'Intracity',
+                leading: const Icon(
+                  Icons.location_city_outlined,
+                  size: 16,
+                  color: OraColors.textSecondary,
+                ),
+                selected: selected == 'intracity',
+                onTap: () => onSelect('intracity'),
+              ),
+              OraChip(
+                label: 'Intercity',
+                leading: const Icon(
+                  Icons.route_rounded,
+                  size: 16,
+                  color: OraColors.textSecondary,
+                ),
+                selected: selected == 'intercity',
+                onTap: () => onSelect('intercity'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+

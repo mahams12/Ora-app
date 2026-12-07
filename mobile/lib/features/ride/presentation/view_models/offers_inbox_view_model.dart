@@ -5,6 +5,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../../../app/di/providers.dart';
 import '../../../../core/errors/app_failure.dart';
+import '../../../../core/notifications/ride_fcm_nudge.dart';
 import '../../../../core/errors/failure_mapper.dart';
 import '../../../../core/storage/idempotency_nonce_store.dart';
 import '../../domain/entities/ride.dart';
@@ -164,8 +165,20 @@ class OffersInboxViewModel
     _policy = ref.read(offerPollingPolicyProvider);
     _nonceStore = ref.read(idempotencyNonceStoreProvider);
 
+    // NOTIF-RIDE-NUDGE: a counter-offer or new offer push ⇒ "poll now"
+    // hint for this ride only. Without this the inbox was blind to the
+    // wake signal entirely — updates waited for the next poll tick and
+    // never arrived at all once the bounded polling lifetime expired.
+    // HTTP polling stays the authoritative fallback and is untouched.
+    ref.listen<AsyncValue<RideFcmNudge>>(fcmRideNudgeProvider, (_, next) {
+      final nudge = next.value;
+      if (nudge == null || nudge.rideId != rideId) return;
+      _onRideNudge();
+    });
+
     ref.onDispose(() {
       _disposed = true;
+      _nudgeDebounce?.cancel();
       _disposePolling();
     });
 
@@ -214,6 +227,30 @@ class OffersInboxViewModel
   }
 
   /// [force] bypasses the selecting-phase refresh block (post-mutation reconcile).
+  /// Push nudge ⇒ one immediate refresh, then a short debounce window that
+  /// collapses FCM bursts into at most one extra fetch. Mirrors the active
+  /// ride view model exactly; works while paused (push is the wake signal)
+  /// and never schedules or mutates polling.
+  static const Duration nudgeDebounceWindow = Duration(milliseconds: 500);
+
+  Timer? _nudgeDebounce;
+  bool _nudgePending = false;
+
+  void _onRideNudge() {
+    if (!_alive) return;
+    if (_nudgeDebounce != null) {
+      _nudgePending = true;
+      return;
+    }
+    _nudgeDebounce = Timer(nudgeDebounceWindow, () {
+      _nudgeDebounce = null;
+      if (!_nudgePending) return;
+      _nudgePending = false;
+      if (_alive) unawaited(refresh());
+    });
+    unawaited(refresh());
+  }
+
   Future<void> refresh({bool isInitial = false, bool force = false}) async {
     if (!_alive) return;
     if (!force && state.phase == OffersInboxPhase.selecting) return;

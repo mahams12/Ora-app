@@ -95,6 +95,33 @@ class RideRemoteDataSource {
     );
   }
 
+  /// GET /v1/rides/offers/mine — the caller's own offers, newest first,
+  /// with the non-contact ride projection embedded per entry.
+  Future<List<DriverOfferEntry>> listMyOffers({
+    int? limit,
+    required RequestContext context,
+  }) async {
+    final response = await _apiClient.get<Map<String, dynamic>>(
+      '/rides/offers/mine',
+      queryParameters: {if (limit != null) 'limit': limit},
+      context: context,
+    );
+    final data = _unwrapData(response.data);
+    final raw = data['offers'];
+    if (raw is! List) return const <DriverOfferEntry>[];
+    return raw.whereType<Map<Object?, Object?>>().map((e) {
+      final json = Map<String, dynamic>.from(e);
+      final rideJson = json['ride'];
+      return DriverOfferEntry(
+        offer: _parseOffer(json),
+        ride: rideJson is Map
+            ? _parseOpenRide(Map<String, dynamic>.from(rideJson))
+            : null,
+        rideAssigned: rideJson is Map && rideJson['assigned'] == true,
+      );
+    }).toList();
+  }
+
   /// GET /v1/rides/invited — dispatch-wave invitations for this driver.
   Future<DriverInvitePage> listInvited({
     required RequestContext context,
@@ -214,6 +241,19 @@ class RideRemoteDataSource {
       agreedFareMinor: data['agreedFareMinor'] as int,
       agreedOfferId: data['agreedOfferId'] as String,
       currency: data['currency'] as String,
+    );
+  }
+
+  /// Permanent delete of a CANCELLED request (DELETE /v1/rides/:id).
+  /// Server-enforced owner+cancelled-only; operationally idempotent — the
+  /// second delete 404s, which callers treat as already-done.
+  Future<void> deleteRide({
+    required String rideId,
+    required RequestContext context,
+  }) async {
+    await _apiClient.delete<void>(
+      '/rides/$rideId',
+      context: context,
     );
   }
 
@@ -599,6 +639,7 @@ class RideRemoteDataSource {
           ? Map<String, Object?>.from(json['parcel'] as Map)
           : null,
       courierVehicle: json['courierVehicle'] as String?,
+      cargo: _mapOrNull(json['cargo']),
       stops: _parseStops(json['stops']),
       shopping: _mapOrNull(json['shopping']),
     );
@@ -632,6 +673,7 @@ class RideRemoteDataSource {
           ? Map<String, Object?>.from(json['parcel'] as Map)
           : null,
       courierVehicle: json['courierVehicle'] as String?,
+      cargo: _mapOrNull(json['cargo']),
       stops: _parseStops(json['stops']),
       shopping: _mapOrNull(json['shopping']),
     );
@@ -642,6 +684,9 @@ class RideRemoteDataSource {
       rideId: json['rideId'] as String,
       passengerId: json['passengerId'] as String,
       assignedDriverId: json['assignedDriverId'] as String?,
+      assignedDriverSnapshot: json['assignedDriverSnapshot'] is Map
+          ? Map<String, Object?>.from(json['assignedDriverSnapshot'] as Map)
+          : null,
       state: json['state'] as String,
       version: json['version'] as int,
       requestVersion: json['requestVersion'] as int,
@@ -677,6 +722,7 @@ class RideRemoteDataSource {
           ? Map<String, Object?>.from(json['parcel'] as Map)
           : null,
       courierVehicle: json['courierVehicle'] as String?,
+      cargo: _mapOrNull(json['cargo']),
       otpCodes: json['otpCodes'] is Map
           ? Map<String, Object?>.from(json['otpCodes'] as Map)
           : null,

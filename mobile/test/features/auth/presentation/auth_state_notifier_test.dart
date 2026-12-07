@@ -93,9 +93,15 @@ class _FakeAuthRepository implements AuthRepository {
   }
 
   @override
+  Future<UserProfile> setOperatingRole({required String role}) async {
+    return profile!;
+  }
+
+  @override
   Future<UserProfile> submitVendorApplication({
     required String type,
     Map<String, dynamic>? details,
+    String? vehiclePhotoData,
   }) async {
     return profile!;
   }

@@ -1,4 +1,9 @@
-import type { UserProfile, VendorStatus, VendorType } from '../types';
+import type {
+  OperatingRole,
+  UserProfile,
+  VendorStatus,
+  VendorType,
+} from '../types';
 import { DisplayNameValidationError } from './display_name';
 
 /**
@@ -65,6 +70,23 @@ export function toPublicProfile(doc: Record<string, unknown>, uid: string): User
 
   const vendorApplications = parseVendorApplications(doc.vendorApplications);
 
+  // Operating role — explicit users/{uid}.operatingRole wins; otherwise
+  // derived from which operating approval is held. Null when both driver
+  // and cargo approvals coexist without an explicit choice.
+  const explicitRole =
+    doc.operatingRole === 'driver' || doc.operatingRole === 'logistics_partner'
+      ? (doc.operatingRole as OperatingRole)
+      : null;
+  const driverApproved = role === 'driver' && driverStatus === 'approved';
+  const cargoApproved = vendorApplications?.cargo?.status === 'approved';
+  const operatingRole =
+    explicitRole ??
+    (driverApproved && !cargoApproved
+      ? ('driver' as const)
+      : cargoApproved && !driverApproved
+        ? ('logistics_partner' as const)
+        : null);
+
   return {
     uid,
     phoneNumber: typeof doc.phoneNumber === 'string' ? doc.phoneNumber : '',
@@ -72,6 +94,7 @@ export function toPublicProfile(doc: Record<string, unknown>, uid: string): User
     role,
     driverStatus,
     activeMode,
+    operatingRole,
     isActive,
     banned,
     avatarData,

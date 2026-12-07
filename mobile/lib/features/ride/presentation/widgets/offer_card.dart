@@ -11,12 +11,16 @@ class OfferCard extends StatelessWidget {
     super.key,
     this.isSelecting = false,
     this.enabled = true,
+    this.serviceType,
   });
 
   final RideOffer offer;
   final VoidCallback? onSelect;
   final bool isSelecting;
   final bool enabled;
+
+  /// Ride service type — drives correct partner terminology for logistics.
+  final String? serviceType;
 
   @override
   Widget build(BuildContext context) {
@@ -26,6 +30,7 @@ class OfferCard extends StatelessWidget {
         onSelect: onSelect,
         isSelecting: isSelecting,
         enabled: enabled,
+        serviceType: serviceType,
       ),
     );
   }

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -135,13 +137,14 @@ class _HomeShellViewState extends ConsumerState<HomeShellView> {
       required String registerRoute,
       required String dashboardRoute,
       required String pendingTitle,
+      VoidCallback? onApprovedTap,
     }) {
       return switch (statusOf(type)) {
         'approved' => row(
           icon: icon,
           title: dashboardTitle,
           subtitle: dashboardSubtitle,
-          onTap: () => context.push(dashboardRoute),
+          onTap: onApprovedTap ?? () => context.push(dashboardRoute),
         ),
         'pending' => row(
           icon: Icons.hourglass_top_outlined,
@@ -180,28 +183,37 @@ class _HomeShellViewState extends ConsumerState<HomeShellView> {
       };
     }
 
-    final driverRow = switch (profile?.driverStatus) {
-      'pending' => row(
-          icon: Icons.hourglass_top_outlined,
-          title: 'Switch to Driver',
-          subtitle: 'Application under review',
-          onTap: _onSwitchToDriver,
-        ),
-      'suspended' => row(
-          icon: Icons.block_outlined,
-          title: 'Switch to Driver',
-          subtitle: 'Suspended — contact support',
-          onTap: _onSwitchToDriver,
-        ),
-      _ => row(
-          icon: Icons.directions_car_filled_rounded,
-          title: 'Switch to Driver',
-          subtitle: profile?.isApprovedDriver == true
-              ? 'Go to driver mode'
-              : 'Register your vehicle',
-          onTap: _onSwitchToDriver,
-        ),
-    };
+    // Operating roles are mutually exclusive (Driver XOR Logistics
+    // Partner): a logistics partner never sees the driver earning row and
+    // a driver never sees the cargo row. Legacy dual-approved accounts
+    // (operatingRole == null) see both — the first tap locks the choice
+    // server-side via POST /v1/auth/operating-role.
+    final operatingRole = profile?.operatingRole;
+
+    final Widget? driverRow = operatingRole == 'logistics_partner'
+        ? null
+        : switch (profile?.driverStatus) {
+            'pending' => row(
+                icon: Icons.hourglass_top_outlined,
+                title: 'Switch to Driver',
+                subtitle: 'Application under review',
+                onTap: _onSwitchToDriver,
+              ),
+            'suspended' => row(
+                icon: Icons.block_outlined,
+                title: 'Switch to Driver',
+                subtitle: 'Suspended — contact support',
+                onTap: _onSwitchToDriver,
+              ),
+            _ => row(
+                icon: Icons.directions_car_filled_rounded,
+                title: 'Switch to Driver',
+                subtitle: profile?.isApprovedDriver == true
+                    ? 'Go to driver mode'
+                    : 'Register your vehicle',
+                onTap: _onSwitchToDriver,
+              ),
+          };
 
     await showOraBottomSheet<void>(
       context: context,
@@ -217,20 +229,25 @@ class _HomeShellViewState extends ConsumerState<HomeShellView> {
                 'cargo, list a property, or offer your services.',
           ),
           const SizedBox(height: OraSpacing.md),
-          driverRow,
-          const SizedBox(height: OraSpacing.xs),
-          rowFor(
-            type: 'cargo',
-            icon: Icons.local_shipping_outlined,
-            registerTitle: 'Switch to Logistics',
-            registerSubtitle: 'Register your truck or cargo vehicle',
-            dashboardTitle: 'Switch to Logistics',
-            dashboardSubtitle: 'Post and manage transport listings',
-            registerRoute: AppRoutes.cargoRegistration,
-            dashboardRoute: AppRoutes.logisticsVendorHome,
-            pendingTitle: 'Cargo application under review',
-          ),
-          const SizedBox(height: OraSpacing.xs),
+          if (driverRow != null) ...[
+            driverRow,
+            const SizedBox(height: OraSpacing.xs),
+          ],
+          if (operatingRole != 'driver') ...[
+            rowFor(
+              type: 'cargo',
+              icon: Icons.local_shipping_outlined,
+              registerTitle: 'Switch to Logistics',
+              registerSubtitle: 'Register your truck or cargo vehicle',
+              dashboardTitle: 'Switch to Logistics',
+              dashboardSubtitle: 'Post and manage transport listings',
+              registerRoute: AppRoutes.cargoRegistration,
+              dashboardRoute: AppRoutes.logisticsVendorHome,
+              pendingTitle: 'Cargo application under review',
+              onApprovedTap: () => unawaited(_enterLogistics()),
+            ),
+            const SizedBox(height: OraSpacing.xs),
+          ],
           rowFor(
             type: 'rental',
             icon: Icons.home_work_outlined,
@@ -340,6 +357,23 @@ class _HomeShellViewState extends ConsumerState<HomeShellView> {
         );
 
     if (profile?.isApprovedDriver == true) {
+      // Dual-approved legacy account with no resolved role — lock in the
+      // driver operating role before entering the driver shell.
+      if (profile?.needsOperatingRoleSelection == true) {
+        try {
+          await ref
+              .read(authStateNotifierProvider.notifier)
+              .selectOperatingRole('driver');
+        } catch (_) {
+          if (mounted) {
+            await _showDriverGateSheet(
+              'Could not select driver mode — please try again',
+            );
+          }
+          return;
+        }
+        if (!mounted) return;
+      }
       _openDriverTools();
       return;
     }
@@ -352,6 +386,30 @@ class _HomeShellViewState extends ConsumerState<HomeShellView> {
       return;
     }
     await context.push<void>(AppRoutes.driverRegistration);
+  }
+
+  /// Logistics dashboard entry — for dual-approved legacy accounts the
+  /// first tap locks 'logistics_partner' as the operating role server-side
+  /// (Driver and Logistics roles are mutually exclusive), then navigates.
+  Future<void> _enterLogistics() async {
+    if (ref.read(sessionUserProfileProvider)?.needsOperatingRoleSelection ==
+        true) {
+      try {
+        await ref
+            .read(authStateNotifierProvider.notifier)
+            .selectOperatingRole('logistics_partner');
+      } catch (_) {
+        if (mounted) {
+          await _showAccessGateSheet(
+            title: 'Could not select logistics mode',
+            description: 'Please try again.',
+          );
+        }
+        return;
+      }
+      if (!mounted) return;
+    }
+    await context.push<void>(AppRoutes.logisticsVendorHome);
   }
 
   Future<void> _signOut() async {

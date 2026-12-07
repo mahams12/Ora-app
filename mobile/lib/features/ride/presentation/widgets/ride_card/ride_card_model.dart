@@ -15,6 +15,7 @@ class RideCardModel {
     this.title,
     this.participant,
     this.vehicle,
+    this.enlargeVehicleImage = false,
     this.fareLabel,
     this.fareCaption,
     this.secondaryFareLabel,
@@ -51,6 +52,7 @@ class RideCardModel {
   final String destinationLabel;
   final RideCardParticipant? participant;
   final RideCardVehicle? vehicle;
+  final bool enlargeVehicleImage;
   final String? fareLabel;
   final String? fareCaption;
   final String? secondaryFareLabel;

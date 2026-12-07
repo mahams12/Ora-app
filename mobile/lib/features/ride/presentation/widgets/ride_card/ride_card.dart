@@ -506,17 +506,21 @@ class _OfferBody extends StatelessWidget {
           participant: model.participant,
           showRatingSlot: true,
         ),
+        const SizedBox(height: OraSpacing.sm),
+        // Registered vehicle strip — real photo/name/plate when the driver
+        // record carries them; falls back to the car accent otherwise.
+        if (model.showCarAccent)
+          RideCardVehicleRow(
+            vehicle: model.vehicle,
+            fallbackAssetPath: model.carAssetPath,
+            imageWidth: model.enlargeVehicleImage ? 110 : 56,
+            imageHeight: model.enlargeVehicleImage ? 72 : 36,
+            enableFullscreenPreview: model.enlargeVehicleImage,
+          ),
         const SizedBox(height: OraSpacing.md),
         Row(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
-            if (model.showCarAccent)
-              RideCardAssetImage(
-                assetPath: model.carAssetPath,
-                width: 80,
-                height: 44,
-              ),
-            if (model.showCarAccent) const SizedBox(width: OraSpacing.sm),
             Expanded(
               child: RideCardMetrics(
                 paymentLabel: model.paymentLabel,

@@ -2,6 +2,7 @@ import type { Firestore } from 'firebase-admin/firestore';
 import type { AuthenticatedCaller } from '../types';
 import {
   isDeliveryEligible,
+  isDriverApproved,
   loadActor,
   type EligibleActor,
 } from '../rides/eligibility';
@@ -101,6 +102,30 @@ export class DriverAvailabilityService {
         'DRIVER_NOT_APPROVED',
         403,
         'Driver or logistics partner must be approved to change availability.',
+      );
+    }
+    // Operating roles are mutually exclusive — an account holding BOTH
+    // driver and cargo approvals without an explicit operatingRole cannot
+    // go online until it selects one via POST /v1/auth/operating-role, and
+    // an explicit role whose approval was later revoked cannot go online
+    // under the other (inert) approval either.
+    const roleHoldsApproval =
+      actor.operatingRole === 'driver'
+        ? isDriverApproved(actor)
+        : actor.operatingRole === 'logistics_partner'
+          ? actor.cargoApproved
+          : false;
+    if (!roleHoldsApproval) {
+      throw new DriverDomainError(
+        actor.operatingRole === null
+          ? 'OPERATING_ROLE_REQUIRED'
+          : 'DRIVER_NOT_APPROVED',
+        actor.operatingRole === null ? 409 : 403,
+        actor.operatingRole === null
+          ? 'This account holds both driver and logistics partner ' +
+              'approvals. Select an operating role before going online.'
+          : 'Driver or logistics partner must be approved to change ' +
+              'availability.',
       );
     }
     return actor;

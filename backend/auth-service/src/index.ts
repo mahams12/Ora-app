@@ -4,6 +4,7 @@ import { getFirestore } from 'firebase-admin/firestore';
 import { createApp } from './app';
 import { assertFirebaseTargetConfig } from './config/firebase_target_guards';
 import { driverAutoApproveFromEnv } from './config/driver_auto_approve';
+import { vendorAutoApproveFromEnv } from './config/vendor_auto_approve';
 import { assertProductionSecurityConfig } from './config/production_guards';
 import { createFirestoreGeoClient } from './geo/firestore_geo_client';
 import { createRtdbGeoClient } from './rtdb/rtdb_geo_client';
@@ -178,6 +179,7 @@ async function main() {
     fcmSender,
     routingProvider,
     driverAutoApprove: driverAutoApproveFromEnv(process.env),
+    vendorAutoApprove: vendorAutoApproveFromEnv(process.env),
     adaptiveFreshness,
     idleMergedCursor,
     pricingRulesCacheTtlMs,

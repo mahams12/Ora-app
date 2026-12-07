@@ -79,12 +79,20 @@ abstract interface class AuthRepository {
   /// AppFailure.forbidden for DRIVER_SUSPENDED.
   Future<UserProfile> switchMode({required String mode});
 
+  /// Selects the account's single operating role (`POST /v1/auth/operating-role`).
+  /// [role] is 'driver' or 'logistics_partner'. Only meaningful for legacy
+  /// dual-approved accounts — single-role accounts resolve implicitly.
+  /// Throws AppFailure.conflict with OPERATING_ROLE_LOCKED, or
+  /// AppFailure.forbidden with OPERATING_ROLE_NOT_HELD.
+  Future<UserProfile> setOperatingRole({required String role});
+
   /// Submits a partner application (`POST /v1/auth/vendor-application`).
   /// [type] is 'cargo' | 'rental' | 'service'. Returns the updated profile —
   /// the server always answers with status 'pending' on a new application.
   Future<UserProfile> submitVendorApplication({
     required String type,
     Map<String, dynamic>? details,
+    String? vehiclePhotoData,
   });
 
   /// Submits the first-time driver application (`POST /v1/drivers/onboarding`).

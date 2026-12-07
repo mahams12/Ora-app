@@ -81,6 +81,7 @@ class Ride {
     required this.createdAt,
     required this.updatedAt,
     this.assignedDriverId,
+    this.assignedDriverSnapshot,
     this.agreedFareMinor,
     this.agreedOfferId,
     this.agreedFareCurrency,
@@ -97,6 +98,7 @@ class Ride {
     this.cancellationReason,
     this.parcel,
     this.courierVehicle,
+    this.cargo,
     this.otpCodes,
     this.pickupPhotoUrl,
     this.deliveryFailedAt,
@@ -117,6 +119,11 @@ class Ride {
   final String rideId;
   final String passengerId;
   final String? assignedDriverId;
+
+  /// Assigned partner identity (photo/rating/name/vehicle) denormalized
+  /// onto the ride at selection time — same data the customer saw in the
+  /// offers inbox. Null pre-assignment.
+  final Map<String, Object?>? assignedDriverSnapshot;
   final String state;
   final int version;
   final int requestVersion;
@@ -159,6 +166,10 @@ class Ride {
   /// Ora Courier — sender-requested vehicle class (null = any).
   final String? courierVehicle;
 
+  /// Ora Move — cargo manifest (present only when [serviceType] == 'move').
+  /// Raw server projection; includes sender/receiver contacts.
+  final Map<String, Object?>? cargo;
+
   /// Ora Courier — confirmation codes, exposed to the passenger only.
   /// Keys: pickup, delivery, return, expiresAt, pickupUsedAt,
   /// deliveryUsedAt, returnUsedAt.
@@ -198,6 +209,7 @@ class Ride {
   bool get isCourier => serviceType == 'courier';
   bool get isBuyDeliver => serviceType == 'buy_deliver';
   bool get isDelivery => isCourier || isBuyDeliver;
+  bool get isMove => serviceType == 'move';
 
   /// True when this booking uses the code-free v2 protocol.
   bool get isCourierV2 => courierProtocolVersion == 2 && stops != null;
@@ -244,6 +256,7 @@ class OpenRide {
     this.estimatedDurationMin,
     this.parcel,
     this.courierVehicle,
+    this.cargo,
     this.stops,
     this.shopping,
   });
@@ -269,6 +282,9 @@ class OpenRide {
 
   /// Ora Courier — sender-requested vehicle class (null = any).
   final String? courierVehicle;
+
+  /// Ora Move — non-contact cargo summary on open discovery.
+  final Map<String, Object?>? cargo;
 
   /// Ora Courier v2 — itinerary summary for driver offer evaluation.
   final List<RideStop>? stops;
@@ -308,6 +324,7 @@ class DriverInvite {
     this.distanceKm,
     this.parcel,
     this.courierVehicle,
+    this.cargo,
     this.stops,
     this.shopping,
   });
@@ -333,6 +350,9 @@ class DriverInvite {
 
   /// Ora Courier — sender-requested vehicle class (null = any).
   final String? courierVehicle;
+
+  /// Ora Move — driver-visible cargo summary (no contact info).
+  final Map<String, Object?>? cargo;
 
   /// Ora Courier v2 — itinerary + shopping budget for invite evaluation.
   final List<RideStop>? stops;
@@ -422,4 +442,65 @@ class RideRating {
   final String ratingType;
   final int stars;
   final String createdAt;
+}
+
+/// Driver-scoped offer entry from GET /v1/rides/offers/mine — the caller's
+/// own offer plus the non-contact ride projection needed to render the
+/// Offers Given card (and to re-offer while the request is still open).
+class DriverOfferEntry {
+  const DriverOfferEntry({
+    required this.offer,
+    required this.ride,
+    required this.rideAssigned,
+  });
+
+  final RideOffer offer;
+
+  /// Server open-projection of the ride; null when the ride document is
+  /// gone. Never carries passenger contact details.
+  final OpenRide? ride;
+
+  /// Server-computed — the ride already has an assigned driver/partner.
+  final bool rideAssigned;
+
+  /// The request is still accepting offers: unassigned, pre-assignment
+  /// lifecycle state and inside its availability window.
+  bool get rideOpen {
+    final r = ride;
+    if (r == null || rideAssigned) return false;
+    final state = r.state.toUpperCase();
+    if (state != 'SEARCHING' && state != 'OFFERS_AVAILABLE') return false;
+    final expiry = DateTime.tryParse(r.expiresAt);
+    if (expiry == null) return false;
+    return expiry.isAfter(DateTime.now());
+  }
+
+  /// The customer cancelled the request — server-side, cancellation flips
+  /// every pending offer to EXPIRED with reason parent_ride_cancelled, so
+  /// the offer status alone is misleading. The embedded ride projection is
+  /// the source of truth: a cancelled request must never surface in Offers
+  /// Given as an 'expired' offer.
+  bool get rideCancelled => ride?.state.toUpperCase() == 'CANCELLED';
+
+  /// Offers Given visibility — an entry is hidden when:
+  ///  - the customer cancelled the request (removal is immediate on the next
+  ///    server read; the EXPIRED offer status left behind by cancellation is
+  ///    never shown), or
+  ///  - the customer selected this partner's offer and the delivery moved to
+  ///    Active (no duplicates across sections).
+  bool get visibleInOffersGiven {
+    if (rideCancelled) return false;
+    final status = offer.status.toUpperCase();
+    if (status == 'SELECTED' && rideAssigned && ride != null) return false;
+    return true;
+  }
+
+  /// Re-offer is possible when the earlier offer is dead — expired,
+  /// withdrawn or superseded (rejected) — while the request is still open
+  /// and unassigned. PENDING and SELECTED offers never duplicate.
+  bool get canReoffer {
+    final status = offer.status.toUpperCase();
+    if (status == 'PENDING' || status == 'SELECTED') return false;
+    return rideOpen;
+  }
 }
