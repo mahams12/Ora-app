@@ -13,11 +13,23 @@ export function memoryDb() {
   /** key = `${collection}/${id}` */
   const store = new Map<string, Record<string, unknown>>();
   let txnChain: Promise<unknown> = Promise.resolve();
+  let autoIdCounter = 0;
+
+  type CollectionRef = {
+    doc: (id?: string) => DocRef;
+    add: (value: Record<string, unknown>) => Promise<DocRef>;
+    where: (field: string, op: string, value: unknown) => Query;
+    orderBy: (field: string, direction?: 'asc' | 'desc') => Query;
+    limit: (n: number) => Query;
+    count: () => {
+      get: () => Promise<{ data: () => { count: number } }>;
+    };
+  };
 
   type DocRef = {
     id: string;
     path: string;
-    collection: string;
+    collectionName: string;
     get: () => Promise<{
       exists: boolean;
       id: string;
@@ -30,6 +42,7 @@ export function memoryDb() {
     ) => Promise<void>;
     update: (value: Record<string, unknown>) => Promise<void>;
     delete: () => Promise<void>;
+    collection: (name: string) => CollectionRef;
   };
 
   /**
@@ -50,6 +63,49 @@ export function memoryDb() {
       if (isDeleteSentinel(v)) delete data[k];
     }
     return data;
+  }
+
+  function incrementOperand(v: unknown): number | null {
+    if (typeof v !== 'object' || v === null) return null;
+    const rec = v as {
+      methodName?: string;
+      _methodName?: string;
+      operand?: unknown;
+      _operand?: unknown;
+      elements?: unknown[];
+      _elements?: unknown[];
+    };
+    if (
+      rec.methodName !== 'FieldValue.increment' &&
+      rec._methodName !== 'FieldValue.increment'
+    ) {
+      return null;
+    }
+    const op =
+      rec.operand ?? rec._operand ?? rec.elements?.[0] ?? rec._elements?.[0];
+    return typeof op === 'number' ? op : 0;
+  }
+
+  /**
+   * Resolves delete + increment sentinels against the pre-merge base so
+   * transactions/batches apply FieldValue semantics like the real SDK.
+   */
+  function applySentinels(
+    base: Record<string, unknown>,
+    merged: Record<string, unknown>,
+  ) {
+    for (const [k, v] of Object.entries(merged)) {
+      if (isDeleteSentinel(v)) {
+        delete merged[k];
+        continue;
+      }
+      const inc = incrementOperand(v);
+      if (inc != null) {
+        const cur = base[k];
+        merged[k] = (typeof cur === 'number' ? cur : 0) + inc;
+      }
+    }
+    return merged;
   }
 
   /**
@@ -88,7 +144,7 @@ export function memoryDb() {
     const ref: DocRef = {
       id,
       path,
-      collection,
+      collectionName: collection,
       async get() {
         const data = store.get(path);
         return {
@@ -103,18 +159,42 @@ export function memoryDb() {
         options?: { merge?: boolean },
       ) {
         const base = options?.merge ? (store.get(path) ?? {}) : {};
-        store.set(path, applyDeletes({ ...base, ...value }));
+        store.set(path, applySentinels(base, { ...base, ...value }));
       },
       async update(value: Record<string, unknown>) {
         const existing = store.get(path);
         if (!existing) throw new Error('NOT_FOUND');
         store.set(
           path,
-          applyDeletes(mergeWithDotPaths(existing, value)),
+          applySentinels(existing, mergeWithDotPaths(existing, value)),
         );
       },
       async delete() {
         store.delete(path);
+      },
+      collection(name: string) {
+        const subPath = `${path}/${name}`;
+        return {
+          doc: (id?: string) =>
+            makeDoc(subPath, id ?? `auto_${++autoIdCounter}`),
+          add: async (value: Record<string, unknown>) => {
+            const ref = makeDoc(subPath, `auto_${++autoIdCounter}`);
+            await ref.set(value);
+            return ref;
+          },
+          where: (field: string, op: string, value: unknown) =>
+            makeQuery(subPath).where(field, op, value),
+          orderBy: (field: string, direction?: 'asc' | 'desc') =>
+            makeQuery(subPath).orderBy(field, direction),
+          limit: (n: number) => makeQuery(subPath).limit(n),
+          count: () => ({
+            async get() {
+              return {
+                data: () => ({ count: evalRows(makeQuery(subPath)).length }),
+              };
+            },
+          }),
+        };
       },
     };
     return ref;
@@ -132,6 +212,9 @@ export function memoryDb() {
     orderBy: (field: string, direction?: 'asc' | 'desc') => Query;
     startAfter: (...values: unknown[]) => Query;
     limit: (n: number) => Query;
+    count: () => {
+      get: () => Promise<{ data: () => { count: number } }>;
+    };
     get: () => Promise<{
       docs: Array<{
         id: string;
@@ -253,21 +336,15 @@ export function memoryDb() {
         next._limit = n;
         return next;
       },
+      count() {
+        return {
+          async get() {
+            return { data: () => ({ count: evalRows(q).length }) };
+          },
+        };
+      },
       async get() {
-        const prefix = `${collection}/`;
-        let rows: Array<{ id: string; data: Record<string, unknown> }> = [];
-        for (const [path, data] of store.entries()) {
-          if (!path.startsWith(prefix)) continue;
-          const id = path.slice(prefix.length);
-          if (matchesFilters(data, q._filters)) rows.push({ id, data });
-        }
-        sortRows(rows, q._orderBy);
-        if (q._startAfter != null && q._orderBy.length > 0) {
-          rows = rows.filter(
-            (row) => compareToCursor(row, q._startAfter!, q._orderBy) > 0,
-          );
-        }
-        if (q._limit != null) rows = rows.slice(0, q._limit);
+        const rows = evalRows(q);
         return {
           docs: rows.map((row) => ({
             id: row.id,
@@ -280,6 +357,29 @@ export function memoryDb() {
       },
     };
     return q;
+  }
+
+  /**
+   * Collection-scope row evaluation: only direct children (no subcollection
+   * descendants) — matches Firestore collection query semantics.
+   */
+  function evalRows(q: Query) {
+    const prefix = `${q._collection}/`;
+    let rows: Array<{ id: string; data: Record<string, unknown> }> = [];
+    for (const [path, data] of store.entries()) {
+      if (!path.startsWith(prefix)) continue;
+      const id = path.slice(prefix.length);
+      if (id.includes('/')) continue;
+      if (matchesFilters(data, q._filters)) rows.push({ id, data });
+    }
+    sortRows(rows, q._orderBy);
+    if (q._startAfter != null && q._orderBy.length > 0) {
+      rows = rows.filter(
+        (row) => compareToCursor(row, q._startAfter!, q._orderBy) > 0,
+      );
+    }
+    if (q._limit != null) rows = rows.slice(0, q._limit);
+    return rows;
   }
 
   return {
@@ -295,12 +395,54 @@ export function memoryDb() {
     },
     collection(name: string) {
       return {
-        doc: (id: string) => makeDoc(name, id),
+        doc: (id?: string) => makeDoc(name, id ?? `auto_${++autoIdCounter}`),
+        add: async (value: Record<string, unknown>) => {
+          const ref = makeDoc(name, `auto_${++autoIdCounter}`);
+          await ref.set(value);
+          return ref;
+        },
         where: (field: string, op: string, value: unknown) =>
           makeQuery(name).where(field, op, value),
         orderBy: (field: string, direction?: 'asc' | 'desc') =>
           makeQuery(name).orderBy(field, direction),
         limit: (n: number) => makeQuery(name).limit(n),
+        count: () => ({
+          async get() {
+            return {
+              data: () => ({ count: evalRows(makeQuery(name)).length }),
+            };
+          },
+        }),
+      };
+    },
+    batch() {
+      const ops: Array<{
+        type: 'set' | 'update' | 'delete';
+        ref: DocRef;
+        value?: Record<string, unknown>;
+        options?: { merge?: boolean };
+      }> = [];
+      return {
+        set(
+          ref: DocRef,
+          value: Record<string, unknown>,
+          options?: { merge?: boolean },
+        ) {
+          ops.push({ type: 'set', ref, value, options });
+        },
+        update(ref: DocRef, value: Record<string, unknown>) {
+          ops.push({ type: 'update', ref, value });
+        },
+        delete(ref: DocRef) {
+          ops.push({ type: 'delete', ref });
+        },
+        async commit() {
+          for (const op of ops) {
+            if (op.type === 'set') await op.ref.set(op.value!, op.options);
+            else if (op.type === 'update') await op.ref.update(op.value!);
+            else await op.ref.delete();
+          }
+        },
       };
     },
     async runTransaction<T>(
@@ -356,6 +498,7 @@ export function memoryDb() {
               for (const [path, data] of store.entries()) {
                 if (!path.startsWith(prefix)) continue;
                 const id = path.slice(prefix.length);
+                if (id.includes('/')) continue;
                 if (pending.has(path)) {
                   consider(id, pending.get(path) ?? undefined);
                 } else {
@@ -364,7 +507,9 @@ export function memoryDb() {
               }
               for (const [path, data] of pending.entries()) {
                 if (!path.startsWith(prefix) || data == null) continue;
-                consider(path.slice(prefix.length), data);
+                const id = path.slice(prefix.length);
+                if (id.includes('/')) continue;
+                consider(id, data);
               }
               let rows = docs.map((d) => ({
                 id: d.id,
@@ -409,14 +554,17 @@ export function memoryDb() {
             const base = options?.merge
               ? (pending.get(ref.path) ?? store.get(ref.path) ?? {})
               : {};
-            pending.set(ref.path, { ...base, ...value });
+            pending.set(ref.path, applySentinels(base, { ...base, ...value }));
           },
           update(ref: DocRef, value: Record<string, unknown>) {
             const base = pending.has(ref.path)
               ? pending.get(ref.path)
               : store.get(ref.path);
             if (!base) throw new Error('NOT_FOUND');
-            pending.set(ref.path, mergeWithDotPaths(base, value));
+            pending.set(
+              ref.path,
+              applySentinels(base, mergeWithDotPaths(base, value)),
+            );
           },
           delete(ref: DocRef) {
             pending.set(ref.path, null);

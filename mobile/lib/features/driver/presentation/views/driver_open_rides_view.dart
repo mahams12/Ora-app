@@ -2,7 +2,6 @@ import '../../../../core/media/cargo_photo_gallery.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/theme/ora_colors.dart';
@@ -284,7 +283,7 @@ class _DriverOpenRidesViewState extends ConsumerState<DriverOpenRidesView> {
         physics: const AlwaysScrollableScrollPhysics(
           parent: BouncingScrollPhysics(),
         ),
-        scrollCacheExtent: const ScrollCacheExtent.pixels(480),
+        cacheExtent: 480,
         padding: EdgeInsets.fromLTRB(
           padding,
           OraSpacing.sm,

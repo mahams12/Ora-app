@@ -169,6 +169,15 @@ class DemoAuthRepository implements AuthRepository {
   }
 
   @override
+  Future<void> submitVendorOnboarding({
+    required Map<String, dynamic> body,
+  }) {
+    // DEMO-ONLY auto-approval. Production keeps 'pending' until admin review.
+    final kind = body['kind'] == 'logistics' ? 'cargo' : body['kind'];
+    return _store.approveVendor(kind as String? ?? 'rental').then((_) {});
+  }
+
+  @override
   Future<Map<String, dynamic>> submitDriverOnboarding({
     required String vehicleType,
     String? vehicleModel,

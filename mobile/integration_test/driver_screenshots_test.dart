@@ -344,7 +344,7 @@ void main() {
             categoryId: 'home_repair',
             subcategoryId: 'ac',
           ),
-        ).overrideWith((ref) async => [serviceListing]),
+        ).overrideWith((ref) async => ListingPage(items: [serviceListing])),
       ],
     );
     addTearDown(container.dispose);
@@ -567,10 +567,10 @@ void main() {
             categoryId: 'residential',
             subcategoryId: 'apartments_flats',
           ),
-        ).overrideWith((ref) async => [rentalListing]),
+        ).overrideWith((ref) async => ListingPage(items: [rentalListing])),
         publishedListingsProvider(
           const PublishedQuery(type: 'rental'),
-        ).overrideWith((ref) async => [rentalListing]),
+        ).overrideWith((ref) async => ListingPage(items: [rentalListing])),
       ],
     );
     addTearDown(container.dispose);

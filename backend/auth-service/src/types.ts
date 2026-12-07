@@ -27,6 +27,12 @@ export type ActiveMode = 'passenger' | 'driver';
 export type OperatingRole = 'driver' | 'logistics_partner';
 
 /** Server-authoritative user document shape for GET /v1/auth/me. */
+export interface VendorRoleSummary {
+  vendorId: string;
+  kind: 'rental' | 'service' | 'logistics';
+  status: string;
+}
+
 export interface UserProfile {
   uid: string;
   phoneNumber: string;
@@ -47,6 +53,8 @@ export interface UserProfile {
   avatarData?: string | null;
   /** Per-type partner applications. Absent key = never applied. */
   vendorApplications?: Partial<Record<VendorType, VendorApplication>>;
+  /** Marketplace vendor profiles (D-02) — vendors/{uid}_{kind}; never users.role. */
+  vendorRoles?: VendorRoleSummary[];
 }
 
 export interface AuthenticatedCaller {
@@ -54,4 +62,6 @@ export interface AuthenticatedCaller {
   phoneNumber: string | null;
   email: string | null;
   disabled: boolean;
+  /** Token `auth_time` claim (seconds since epoch) — D-09 step-up freshness. */
+  authTimeSec?: number | null;
 }

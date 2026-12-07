@@ -119,7 +119,7 @@ class _ServiceProvidersViewState extends ConsumerState<ServiceProvidersView> {
             ),
           );
           final vendorListings =
-              published.value ?? const <MarketplaceListing>[];
+              published.value?.items ?? const <MarketplaceListing>[];
           final visibleProviders = [
             for (final listing in vendorListings)
               ServiceProviderSummary(

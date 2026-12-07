@@ -1,21 +1,22 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../../../app/di/providers.dart';
 import '../../../../../app/router/routes.dart';
 import '../../../../../app/theme/ora_colors.dart';
 import '../../../../../app/theme/ora_radius.dart';
 import '../../../../../app/theme/ora_spacing.dart';
 import '../../../../../app/theme/ora_typography.dart';
 import '../../../../../core/utils/responsive.dart';
-import '../../../../../app/theme/widgets/ora_bottom_sheet.dart';
 import '../../../../super_app/recent/recent_activity.dart';
 import '../../../../super_app/presentation/widgets/ora_module_bottom_bar.dart';
 import '../../../catalogue/catalogue_models.dart';
 import '../../../catalogue/catalogue_provider.dart';
 import '../../../data/marketplace_models.dart';
 import '../../../data/marketplace_providers.dart';
-import '../../../presentation/widgets/booking_request_sheet.dart';
 import '../../../shared/demo/demo_listings.dart';
 import '../../../shared/widgets/marketplace_empty_state.dart';
 import '../../../shared/widgets/marketplace_search_field.dart';
@@ -38,6 +39,14 @@ class RentalCategoryView extends ConsumerStatefulWidget {
 
 class _RentalCategoryViewState extends ConsumerState<RentalCategoryView> {
   String _query = '';
+  // Debounced copy of _query sent to the browse API's `q` token search;
+  // _query still narrows the rendered list instantly on each keystroke.
+  String _serverQuery = '';
+  Timer? _debounce;
+  // Pages fetched after page 1 via the browse API's `nextCursor`.
+  final List<MarketplaceListing> _extra = [];
+  String? _extraCursor;
+  bool _loadingMore = false;
   String? _recordedActivityKey;
 
   @override
@@ -46,62 +55,72 @@ class _RentalCategoryViewState extends ConsumerState<RentalCategoryView> {
     if (oldWidget.categoryId != widget.categoryId ||
         oldWidget.subcategoryId != widget.subcategoryId) {
       _query = '';
+      _serverQuery = '';
+      _extra.clear();
+      _extraCursor = null;
       _recordedActivityKey = null;
     }
   }
 
-  void _openVendorProperty(BuildContext context, MarketplaceListing listing) {
-    final availability = [
-      if (listing.availableFrom != null) 'From ${listing.availableFrom}',
-      if (listing.availableTo != null) 'to ${listing.availableTo}',
-    ].join(' ');
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => RentalPropertyDetailView(
-          model: RentalPropertyDetailModel(
-            title: listing.title,
-            galleryImages: [
-              for (final photo in listing.photos)
-                MarketplaceListing.photoProvider(photo),
-            ],
-            description: listing.description,
-            address: listing.location,
-            amenities: listing.amenities,
-            priceBreakdown: RentalPriceBreakdown(
-              lines: [
-                RentalPriceLine(
-                  label: 'Rent (${listing.priceUnit.toLowerCase()})',
-                  amount: listing.priceLabel,
-                ),
-              ],
-              total: listing.priceLabel,
-            ),
-            availability: availability.isEmpty
-                ? 'Contact the host for availability'
-                : availability,
-            hostName: listing.vendorName,
-            hostVerified: true,
-          ),
-          onRequest: () => showBookingRequestSheet(context, listing),
-          onContact: listing.contactNumber.isEmpty
-              ? null
-              : () => showOraBottomSheet<void>(
-                  context: context,
-                  child: ListTile(
-                    leading: const Icon(Icons.call_rounded),
-                    title: Text(listing.vendorName),
-                    subtitle: Text(
-                      [
-                        listing.contactNumber,
-                        if (listing.whatsappNumber != null)
-                          'WhatsApp: ${listing.whatsappNumber}',
-                      ].join('\n'),
-                    ),
-                  ),
-                ),
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    super.dispose();
+  }
+
+  void _onQueryChanged(String value) {
+    setState(() => _query = value);
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 350), () {
+      if (!mounted) return;
+      final q = value.trim();
+      if (q != _serverQuery) {
+        setState(() {
+          _serverQuery = q;
+          _extra.clear();
+          _extraCursor = null;
+        });
+      }
+    });
+  }
+
+  Future<void> _loadMore(String? firstPageCursor) async {
+    final cursor = _extra.isEmpty ? firstPageCursor : _extraCursor;
+    if (cursor == null || _loadingMore) return;
+    setState(() => _loadingMore = true);
+    try {
+      final page = await ref
+          .read(marketplaceApiProvider)
+          .publishedListings(
+            type: 'rental',
+            categoryId: widget.categoryId,
+            subcategoryId: widget.subcategoryId,
+            q: _serverQuery.isEmpty ? null : _serverQuery,
+            cursor: cursor,
+            context: ref.read(apiClientProvider).newContext(),
+          );
+      if (!mounted) return;
+      setState(() {
+        _extra.addAll(page.items);
+        _extraCursor = page.nextCursor;
+        _loadingMore = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _loadingMore = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not load more listings — try again.'),
         ),
-      ),
-    );
+      );
+    }
+  }
+
+  String? _subcategoryName(RentalCategory category, String subcategoryId) {
+    for (final sub in category.subcategories) {
+      if (sub.id == subcategoryId) return sub.name;
+    }
+    return null;
   }
 
   void _recordActivity(
@@ -169,20 +188,22 @@ class _RentalCategoryViewState extends ConsumerState<RentalCategoryView> {
           }
           _recordActivity(category, selectedSubcategory);
           final query = _query.trim().toLowerCase();
-          // Vendor-posted properties surface first under their exact
-          // category + property type, ahead of any demo listings.
+          // Vendor-posted properties under their exact category + property
+          // type — the browse API applies categoryId/propertyType/q.
+          final publishedQuery = PublishedQuery(
+            type: 'rental',
+            categoryId: widget.categoryId,
+            subcategoryId: widget.subcategoryId,
+            q: _serverQuery.isEmpty ? null : _serverQuery,
+          );
           final published = ref.watch(
-            publishedListingsProvider(
-              PublishedQuery(
-                type: 'rental',
-                categoryId: widget.categoryId,
-                subcategoryId: widget.subcategoryId,
-              ),
-            ),
+            publishedListingsProvider(publishedQuery),
           );
           final vendors = [
-            for (final listing
-                in published.value ?? const <MarketplaceListing>[])
+            for (final listing in [
+              ...?published.valueOrNull?.items,
+              ..._extra,
+            ])
               if (query.isEmpty ||
                   '${listing.vendorName} ${listing.title} '
                           '${listing.subcategoryName} ${listing.location} '
@@ -191,6 +212,9 @@ class _RentalCategoryViewState extends ConsumerState<RentalCategoryView> {
                       .contains(query))
                 listing,
           ];
+          final nextCursor = _extra.isEmpty
+              ? published.valueOrNull?.nextCursor
+              : _extraCursor;
           final visibleSubcategories = category.subcategories
               .where((item) {
                 if (query.isEmpty) return true;
@@ -243,8 +267,7 @@ class _RentalCategoryViewState extends ConsumerState<RentalCategoryView> {
                           Expanded(
                             child: MarketplaceSearchField(
                               hintText: 'Search stays and properties',
-                              onChanged: (value) =>
-                                  setState(() => _query = value),
+                              onChanged: _onQueryChanged,
                             ),
                           ),
                           const SizedBox(width: OraSpacing.xs),
@@ -348,7 +371,36 @@ class _RentalCategoryViewState extends ConsumerState<RentalCategoryView> {
                       ),
                     ),
                   ),
-                  if (vendors.isEmpty && !demoEnabled)
+                  if (published.isLoading && !published.hasValue)
+                    const SliverPadding(
+                      padding: EdgeInsets.all(OraSpacing.lg),
+                      sliver: SliverToBoxAdapter(
+                        child: Center(child: CircularProgressIndicator()),
+                      ),
+                    )
+                  else if (published.hasError && !published.hasValue)
+                    SliverPadding(
+                      padding: EdgeInsets.symmetric(horizontal: padding),
+                      sliver: SliverToBoxAdapter(
+                        child: Column(
+                          children: [
+                            const MarketplaceEmptyState(
+                              title: 'Could not load listings',
+                              message:
+                                  'Check your connection and try again.',
+                              icon: Icons.cloud_off_outlined,
+                            ),
+                            TextButton(
+                              onPressed: () => ref.invalidate(
+                                publishedListingsProvider(publishedQuery),
+                              ),
+                              child: const Text('Retry'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
+                  else if (vendors.isEmpty && !demoEnabled)
                     SliverPadding(
                       padding: EdgeInsets.symmetric(horizontal: padding),
                       sliver: SliverToBoxAdapter(
@@ -398,16 +450,23 @@ class _RentalCategoryViewState extends ConsumerState<RentalCategoryView> {
                                   image: vendor.coverImage,
                                   priceLabel: vendor.priceLabel,
                                   amenities: vendor.amenities,
-                                  tag: vendor.subcategoryName.isEmpty
-                                      ? null
-                                      : vendor.subcategoryName,
+                                  tag: _subcategoryName(
+                                    category,
+                                    vendor.subcategoryId,
+                                  ),
                                   isVerified: true,
                                 ),
                                 width: double.infinity,
                                 height: 190,
                                 horizontal: true,
-                                onTap: () =>
-                                    _openVendorProperty(context, vendor),
+                                onTap: () => openVendorRentalProperty(
+                                  context,
+                                  vendor,
+                                  subcategoryName: _subcategoryName(
+                                    category,
+                                    vendor.subcategoryId,
+                                  ),
+                                ),
                               ),
                             );
                           }
@@ -436,6 +495,33 @@ class _RentalCategoryViewState extends ConsumerState<RentalCategoryView> {
                             ),
                           );
                         }, childCount: vendors.length + listings.length),
+                      ),
+                    ),
+                  if (nextCursor != null)
+                    SliverPadding(
+                      padding: EdgeInsets.fromLTRB(
+                        padding,
+                        0,
+                        padding,
+                        OraSpacing.xxl,
+                      ),
+                      sliver: SliverToBoxAdapter(
+                        child: Center(
+                          child: _loadingMore
+                              ? const Padding(
+                                  padding: EdgeInsets.all(OraSpacing.sm),
+                                  child: CircularProgressIndicator(),
+                                )
+                              : TextButton.icon(
+                                  onPressed: () => _loadMore(
+                                    published.valueOrNull?.nextCursor,
+                                  ),
+                                  icon: const Icon(
+                                    Icons.expand_more_rounded,
+                                  ),
+                                  label: const Text('Load more'),
+                                ),
+                        ),
                       ),
                     ),
                 ],

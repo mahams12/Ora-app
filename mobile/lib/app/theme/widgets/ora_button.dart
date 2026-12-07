@@ -22,6 +22,7 @@ class OraButton extends StatefulWidget {
     this.leadingIcon,
     this.trailingIcon,
     this.semanticLabel,
+    this.foregroundColor,
   });
 
   final String label;
@@ -32,6 +33,10 @@ class OraButton extends StatefulWidget {
   final IconData? leadingIcon;
   final IconData? trailingIcon;
   final String? semanticLabel;
+
+  /// Optional override for the label/icon colour — e.g. dark text on the
+  /// gold gradient where the surface contrast calls for it.
+  final Color? foregroundColor;
 
   @override
   State<OraButton> createState() => _OraButtonState();
@@ -134,6 +139,7 @@ class _OraButtonState extends State<OraButton> {
 
   Color get _foreground {
     if (!_enabled) return OraColors.disabledForeground;
+    if (widget.foregroundColor != null) return widget.foregroundColor!;
     return switch (widget.variant) {
       OraButtonVariant.primary => OraColors.primaryForeground,
       OraButtonVariant.secondary => OraColors.secondaryForeground,

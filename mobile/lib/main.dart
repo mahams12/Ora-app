@@ -117,7 +117,8 @@ void main() async {
       );
       _startupMark('app_check_done');
     }
-  } catch (_) {
+  } catch (e, st) {
+    debugPrint('ORA STARTUP FAILURE: $e\n$st');
     _startupMark('run_app_begin');
     runApp(const _FirebaseInitFailedApp());
     _scheduleFirstFrameMark();

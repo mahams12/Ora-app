@@ -8,6 +8,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../../../app/router/routes.dart';
 import '../../../../app/theme/ora_colors.dart';
+import '../../../../app/theme/ora_motion.dart';
 import '../../../../app/theme/ora_spacing.dart';
 import '../../../../app/theme/ora_typography.dart';
 import '../../../../app/theme/widgets/widgets.dart';
@@ -20,8 +21,11 @@ import '../../../marketplace/data/marketplace_providers.dart';
 import '../../../registration/widgets/registration_scaffold.dart'
     show RegOption, showRegOptions;
 import '../../../vendor/presentation/widgets/vendor_ui_kit.dart';
+import '../../../wallet/partner_wallet.dart';
+import '../../../../core/errors/app_failure.dart';
 
-const _priceUnits = ['Per Day', 'Per Week', 'Per Month', 'Per Year'];
+// Backend priceUnit enum: night | day | month.
+const _priceUnits = ['Per Night', 'Per Day', 'Per Month'];
 
 const _amenityOptions = [
   (label: 'Wi-Fi', icon: Icons.wifi_rounded),
@@ -35,6 +39,8 @@ const _amenityOptions = [
 ];
 
 const _maxPhotos = 6;
+// Photo-less V1: the moderated listing API doesn't persist images yet, so
+// at least one photo is mandatory on submit.
 const _minPhotos = 1;
 
 /// "Post a Rental Property" — the rental-vendor publishing form. Posts to
@@ -68,6 +74,38 @@ class _RentalPostPropertyViewState
   final List<XFile> _photos = [];
   final List<String> _existingPhotos = [];
   bool _submitting = false;
+  String? _progress;
+
+  // Keys anchor each validatable field so a failed submit can scroll the
+  // first invalid one into view — errors render inline far up/down a long
+  // form and are otherwise invisible from the submit button.
+  final Map<String, GlobalKey> _fieldKeys = {
+    for (final f in _validationOrder) f: GlobalKey(),
+  };
+
+  /// Visual order of validatable fields — the "first" error follows what
+  /// the vendor sees top-to-bottom, not validation-check order.
+  static const _validationOrder = [
+    'title',
+    'description',
+    'propertyType',
+    'price',
+    'location',
+    'availability',
+    'photos',
+    'contact',
+  ];
+
+  static const _fieldLabels = {
+    'title': 'property title',
+    'description': 'description',
+    'propertyType': 'property type',
+    'price': 'rent price',
+    'location': 'location',
+    'availability': 'availability dates',
+    'photos': 'at least one photo',
+    'contact': 'contact number',
+  };
 
   bool get _isEdit => widget.existing != null;
 
@@ -130,10 +168,24 @@ class _RentalPostPropertyViewState
       _errors['location'] = 'Enter the property location.';
     }
     if (_photos.length + _existingPhotos.length < _minPhotos) {
-      _errors['photos'] = 'Add at least $_minPhotos photo.';
+      _errors['photos'] = 'Add at least one photo of the property.';
     }
-    if (_contactController.text.trim().length < 10) {
-      _errors['contact'] = 'Enter a contact number.';
+    final contact = _contactController.text.trim().replaceAll(
+      RegExp(r'[\s-]'),
+      '',
+    );
+    final digitsOnly = contact.startsWith('+92')
+        ? '0${contact.substring(3)}'
+        : contact;
+    if (!RegExp(r'^03\d{9}$').hasMatch(digitsOnly)) {
+      _errors['contact'] =
+          'Enter an 11-digit mobile number (03XXXXXXXXX).';
+    }
+    if (_availableFrom == null || _availableTo == null) {
+      _errors['availability'] = 'Select the availability start and end dates.';
+    } else if (!_availableFrom!.isBefore(_availableTo!)) {
+      _errors['availability'] =
+          'The availability start date must be before the end date.';
     }
     setState(() {});
     return _errors.isEmpty;
@@ -198,6 +250,11 @@ class _RentalPostPropertyViewState
       } else {
         _availableTo = picked;
       }
+      if (_availableFrom != null &&
+          _availableTo != null &&
+          _availableFrom!.isBefore(_availableTo!)) {
+        _errors.remove('availability');
+      }
     });
   }
 
@@ -220,15 +277,170 @@ class _RentalPostPropertyViewState
     });
   }
 
+  /// Shows the admin-configured listing fee before the vendor commits, and
+  /// blocks early when the wallet clearly can't cover it. Returns false when
+  /// the vendor cancels or can't pay. The server remains the authoritative
+  /// enforcer — when the preview can't load we proceed and let the backend
+  /// decide (its INSUFFICIENT_BALANCE error is handled in [_submit]).
+  Future<bool> _confirmListingFee() async {
+    ListingFeePreview preview;
+    try {
+      preview = await ref.read(rentalListingFeePreviewProvider.future);
+    } catch (_) {
+      return true; // Preview unavailable — server enforces either way.
+    }
+    if (preview.feePoints <= 0) return true; // Fee disabled by admin.
+    if (!mounted) return false;
+
+    final feeMinor = preview.feePoints * preview.minorPerPoint;
+    final feeRs = feeMinor / 100;
+    final balanceRs = preview.balanceMinor / 100;
+    final action = _isEdit ? 'save these changes' : 'publish this listing';
+
+    if (preview.balanceMinor < feeMinor) {
+      await _showInsufficientBalanceSheet(
+        feePoints: preview.feePoints,
+        feeRs: feeRs,
+        balancePoints: preview.balancePoints,
+        balanceRs: balanceRs,
+      );
+      return false;
+    }
+
+    final confirmed = await showOraBottomSheet<bool>(
+      context: context,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          OraSectionHeader(
+            title: 'Listing fee',
+            description: 'A fee of ${preview.feePoints} points '
+                '(Rs ${feeRs.toStringAsFixed(0)}) will be deducted from your '
+                'wallet to $action.\n\n'
+                'Your balance: ${preview.balancePoints} points '
+                '(Rs ${balanceRs.toStringAsFixed(0)}).',
+          ),
+          const SizedBox(height: OraSpacing.lg),
+          OraButton(
+            label: 'Confirm and pay ${preview.feePoints} points',
+            onPressed: () => Navigator.of(context).pop(true),
+          ),
+          const SizedBox(height: OraSpacing.sm),
+          OraButton(
+            label: 'Cancel',
+            variant: OraButtonVariant.secondary,
+            onPressed: () => Navigator.of(context).pop(false),
+          ),
+        ],
+      ),
+    );
+    return confirmed == true;
+  }
+
+  Future<void> _showInsufficientBalanceSheet({
+    required int feePoints,
+    required double feeRs,
+    required int balancePoints,
+    required double balanceRs,
+  }) async {
+    if (!mounted) return;
+    await showOraBottomSheet<void>(
+      context: context,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          OraSectionHeader(
+            title: 'Not enough balance',
+            description: "Sorry! You don't have enough balance in your "
+                'wallet to publish this listing. Please add points to your '
+                'wallet and try again.\n\n'
+                'Required fee: $feePoints points (Rs ${feeRs.toStringAsFixed(0)})\n'
+                'Your balance: $balancePoints points (Rs ${balanceRs.toStringAsFixed(0)})',
+          ),
+          const SizedBox(height: OraSpacing.lg),
+          OraButton(
+            label: 'Add points to wallet',
+            onPressed: () {
+              Navigator.of(context).pop();
+              context.push(AppRoutes.rentalVendorWalletAddPoints);
+            },
+          ),
+          const SizedBox(height: OraSpacing.sm),
+          OraButton(
+            label: 'Not now',
+            variant: OraButtonVariant.secondary,
+            onPressed: () => Navigator.of(context).pop(),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Validation feedback: inline errors render at the field — often far
+  /// off-screen in this long form — so a bare failed submit looks like a
+  /// dead button. Scroll the first invalid field into view, close the
+  /// keyboard so nothing covers it, and name every problem in a SnackBar.
+  void _revealValidationErrors() {
+    FocusScope.of(context).unfocus();
+    final invalid = [
+      for (final f in _validationOrder)
+        if (_errors.containsKey(f)) f,
+    ];
+    if (invalid.isEmpty) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Please complete: '
+          '${invalid.map((f) => _fieldLabels[f] ?? f).join(', ')}',
+        ),
+        duration: const Duration(seconds: 3),
+      ),
+    );
+    // Let the keyboard close before measuring — otherwise the target is
+    // scrolled against a viewport that is still shrinking.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final target = _fieldKeys[invalid.first]?.currentContext;
+      if (target == null) return;
+      Scrollable.ensureVisible(
+        target,
+        alignment: 0.15,
+        duration: OraMotion.fade,
+        curve: OraMotion.standard,
+      );
+    });
+  }
+
   Future<void> _submit() async {
-    if (_submitting || !_validate()) return;
+    if (_submitting) return;
+    if (!_validate()) {
+      _revealValidationErrors();
+      return;
+    }
+    if (!await _confirmListingFee()) return;
     final subcategory = _subcategory!;
     setState(() => _submitting = true);
     try {
-      final photos = [
-        ..._existingPhotos,
-        ...await encodeListingPhotos(_photos),
-      ];
+      final encoded = await encodeListingPhotos(
+        _photos,
+        onProgress: (done, total) {
+          if (mounted) {
+            setState(() => _progress = 'Compressing photo $done of $total…');
+          }
+        },
+      );
+      final photos = [..._existingPhotos, ...encoded];
+      assertPhotoBudget(photos);
+      // Cover thumbnail for browse cards — generated from whatever photo
+      // ends up first (an existing server photo in edit flow or a new pick).
+      String? coverThumb;
+      if (photos.isNotEmpty) {
+        if (mounted) setState(() => _progress = 'Preparing cover photo…');
+        coverThumb = await encodeCoverThumbFromDataUrl(photos.first);
+      }
+      if (mounted) setState(() => _progress = 'Publishing…');
       final details = <String, dynamic>{
         'subcategoryName': subcategory.name,
         if (_availableFrom != null) 'availableFrom': _isoDate(_availableFrom!),
@@ -246,9 +458,12 @@ class _RentalPostPropertyViewState
         'price': int.parse(_priceController.text.replaceAll(',', '')),
         'priceUnit': _priceUnit,
         'location': _locationController.text.trim(),
-        'contactNumber': _contactController.text.trim(),
+        'contactNumber': _contactController.text
+            .trim()
+            .replaceAll(RegExp(r'[\s-]'), ''),
         'details': details,
         'photos': photos,
+        if (coverThumb != null) 'coverThumb': coverThumb,
       };
       final mutations = ref.read(listingMutationsProvider);
       final existing = widget.existing;
@@ -257,6 +472,10 @@ class _RentalPostPropertyViewState
       } else {
         await mutations.create(body);
       }
+      // The publish/edit deducted the listing fee — refresh wallet surfaces
+      // so balance and history are current when the vendor opens them.
+      ref.invalidate(partnerWalletProvider);
+      ref.invalidate(rentalListingFeePreviewProvider);
       if (!mounted) return;
       await showOraBottomSheet<void>(
         context: context,
@@ -265,11 +484,12 @@ class _RentalPostPropertyViewState
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             OraSectionHeader(
-              title: _isEdit ? 'Listing updated' : 'Property posted — now live',
+              title: _isEdit ? 'Changes published' : 'Property is live',
               description: _isEdit
-                  ? 'Your changes are live on the Rental pages.'
-                  : 'Your rental property is live under the property type '
-                        'you chose. Customers can find it on the Rental pages.',
+                  ? 'Your changes are live on the Rental pages right now.'
+                  : 'Your listing is live on the Rental pages right now. '
+                      'You can edit, pause or remove it anytime from your '
+                      'properties.',
             ),
             const SizedBox(height: OraSpacing.lg),
             OraButton(
@@ -283,14 +503,45 @@ class _RentalPostPropertyViewState
       context.go(AppRoutes.rentalVendorHome);
     } catch (error) {
       if (!mounted) return;
+      final failure = ref.read(failureMapperProvider).fromException(error);
+      // Server-side authoritative rejection: balance changed or the fee
+      // changed since the preview. Never show success — refresh the wallet
+      // state and route the vendor to top up.
+      final insufficient = switch (failure) {
+        NetworkFailure(:final code) => code == 'INSUFFICIENT_BALANCE',
+        ConflictFailure(:final code) => code == 'INSUFFICIENT_BALANCE',
+        _ => false,
+      };
+      if (insufficient) {
+        ref.invalidate(partnerWalletProvider);
+        ref.invalidate(rentalListingFeePreviewProvider);
+        ListingFeePreview? preview;
+        try {
+          preview = await ref.read(rentalListingFeePreviewProvider.future);
+        } catch (_) {
+          preview = null;
+        }
+        if (!mounted) return;
+        await _showInsufficientBalanceSheet(
+          feePoints: preview?.feePoints ?? 0,
+          feeRs: (preview?.feePoints ?? 0) *
+              (preview?.minorPerPoint ?? 100) /
+              100,
+          balancePoints: preview?.balancePoints ?? 0,
+          balanceRs: (preview?.balanceMinor ?? 0) / 100,
+        );
+        return;
+      }
       setState(() {
-        _errors['submit'] = ref
-            .read(failureMapperProvider)
-            .fromException(error)
-            .userMessage;
+        _errors['submit'] = failure.userMessage;
       });
     } finally {
-      if (mounted) setState(() => _submitting = false);
+      if (mounted) {
+        setState(() {
+          _submitting = false;
+          _progress = null;
+        });
+      }
     }
   }
 
@@ -339,6 +590,7 @@ class _RentalPostPropertyViewState
                       ),
                       const SizedBox(height: OraSpacing.xs),
                       VendorTextField(
+                        key: _fieldKeys['title'],
                         controller: _titleController,
                         hint: 'e.g. 2-Bed Apartment in Gulberg, Lahore',
                         textCapitalization: TextCapitalization.sentences,
@@ -353,6 +605,7 @@ class _RentalPostPropertyViewState
                       ),
                       const SizedBox(height: OraSpacing.xs),
                       VendorTextField(
+                        key: _fieldKeys['description'],
                         controller: _descriptionController,
                         hint:
                             'Write a detailed description about your '
@@ -386,6 +639,7 @@ class _RentalPostPropertyViewState
                                 ),
                                 const SizedBox(height: OraSpacing.xs),
                                 VendorPickerTile(
+                                  key: _fieldKeys['propertyType'],
                                   placeholder: 'Select',
                                   value: _subcategory?.name,
                                   error: _errors['propertyType'] != null,
@@ -406,6 +660,7 @@ class _RentalPostPropertyViewState
                                 ),
                                 const SizedBox(height: OraSpacing.xs),
                                 VendorTextField(
+                                  key: _fieldKeys['price'],
                                   controller: _priceController,
                                   hint: 'Enter price',
                                   prefixText: 'Rs. ',
@@ -442,6 +697,7 @@ class _RentalPostPropertyViewState
                                 ),
                                 const SizedBox(height: OraSpacing.xs),
                                 VendorTextField(
+                                  key: _fieldKeys['location'],
                                   controller: _locationController,
                                   hint: 'Enter address',
                                   suffixIcon: const Icon(
@@ -469,10 +725,12 @@ class _RentalPostPropertyViewState
                                 ),
                                 const SizedBox(height: OraSpacing.xs),
                                 VendorPickerTile(
+                                  key: _fieldKeys['availability'],
                                   placeholder: 'From',
                                   value: _availableFrom == null
                                       ? null
                                       : _fmtDate(_availableFrom!),
+                                  error: _errors['availability'] != null,
                                   onTap: () => _pickDate(isFrom: true),
                                 ),
                                 const SizedBox(height: OraSpacing.xxs),
@@ -481,8 +739,10 @@ class _RentalPostPropertyViewState
                                   value: _availableTo == null
                                       ? null
                                       : _fmtDate(_availableTo!),
+                                  error: _errors['availability'] != null,
                                   onTap: () => _pickDate(isFrom: false),
                                 ),
+                                _errorText('availability'),
                               ],
                             ),
                           ),
@@ -540,6 +800,7 @@ class _RentalPostPropertyViewState
                       ),
                       const SizedBox(height: OraSpacing.xs),
                       SizedBox(
+                        key: _fieldKeys['photos'],
                         height: 92,
                         child: ListView(
                           scrollDirection: Axis.horizontal,
@@ -554,6 +815,7 @@ class _RentalPostPropertyViewState
                               VendorRemotePhotoThumb(
                                 image: MarketplaceListing.photoProvider(
                                   _existingPhotos[i],
+                                  cacheWidth: 300,
                                 ),
                                 onRemove: () =>
                                     setState(() => _existingPhotos.removeAt(i)),
@@ -590,6 +852,7 @@ class _RentalPostPropertyViewState
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
                                 VendorTextField(
+                                  key: _fieldKeys['contact'],
                                   controller: _contactController,
                                   hint: '0300 1234567',
                                   keyboardType: TextInputType.phone,
@@ -616,6 +879,15 @@ class _RentalPostPropertyViewState
                         ],
                       ),
                       const SizedBox(height: OraSpacing.lg),
+                      if (_submitting && _progress != null)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: OraSpacing.xs),
+                          child: Text(
+                            _progress!,
+                            textAlign: TextAlign.center,
+                            style: OraTypography.caption(OraColors.textMuted),
+                          ),
+                        ),
                       OraButton(
                         label: _isEdit
                             ? 'Save changes'

@@ -111,6 +111,7 @@ class MyBookingsView extends ConsumerWidget {
   }
 }
 
+
 class _CustomerBookingCard extends ConsumerWidget {
   const _CustomerBookingCard({required this.booking});
 

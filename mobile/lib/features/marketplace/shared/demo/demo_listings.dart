@@ -207,7 +207,7 @@ void showDemoBookingSheet(BuildContext context) {
             ),
             const SizedBox(height: OraSpacing.xs),
             Text(
-              'Booking opens soon — this is sample data, nothing is booked.',
+              'Sample listing — in the live marketplace you contact the host directly by call or chat. No booking, no payment in-app.',
               style: OraTypography.body(OraColors.textSecondary),
             ),
             const SizedBox(height: OraSpacing.md),

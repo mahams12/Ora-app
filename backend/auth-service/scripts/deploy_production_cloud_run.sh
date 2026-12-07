@@ -37,7 +37,7 @@ gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregi
 chmod +x scripts/wire_production_server_secrets.sh
 ./scripts/wire_production_server_secrets.sh
 
-ENV_VARS="FIREBASE_PROJECT_ID=${FIREBASE_PROJECT_ID},REQUIRE_APP_CHECK=true,ORA_ENV=production,NODE_ENV=production"
+ENV_VARS="FIREBASE_PROJECT_ID=${FIREBASE_PROJECT_ID},REQUIRE_APP_CHECK=true,ORA_ENV=production,NODE_ENV=production,ORA_ALLOW_PRODUCTION_FIREBASE=true"
 # Cost-optimization flags — adaptive presence freshness + merged idle cursor +
 # trip-marker throttle. These cut per-packet Firestore ops ~6x; deploys must
 # never silently run the expensive fixed-cadence path.

@@ -25,7 +25,7 @@ final myListingsProvider = FutureProvider.autoDispose
 /// Published listings for the customer discovery surfaces — the same
 /// published set the backend serves, filtered by the exact catalogue ids.
 final publishedListingsProvider = FutureProvider.autoDispose
-    .family<List<MarketplaceListing>, PublishedQuery>((ref, query) async {
+    .family<ListingPage, PublishedQuery>((ref, query) async {
       final api = ref.watch(marketplaceApiProvider);
       final ctx = ref.watch(apiClientProvider).newContext();
       return api.publishedListings(
@@ -33,6 +33,8 @@ final publishedListingsProvider = FutureProvider.autoDispose
         categoryId: query.categoryId,
         subcategoryId: query.subcategoryId,
         q: query.q,
+        city: query.city,
+        sort: query.sort,
         context: ctx,
       );
     });
@@ -43,6 +45,8 @@ class PublishedQuery {
     this.categoryId,
     this.subcategoryId,
     this.q,
+    this.city,
+    this.sort,
   });
 
   final String type;
@@ -50,16 +54,23 @@ class PublishedQuery {
   final String? subcategoryId;
   final String? q;
 
+  /// Rental browse only — forwarded to `/marketplace/rental/listings`.
+  final String? city;
+  final String? sort;
+
   @override
   bool operator ==(Object other) =>
       other is PublishedQuery &&
       other.type == type &&
       other.categoryId == categoryId &&
       other.subcategoryId == subcategoryId &&
-      other.q == q;
+      other.q == q &&
+      other.city == city &&
+      other.sort == sort;
 
   @override
-  int get hashCode => Object.hash(type, categoryId, subcategoryId, q);
+  int get hashCode =>
+      Object.hash(type, categoryId, subcategoryId, q, city, sort);
 }
 
 /// The caller's bookings — role 'customer' for their own requests, 'vendor'
@@ -85,6 +96,70 @@ class BookingsQuery {
   int get hashCode => Object.hash(role, type);
 }
 
+/// STEP 6 — rental bookings (`/marketplace/rental/bookings`). role
+/// 'customer' = my stays, 'vendor' = the approved host's inbox.
+final rentalBookingsProvider = FutureProvider.autoDispose
+    .family<List<RentalBooking>, RentalBookingsQuery>((ref, query) async {
+      final api = ref.watch(marketplaceApiProvider);
+      final ctx = ref.watch(apiClientProvider).newContext();
+      return api.rentalBookings(
+        role: query.role,
+        status: query.status,
+        context: ctx,
+      );
+    });
+
+class RentalBookingsQuery {
+  const RentalBookingsQuery({required this.role, this.status});
+
+  final String role;
+  final String? status;
+
+  @override
+  bool operator ==(Object other) =>
+      other is RentalBookingsQuery &&
+      other.role == role &&
+      other.status == status;
+
+  @override
+  int get hashCode => Object.hash(role, status);
+}
+
+/// Inquiry thread lists — role 'customer' | 'vendor'.
+final rentalInquiriesProvider = FutureProvider.autoDispose
+    .family<List<InquiryThread>, String>((ref, role) async {
+      final api = ref.watch(marketplaceApiProvider);
+      final ctx = ref.watch(apiClientProvider).newContext();
+      return api.inquiries(role: role, context: ctx);
+    });
+
+/// One thread with its messages.
+final rentalInquiryProvider = FutureProvider.autoDispose
+    .family<({InquiryThread thread, List<InquiryMessage> messages}), String>((
+      ref,
+      threadId,
+    ) async {
+      final api = ref.watch(marketplaceApiProvider);
+      final ctx = ref.watch(apiClientProvider).newContext();
+      return api.inquiry(threadId: threadId, context: ctx);
+    });
+
+/// Booked nights for a listing's availability calendar.
+final rentalAvailabilityProvider = FutureProvider.autoDispose
+    .family<List<String>, String>((ref, listingId) async {
+      final api = ref.watch(marketplaceApiProvider);
+      final ctx = ref.watch(apiClientProvider).newContext();
+      final now = DateTime.now();
+      String fmt(DateTime d) =>
+          '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+      return api.rentalAvailability(
+        listingId: listingId,
+        from: fmt(now),
+        to: fmt(now.add(const Duration(days: 180))),
+        context: ctx,
+      );
+    });
+
 /// Vendor listing mutations — each returns the server-updated listing and
 /// invalidates the owning provider so dashboards refresh from source.
 final listingMutationsProvider = Provider((ref) {
@@ -105,11 +180,42 @@ final listingMutationsProvider = Provider((ref) {
     MarketplaceListing current,
     Map<String, dynamic> patch,
   ) async {
-    final listing = await api.updateListing(
-      listingId: current.listingId,
-      patch: patch,
-      context: client.newContext(),
-    );
+    // Content edits charge the configured listing fee — the idempotency
+    // key makes network retries exactly-once server-side.
+    final ctx = client.newContext(idempotencyKey: _newRequestId());
+    late final MarketplaceListing listing;
+    // Moderated rental lifecycle: status flips go through dedicated
+    // endpoints (pause/unpause/submit); content edits PATCH with the
+    // optimistic-concurrency version and bounce the listing back to draft.
+    if (current.type == 'rental' && patch.keys.toSet() == {'status'}) {
+      final target = patch['status'];
+      listing = switch ((current.status, target)) {
+        (_, 'paused') => await api.pauseRentalListing(
+            listingId: current.listingId,
+            context: ctx,
+          ),
+        ('paused', 'published' || 'active') => await api.unpauseRentalListing(
+            listingId: current.listingId,
+            context: ctx,
+          ),
+        (_, 'published' || 'active') => await api.submitRentalListing(
+            listingId: current.listingId,
+            context: ctx,
+          ),
+        _ => throw ArgumentError(
+            'Unsupported rental status transition '
+            '${current.status} → $target.',
+          ),
+      };
+    } else {
+      listing = await api.updateListing(
+        listingId: current.listingId,
+        patch: patch,
+        type: current.type,
+        expectedVersion: current.version,
+        context: ctx,
+      );
+    }
     ref.invalidate(myListingsProvider(listing.type));
     ref.invalidate(publishedListingsProvider);
     return listing;
@@ -118,13 +224,34 @@ final listingMutationsProvider = Provider((ref) {
   Future<void> delete(MarketplaceListing listing) async {
     await api.deleteListing(
       listingId: listing.listingId,
+      type: listing.type,
       context: client.newContext(),
     );
     ref.invalidate(myListingsProvider(listing.type));
     ref.invalidate(publishedListingsProvider);
   }
 
-  return (create: create, update: update, delete: delete);
+  /// Rental availability toggle — dedicated endpoint, never re-moderates.
+  Future<MarketplaceListing> setAvailable(
+    MarketplaceListing current,
+    bool available,
+  ) async {
+    final listing = await api.setRentalAvailability(
+      listingId: current.listingId,
+      available: available,
+      context: client.newContext(idempotencyKey: _newRequestId()),
+    );
+    ref.invalidate(myListingsProvider(listing.type));
+    ref.invalidate(publishedListingsProvider);
+    return listing;
+  }
+
+  return (
+    create: create,
+    update: update,
+    delete: delete,
+    setAvailable: setAvailable,
+  );
 });
 
 /// Booking mutations shared by customer + vendor flows; invalidates both
@@ -186,5 +313,104 @@ final bookingMutationsProvider = Provider((ref) {
     createBooking: createBooking,
     vendorAction: vendorAction,
     customerAction: customerAction,
+  );
+});
+
+/// STEP 6 — rental booking + inquiry mutations. Every call returns the
+/// server-updated doc and invalidates the affected providers.
+final rentalBookingMutationsProvider = Provider((ref) {
+  final api = ref.watch(marketplaceApiProvider);
+  final client = ref.watch(apiClientProvider);
+
+  void refresh() {
+    ref.invalidate(rentalBookingsProvider);
+    ref.invalidate(rentalAvailabilityProvider);
+    ref.invalidate(rentalInquiriesProvider);
+    ref.invalidate(rentalInquiryProvider);
+  }
+
+  Future<RentalBooking> request({
+    required String listingId,
+    required String checkIn,
+    required String checkOut,
+    required int guests,
+    String? note,
+  }) async {
+    final booking = await api.createRentalBooking(
+      listingId: listingId,
+      checkIn: checkIn,
+      checkOut: checkOut,
+      guests: guests,
+      note: note,
+      context: client.newContext(idempotencyKey: _newRequestId()),
+    );
+    refresh();
+    return booking;
+  }
+
+  /// accept | decline | confirm | cancel | complete
+  Future<RentalBooking> vendorAction(
+    RentalBooking booking,
+    String action, {
+    String? note,
+  }) async {
+    final updated = await api.rentalVendorAction(
+      bookingId: booking.bookingId,
+      action: action,
+      note: note,
+      expectedVersion: booking.version,
+      context: client.newContext(),
+    );
+    refresh();
+    return updated;
+  }
+
+  Future<RentalBooking> customerCancel(
+    RentalBooking booking, {
+    String? note,
+  }) async {
+    final updated = await api.rentalCustomerCancel(
+      bookingId: booking.bookingId,
+      note: note,
+      expectedVersion: booking.version,
+      context: client.newContext(),
+    );
+    refresh();
+    return updated;
+  }
+
+  Future<InquiryThread> sendInquiry({
+    required String listingId,
+    required String body,
+  }) async {
+    final thread = await api.createInquiry(
+      listingId: listingId,
+      body: body,
+      context: client.newContext(idempotencyKey: _newRequestId()),
+    );
+    refresh();
+    return thread;
+  }
+
+  Future<InquiryMessage> replyInquiry({
+    required String threadId,
+    required String body,
+  }) async {
+    final message = await api.replyInquiry(
+      threadId: threadId,
+      body: body,
+      context: client.newContext(idempotencyKey: _newRequestId()),
+    );
+    ref.invalidate(rentalInquiryProvider(threadId));
+    ref.invalidate(rentalInquiriesProvider);
+    return message;
+  }
+
+  return (
+    request: request,
+    vendorAction: vendorAction,
+    customerCancel: customerCancel,
+    sendInquiry: sendInquiry,
+    replyInquiry: replyInquiry,
   );
 });

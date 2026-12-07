@@ -30,6 +30,20 @@ dependencies:
   riverpod_annotation: ^2.6.1
   json_annotation: ^4.9.0
   google_maps_flutter: ^2.12.3
+  url_launcher: ^6.3.2
+  flutter_chat_core:
+    path: ../../flutter_chat_ui/packages/flutter_chat_core
+  flutter_chat_ui:
+    path: ../../flutter_chat_ui/packages/flutter_chat_ui
+  path_provider: ^2.1.5
+  crypto: ^3.0.8
+
+dependency_overrides:
+  freezed_annotation: ^3.1.0
+  flutter_chat_core:
+    path: ../../flutter_chat_ui/packages/flutter_chat_core
+  cross_cache:
+    path: ../../flutter_chat_ui/packages/cross_cache
 
 dev_dependencies:
   flutter_test:

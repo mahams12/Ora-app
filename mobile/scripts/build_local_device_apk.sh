@@ -33,8 +33,14 @@ prop() {
 
 # Firebase emulators need the Mac's LAN IP on a physical device — the
 # FlutterFire SDKs remap 127.0.0.1→10.0.2.2 which only works in an emulator.
+NET_MODE="${ORA_DEVICE_NET:-wifi}"
 EMU_HOST="${ORA_EMULATOR_LAN_HOST:-}"
 if [[ -z "$EMU_HOST" ]]; then
+  # NOTE: 127.0.0.1 is never correct on physical devices — the FlutterFire
+  # Android plugin force-remaps it to 10.0.2.2 (the Android-emulator-only
+  # loopback alias), which is unreachable on hardware. Physical devices must
+  # use the Mac's LAN IP for the emulators in BOTH usb and wifi modes; the
+  # adb reverse legs then only carry the plain HTTP API traffic.
   EMU_HOST="$(ipconfig getifaddr en0 2>/dev/null || true)"
 fi
 if [[ -z "$EMU_HOST" ]]; then
@@ -42,7 +48,6 @@ if [[ -z "$EMU_HOST" ]]; then
   exit 2
 fi
 
-NET_MODE="${ORA_DEVICE_NET:-wifi}"
 if [[ -n "${ORA_API_DEVICE_URL:-}" ]]; then
   API_URL="$ORA_API_DEVICE_URL"
 elif [[ "$NET_MODE" == "usb" ]]; then
@@ -70,8 +75,11 @@ flutter build apk --debug \
   --dart-define=ORA_FIREBASE_EMULATOR_HOST="$EMU_HOST" \
   --dart-define=MAPLIBRE_TILE_KEY="$MAPTILER" \
   --dart-define=ORA_DEMO_LISTINGS="${ORA_DEMO_LISTINGS:-true}" \
-  --dart-define=ORA_ADAPTIVE_PRESENCE="${ORA_ADAPTIVE_PRESENCE:-true}" \
-  ${ORA_GOOGLE_PLACES_API_KEY:+--dart-define=ORA_GOOGLE_PLACES_API_KEY="$ORA_GOOGLE_PLACES_API_KEY"}
+  --dart-define=ORA_ADAPTIVE_PRESENCE="${ORA_ADAPTIVE_PRESENCE:-true}"
+# NOTE: ORA_GOOGLE_PLACES_API_KEY is deliberately never passed to local-device
+# builds — Places is a billable production API. Local builds use the free
+# on-device geocoder fallback (the tested zero-cost path). Production builds
+# use their own scripts and are unaffected.
 
 echo "APK=$MOBILE/build/app/outputs/flutter-apk/app-debug.apk"
 echo "API=$API_URL (net=$NET_MODE)  EMU_HOST=$EMU_HOST  MAPTILER=$([[ -n $MAPTILER ]] && echo set || echo MISSING/OpenFreeMap)"

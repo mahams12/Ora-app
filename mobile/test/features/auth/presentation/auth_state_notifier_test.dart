@@ -107,6 +107,11 @@ class _FakeAuthRepository implements AuthRepository {
   }
 
   @override
+  Future<void> submitVendorOnboarding({
+    required Map<String, dynamic> body,
+  }) async {}
+
+  @override
   Future<Map<String, dynamic>> submitDriverOnboarding({
     required String vehicleType,
     String? vehicleModel,

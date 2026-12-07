@@ -288,6 +288,8 @@ class DemoMarketplaceApi extends MarketplaceApi {
   Future<MarketplaceListing> updateListing({
     required String listingId,
     required Map<String, dynamic> patch,
+    String? type,
+    int? expectedVersion,
     required RequestContext context,
   }) async {
     _seed();
@@ -322,6 +324,7 @@ class DemoMarketplaceApi extends MarketplaceApi {
   @override
   Future<void> deleteListing({
     required String listingId,
+    String? type,
     required RequestContext context,
   }) async {
     _seed();
@@ -331,34 +334,40 @@ class DemoMarketplaceApi extends MarketplaceApi {
   // ── Customer discovery ────────────────────────────────────────────────
 
   @override
-  Future<List<MarketplaceListing>> publishedListings({
+  Future<ListingPage> publishedListings({
     required String type,
     String? categoryId,
     String? subcategoryId,
     String? q,
+    String? city,
+    String? sort,
+    String? cursor,
     required RequestContext context,
   }) async {
     _seed();
     final query = q?.toLowerCase();
-    return _listings.where((l) {
-      if (!l.isPublished || l.type != type) return false;
-      if (categoryId != null && l.categoryId != categoryId) return false;
-      if (subcategoryId != null && l.subcategoryId != subcategoryId) {
-        return false;
-      }
-      if (query != null &&
-          query.isNotEmpty &&
-          !l.title.toLowerCase().contains(query) &&
-          !l.description.toLowerCase().contains(query)) {
-        return false;
-      }
-      return true;
-    }).toList();
+    return ListingPage(
+      items: _listings.where((l) {
+        if (!l.isPublished || l.type != type) return false;
+        if (categoryId != null && l.categoryId != categoryId) return false;
+        if (subcategoryId != null && l.subcategoryId != subcategoryId) {
+          return false;
+        }
+        if (query != null &&
+            query.isNotEmpty &&
+            !l.title.toLowerCase().contains(query) &&
+            !l.description.toLowerCase().contains(query)) {
+          return false;
+        }
+        return true;
+      }).toList(),
+    );
   }
 
   @override
   Future<MarketplaceListing> getPublishedListing({
     required String listingId,
+    String? type,
     required RequestContext context,
   }) async {
     _seed();

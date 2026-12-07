@@ -306,3 +306,33 @@ final partnerWalletActionsProvider = Provider((ref) {
 
   return (requestTopup: requestTopup, requestWithdrawal: requestWithdrawal);
 });
+
+/// Snapshot of the admin-configured rental listing fee plus the vendor's
+/// current balance — fetched before publishing so the form can show the
+/// exact charge before the vendor confirms. `feePoints` of 0 means the fee
+/// is disabled (publishing is free).
+typedef ListingFeePreview = ({
+  int feePoints,
+  int minorPerPoint,
+  int balancePoints,
+  int balanceMinor,
+});
+
+/// Lightweight fee+balance preview — a single `/wallet` read without the
+/// transactions/top-ups payload the full wallet screen needs.
+final rentalListingFeePreviewProvider =
+    FutureProvider.autoDispose<ListingFeePreview>((ref) async {
+  final api = ref.watch(partnerWalletApiProvider);
+  final client = ref.watch(apiClientProvider);
+  final wallet = await api.wallet(context: client.newContext());
+  final config = (wallet['config'] as Map<String, dynamic>?) ?? const {};
+  final account = (wallet['account'] as Map<String, dynamic>?) ?? const {};
+  final minorPerPoint = (config['minorPerPoint'] as num? ?? 100).toInt();
+  final balanceMinor = (account['balanceMinor'] as num? ?? 0).toInt();
+  return (
+    feePoints: (config['rentalListingFeePoints'] as num? ?? 0).toInt(),
+    minorPerPoint: minorPerPoint,
+    balancePoints: (wallet['points'] as num? ?? 0).toInt(),
+    balanceMinor: balanceMinor,
+  );
+});

@@ -63,7 +63,7 @@ function wrapDbWithGetAllSpy(db: ReturnType<typeof memoryDb>) {
   type DocRef = Parameters<typeof origGetAll>[0];
   const getAll = async (...refs: DocRef[]) => {
     if (refs.length > 0) {
-      const col = refs[0]!.collection;
+      const col = refs[0]!.collectionName;
       if (col === 'users') usersGetAllCalls += 1;
       if (col === 'drivers') driversGetAllCalls += 1;
     }

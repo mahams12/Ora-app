@@ -14,7 +14,20 @@
 export function assertScriptFirebaseTarget(env: NodeJS.ProcessEnv): void {
   const oraEnv = (env.ORA_ENV ?? env.NODE_ENV ?? '').toLowerCase();
   if (oraEnv === 'staging' || oraEnv === 'production') {
-    return; // explicit remote intent
+    const usesEmulators = Boolean(
+      env.FIRESTORE_EMULATOR_HOST?.trim() &&
+        env.FIREBASE_AUTH_EMULATOR_HOST?.trim() &&
+        env.FIREBASE_DATABASE_EMULATOR_HOST?.trim(),
+    );
+    if (!usesEmulators && env.ORA_ALLOW_PRODUCTION_FIREBASE !== 'true') {
+      throw new Error(
+        'REFUSING_START: real Firebase access requires explicit opt-in. ' +
+          `ORA_ENV=${oraEnv} with no emulator hosts would touch the production ` +
+          'project. Set ORA_ALLOW_PRODUCTION_FIREBASE=true only for ' +
+          'intentional cloud-connected operations.',
+      );
+    }
+    return; // explicit remote intent (opted-in or emulator-backed)
   }
 
   const missing: string[] = [];

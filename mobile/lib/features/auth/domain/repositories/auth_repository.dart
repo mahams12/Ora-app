@@ -95,6 +95,11 @@ abstract interface class AuthRepository {
     String? vehiclePhotoData,
   });
 
+  /// Submits a D-02 vendor application (`POST /v1/vendors/onboarding`) for
+  /// the moderated vendors/{uid}_{kind} model. The caller refreshes /me to
+  /// pick up the new vendorRoles entry (status → pending).
+  Future<void> submitVendorOnboarding({required Map<String, dynamic> body});
+
   /// Submits the first-time driver application (`POST /v1/drivers/onboarding`).
   /// Returns the raw response (`data.driverStatus`).
   Future<Map<String, dynamic>> submitDriverOnboarding({

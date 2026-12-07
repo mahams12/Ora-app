@@ -75,6 +75,7 @@ class _VendorPostServiceViewState extends ConsumerState<VendorPostServiceView> {
   final List<XFile> _photos = [];
   final List<String> _existingPhotos = [];
   bool _submitting = false;
+  String? _progress;
 
   bool get _isEdit => widget.existing != null;
 
@@ -240,10 +241,20 @@ class _VendorPostServiceViewState extends ConsumerState<VendorPostServiceView> {
     final subcategory = _subcategory!;
     setState(() => _submitting = true);
     try {
-      final photos = [
-        ..._existingPhotos,
-        ...await encodeListingPhotos(_photos),
-      ];
+      final encoded = await encodeListingPhotos(
+        _photos,
+        onProgress: (done, total) {
+          if (mounted) {
+            setState(() => _progress = 'Compressing photo $done of $total…');
+          }
+        },
+      );
+      final photos = [..._existingPhotos, ...encoded];
+      assertPhotoBudget(photos);
+      final coverThumb = photos.isEmpty
+          ? null
+          : await encodeCoverThumbFromDataUrl(photos.first);
+      if (mounted) setState(() => _progress = 'Publishing…');
       final details = <String, dynamic>{
         'subcategoryName': subcategory.name,
         if (_availableFrom != null) 'availableFrom': _fmtDate(_availableFrom!),
@@ -265,6 +276,9 @@ class _VendorPostServiceViewState extends ConsumerState<VendorPostServiceView> {
             ref.read(sessionUserProfileProvider)?.phoneNumber ?? '',
         'details': details,
         'photos': photos,
+        // Small card cover — browse payloads carry this instead of full
+        // photos, so lists stay light even with 6-photo listings.
+        if (photos.isNotEmpty) 'coverThumb': coverThumb,
       };
       final mutations = ref.read(listingMutationsProvider);
       final existing = widget.existing;
@@ -306,7 +320,12 @@ class _VendorPostServiceViewState extends ConsumerState<VendorPostServiceView> {
             .userMessage;
       });
     } finally {
-      if (mounted) setState(() => _submitting = false);
+      if (mounted) {
+        setState(() {
+          _submitting = false;
+          _progress = null;
+        });
+      }
     }
   }
 
@@ -592,6 +611,7 @@ class _VendorPostServiceViewState extends ConsumerState<VendorPostServiceView> {
                               VendorRemotePhotoThumb(
                                 image: MarketplaceListing.photoProvider(
                                   _existingPhotos[i],
+                                  cacheWidth: 300,
                                 ),
                                 onRemove: () =>
                                     setState(() => _existingPhotos.removeAt(i)),
@@ -615,6 +635,15 @@ class _VendorPostServiceViewState extends ConsumerState<VendorPostServiceView> {
                       _errorText('photos'),
                       _errorText('submit'),
                       const SizedBox(height: OraSpacing.lg),
+                      if (_submitting && _progress != null)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: OraSpacing.xs),
+                          child: Text(
+                            _progress!,
+                            textAlign: TextAlign.center,
+                            style: OraTypography.caption(OraColors.textMuted),
+                          ),
+                        ),
                       OraButton(
                         label: _isEdit ? 'Save changes' : 'Post Service',
                         trailingIcon: Icons.arrow_forward_rounded,

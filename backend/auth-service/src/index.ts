@@ -2,7 +2,10 @@ import { applicationDefault, initializeApp, getApps } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 import { createApp } from './app';
-import { assertFirebaseTargetConfig } from './config/firebase_target_guards';
+import {
+  assertFirebaseTargetConfig,
+  targetsRealFirebase,
+} from './config/firebase_target_guards';
 import { driverAutoApproveFromEnv } from './config/driver_auto_approve';
 import { vendorAutoApproveFromEnv } from './config/vendor_auto_approve';
 import { assertProductionSecurityConfig } from './config/production_guards';
@@ -38,6 +41,22 @@ async function main() {
   console.error('[auth-service] main() enter');
   assertProductionSecurityConfig(process.env);
   assertFirebaseTargetConfig(process.env);
+  // Loud, secret-free boot banner — the operator must be able to tell at a
+  // glance whether this process can touch production Firebase.
+  if (targetsRealFirebase(process.env)) {
+    // eslint-disable-next-line no-console
+    console.error(
+      '[SAFETY] ⚠ REAL FIREBASE MODE — this process reads/writes the production ' +
+        'cloud project. Explicitly opted in via ORA_ALLOW_PRODUCTION_FIREBASE. ' +
+        'NOT a zero-cost configuration.',
+    );
+  } else {
+    // eslint-disable-next-line no-console
+    console.error(
+      '[SAFETY] EMULATOR MODE — zero-cloud local run (firestore/auth/rtdb ' +
+        'emulators, fcm=none, routing=haversine). No production traffic possible.',
+    );
+  }
   const projectId = requireEnv('FIREBASE_PROJECT_ID');
   const requireAppCheck = (process.env.REQUIRE_APP_CHECK ?? 'false') === 'true';
   const port = Number(process.env.PORT ?? '8080');

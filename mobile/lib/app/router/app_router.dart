@@ -23,7 +23,6 @@ import '../../features/rental_vendor/presentation/views/rental_vendor_home_view.
 import '../../features/vendor/presentation/views/vendor_home_view.dart';
 import '../../features/vendor/presentation/views/vendor_post_service_view.dart';
 import '../../features/marketplace/data/marketplace_models.dart';
-import '../../features/marketplace/presentation/views/my_bookings_view.dart';
 import '../../features/marketplace/presentation/views/vendor_bookings_view.dart';
 import '../../features/marketplace/logistics/presentation/views/logistics_home_view.dart';
 import '../../features/marketplace/rental/presentation/views/rental_category_view.dart';
@@ -144,16 +143,6 @@ GoRouter createAppRouter({
         builder: (context, state) => const DriverAddPointsView(
           walletRoute: AppRoutes.vendorWallet,
         ),
-      ),
-      GoRoute(
-        path: AppRoutes.vendorBookingsRental,
-        name: 'vendor-bookings-rental',
-        builder: (context, state) => const VendorBookingsView(type: 'rental'),
-      ),
-      GoRoute(
-        path: AppRoutes.myBookings,
-        name: 'my-bookings',
-        builder: (context, state) => const MyBookingsView(),
       ),
       GoRoute(
         path: AppRoutes.logisticsVendorHome,

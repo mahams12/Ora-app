@@ -218,6 +218,18 @@ class AuthRepositoryImpl implements AuthRepository {
   }
 
   @override
+  Future<void> submitVendorOnboarding({
+    required Map<String, dynamic> body,
+  }) async {
+    final context = _apiClient.newContext(
+      operationId: 'vendor_onboarding',
+      idempotencyKey:
+          'vendor_onboard_${body['kind'] ?? 'unknown'}_${_uuid.v4()}',
+    );
+    await _remote.submitVendorOnboarding(body: body, context: context);
+  }
+
+  @override
   Future<Map<String, dynamic>> submitDriverOnboarding({
     required String vehicleType,
     String? vehicleModel,

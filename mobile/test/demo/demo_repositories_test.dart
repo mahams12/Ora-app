@@ -145,7 +145,7 @@ void main() {
       final a = await api();
       for (final type in const ['service', 'rental', 'cargo']) {
         final list = await a.publishedListings(type: type, context: _ctx);
-        expect(list, isNotEmpty, reason: type);
+        expect(list.items, isNotEmpty, reason: type);
       }
     });
 
@@ -179,6 +179,7 @@ void main() {
       // Paused listings drop out of customer discovery.
       expect(
         (await a.publishedListings(type: 'service', context: _ctx))
+            .items
             .any((l) => l.listingId == created.listingId),
         isFalse,
       );
@@ -194,6 +195,7 @@ void main() {
         type: 'service',
         context: _ctx,
       ))
+          .items
           .firstWhere((l) => l.vendorId != 'demo_vendor');
 
       var booking = await a.createBooking(

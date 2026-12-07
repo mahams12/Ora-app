@@ -142,4 +142,19 @@ class AuthRemoteDataSource {
     );
     return UserProfileModel.fromJson(response.data!);
   }
+
+  /// POST /v1/vendors/onboarding — D-02 vendor application
+  /// (`vendors/{uid}_{kind}` doc, status → pending). Returns nothing; the
+  /// caller re-reads /me to pick up the new vendorRoles entry.
+  Future<void> submitVendorOnboarding({
+    required Map<String, dynamic> body,
+    required RequestContext context,
+  }) async {
+    await _apiClient.post<Map<String, dynamic>>(
+      '/vendors/onboarding',
+      data: body,
+      context: context,
+      idempotent: true,
+    );
+  }
 }

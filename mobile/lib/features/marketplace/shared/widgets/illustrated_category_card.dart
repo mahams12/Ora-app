@@ -80,8 +80,10 @@ class _IllustratedCategoryCardState extends State<IllustratedCategoryCard> {
                           const Positioned.fill(
                             child: ColoredBox(color: OraColors.surfaceElevated),
                           ),
+                          // Reserve enough room for a 2-line title + count
+                          // line so text always sits below the picture.
                           Positioned.fill(
-                            bottom: 44,
+                            bottom: 68,
                             child: Padding(
                               padding: const EdgeInsets.fromLTRB(14, 12, 14, 2),
                               child: Image.asset(

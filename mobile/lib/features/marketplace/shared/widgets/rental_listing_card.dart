@@ -135,45 +135,14 @@ class RentalListingCard extends StatelessWidget {
                   clipBehavior: Clip.hardEdge,
                   children: [
                     const Positioned.fill(
-                      child: ColoredBox(color: OraColors.primaryMuted),
+                      child: ColoredBox(color: OraColors.surfaceElevated),
                     ),
-                    if (model.image != null)
-                      Image(
-                        image: model.image!,
-                        fit: BoxFit.cover,
-                        filterQuality: FilterQuality.medium,
-                        errorBuilder: (context, error, stackTrace) =>
-                            const ColoredBox(color: OraColors.surfaceStrong),
-                      )
-                    else if (model.imagePath != null)
-                      Image.file(
-                        File(model.imagePath!),
-                        cacheWidth: 900,
-                        fit: BoxFit.cover,
-                        filterQuality: FilterQuality.medium,
-                        errorBuilder: (context, error, stackTrace) =>
-                            const ColoredBox(color: OraColors.surfaceStrong),
-                      )
-                    else if (model.imageAsset != null)
-                      Image.asset(
-                        model.imageAsset!,
-                        cacheWidth: 900,
-                        fit: BoxFit.contain,
-                        filterQuality: FilterQuality.medium,
-                      )
-                    else
-                      const ColoredBox(color: OraColors.surfaceStrong),
-                    const DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [
-                            OraColors.shadow,
-                            OraColors.photoScrimStrong,
-                          ],
-                        ),
-                      ),
+                    // The picture stops above the text zone — title,
+                    // location and metrics sit on the card surface and
+                    // can never overlap it.
+                    Positioned.fill(
+                      bottom: 72,
+                      child: _cardImage(),
                     ),
                     Positioned(
                       top: 10,
@@ -202,7 +171,7 @@ class RentalListingCard extends StatelessWidget {
                           tooltip: 'Save sample listing',
                           onPressed: onBookmark,
                           style: IconButton.styleFrom(
-                            backgroundColor: OraColors.onPhotoMuted,
+                            backgroundColor: OraColors.photoChip,
                             foregroundColor: OraColors.textPrimary,
                           ),
                           icon: const Icon(Icons.favorite_border_rounded),
@@ -227,7 +196,7 @@ class RentalListingCard extends StatelessWidget {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: OraTypography.bodyEmphasis(
-                              OraColors.onPhoto,
+                              OraColors.textPrimary,
                             ),
                           ),
                           if (model.location != null)
@@ -236,25 +205,32 @@ class RentalListingCard extends StatelessWidget {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: OraTypography.caption(
-                                OraColors.onPhotoMuted,
+                                OraColors.textSecondary,
                               ),
                             ),
                           if (hasInformation)
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 2,
-                              children: [
-                                if (hasRating)
-                                  _CardMetric(
-                                    text:
-                                        '${model.rating!.toStringAsFixed(1)} · '
-                                        '${model.reviewCount} reviews',
-                                  ),
-                                if (model.priceLabel != null)
-                                  _CardMetric(text: model.priceLabel!),
-                                if (model.availability != null)
-                                  _CardMetric(text: model.availability!),
-                              ],
+                            Padding(
+                              padding: const EdgeInsets.only(top: 2),
+                              child: Wrap(
+                                spacing: 8,
+                                runSpacing: 2,
+                                children: [
+                                  if (hasRating)
+                                    _CardMetric(
+                                      text:
+                                          '${model.rating!.toStringAsFixed(1)}'
+                                          ' · ${model.reviewCount} reviews',
+                                    ),
+                                  if (model.priceLabel != null)
+                                    _CardMetric(
+                                      text: model.priceLabel!,
+                                      color: OraColors.primary,
+                                      bold: true,
+                                    ),
+                                  if (model.availability != null)
+                                    _CardMetric(text: model.availability!),
+                                ],
+                              ),
                             ),
                         ],
                       ),
@@ -267,6 +243,36 @@ class RentalListingCard extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  Widget _cardImage() {
+    if (model.image != null) {
+      return Image(
+        image: model.image!,
+        fit: BoxFit.cover,
+        filterQuality: FilterQuality.medium,
+        errorBuilder: (context, error, stackTrace) => const _CardImageEmpty(),
+      );
+    }
+    if (model.imagePath != null) {
+      return Image.file(
+        File(model.imagePath!),
+        cacheWidth: 900,
+        fit: BoxFit.cover,
+        filterQuality: FilterQuality.medium,
+        errorBuilder: (context, error, stackTrace) => const _CardImageEmpty(),
+      );
+    }
+    if (model.imageAsset != null) {
+      return Image.asset(
+        model.imageAsset!,
+        cacheWidth: 900,
+        fit: BoxFit.contain,
+        filterQuality: FilterQuality.medium,
+        errorBuilder: (context, error, stackTrace) => const _CardImageEmpty(),
+      );
+    }
+    return const _CardImageEmpty();
   }
 }
 
@@ -487,16 +493,36 @@ class _SampleBadge extends StatelessWidget {
 }
 
 class _CardMetric extends StatelessWidget {
-  const _CardMetric({required this.text});
+  const _CardMetric({required this.text, this.color, this.bold = false});
 
   final String text;
+  final Color? color;
+  final bool bold;
 
   @override
-  Widget build(BuildContext context) => Text(
-    text,
-    maxLines: 1,
-    overflow: TextOverflow.ellipsis,
-    style: OraTypography.caption(OraColors.onPhotoMuted),
+  Widget build(BuildContext context) {
+    final style = OraTypography.caption(color ?? OraColors.textSecondary);
+    return Text(
+      text,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: bold ? style.copyWith(fontWeight: FontWeight.w700) : style,
+    );
+  }
+}
+
+/// Photo-less listings get an intentional cream tile with a centred icon —
+/// no text sits on the image area anymore.
+class _CardImageEmpty extends StatelessWidget {
+  const _CardImageEmpty();
+
+  @override
+  Widget build(BuildContext context) => const Center(
+    child: Icon(
+      Icons.home_work_outlined,
+      size: 40,
+      color: OraColors.canvasDeep,
+    ),
   );
 }
 

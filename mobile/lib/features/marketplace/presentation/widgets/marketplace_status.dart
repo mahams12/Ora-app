@@ -9,13 +9,24 @@ import '../../../../app/theme/ora_typography.dart';
 /// inbox and the customer booking history.
 (String label, Color bg, Color fg) listingStatusStyle(String status) =>
     switch (status) {
-      'published' => (
+      'published' || 'active' => (
         'LIVE',
         OraColors.successSurface,
         OraColors.successForeground,
       ),
       'paused' => (
         'PAUSED',
+        OraColors.warningSurface,
+        OraColors.warningForeground,
+      ),
+      'pending_review' => (
+        'IN REVIEW',
+        OraColors.infoMuted,
+        OraColors.info,
+      ),
+      'rejected' => ('REJECTED', OraColors.dangerMuted, OraColors.danger),
+      'suspended' => (
+        'SUSPENDED',
         OraColors.warningSurface,
         OraColors.warningForeground,
       ),
@@ -30,6 +41,8 @@ import '../../../../app/theme/ora_typography.dart';
 (String label, Color bg, Color fg) bookingStatusStyle(String status) =>
     switch (status) {
       'requested' => ('NEW REQUEST', OraColors.infoMuted, OraColors.info),
+      'accepted' => ('ACCEPTED', OraColors.infoMuted, OraColors.info),
+      'declined' => ('DECLINED', OraColors.errorSurface, OraColors.error),
       'quoted' => (
         'QUOTE SENT',
         OraColors.warningSurface,

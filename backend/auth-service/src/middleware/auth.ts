@@ -101,6 +101,8 @@ export function createAuthMiddleware(auth: Auth, options: {
           : null,
         email: typeof decoded.email === 'string' ? decoded.email : null,
         disabled: false,
+        authTimeSec:
+          typeof decoded.auth_time === 'number' ? decoded.auth_time : null,
       };
       next();
     } catch (err) {
