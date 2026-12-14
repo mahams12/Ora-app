@@ -1,10 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/di/providers.dart';
 import '../../../../core/errors/failure_mapper.dart';
+import '../../../../core/notifications/ride_fcm_nudge.dart';
 import '../../../ride/domain/entities/ride.dart';
 import '../../../ride/domain/use_cases/ride_use_cases.dart';
 import '../../../ride/presentation/history/ride_history_display.dart';
+import 'list_polling.dart';
 
 enum DriverAssignedRidesPhase { initialLoading, ready, empty, fatalError }
 
@@ -80,11 +84,50 @@ class DriverAssignedRidesViewModel
   bool _refreshInFlight = false;
   int _requestSeq = 0;
 
+  /// Bounded auto-refresh — jobs lists (Active/Delivered/Offers tabs) went
+  /// stale between manual pulls when FCM was unavailable; capping the
+  /// lifetime keeps idle screens cheap.
+  late final BoundedListPoller _poller;
+  Timer? _nudgeDebounce;
+  bool _nudgePending = false;
+
   @override
   DriverAssignedRidesUiState build() {
     _listRides = ref.read(listRidesUseCaseProvider);
     _failures = ref.read(failureMapperProvider);
+    _poller = BoundedListPoller(
+      onTick: () => refresh(),
+      policy: ref.read(driverListPollingPolicyProvider),
+    );
+    ref.listen<AsyncValue<RideFcmNudge>>(fcmRideNudgeProvider, (_, next) {
+      if (next.value == null) return;
+      _onNudge();
+    });
+    ref.onDispose(() {
+      _nudgeDebounce?.cancel();
+      _poller.dispose();
+    });
     return const DriverAssignedRidesUiState();
+  }
+
+  void pausePolling() => _poller.pause();
+
+  void resumePolling() => _poller.resume();
+
+  static const Duration nudgeDebounceWindow = Duration(milliseconds: 500);
+
+  void _onNudge() {
+    if (_nudgeDebounce != null) {
+      _nudgePending = true;
+      return;
+    }
+    _nudgeDebounce = Timer(nudgeDebounceWindow, () {
+      _nudgeDebounce = null;
+      if (!_nudgePending) return;
+      _nudgePending = false;
+      unawaited(refresh());
+    });
+    unawaited(refresh());
   }
 
   Future<void> loadInitial() async {
@@ -99,6 +142,7 @@ class DriverAssignedRidesViewModel
       isLoadingMore: false,
     );
     await _fetchPage(seq: seq, append: false, refreshing: false);
+    _poller.start();
   }
 
   Future<void> refresh() async {

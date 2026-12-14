@@ -210,5 +210,102 @@ export function createDriversRouter(
     }
   });
 
+  /**
+   * GET /v1/drivers/:driverId/reviews — passenger-facing review list for the
+   * Logistics offer-details screen. Reads the immutable `ratings` collection
+   * (passenger_rates_driver direction only) — no new schema or collections.
+   * Sorted newest-first in memory so no composite index is required.
+   * Stars/dates/reviewer names are real; a comment is included only when one
+   * actually exists on the rating document — never fabricated.
+   */
+  router.get('/:driverId/reviews', async (req: AuthedRequest, res) => {
+    if (!req.caller) {
+      sendApiError(req, res, 401, 'UNAUTHENTICATED', 'Not authenticated.');
+      return;
+    }
+    const driverId = String(req.params.driverId ?? '').trim();
+    if (!driverId) {
+      sendApiError(req, res, 400, 'VALIDATION_ERROR', 'driverId is required.');
+      return;
+    }
+    try {
+      const snap = await db
+        .collection('ratings')
+        .where('ratedId', '==', driverId)
+        .where('ratingType', '==', 'passenger_rates_driver')
+        .limit(200)
+        .get();
+
+      const rows = snap.docs
+        .map((d) => d.data() as Record<string, unknown>)
+        .filter((r) => typeof r['stars'] === 'number')
+        .sort((a, b) =>
+          String(b['createdAt'] ?? '').localeCompare(String(a['createdAt'] ?? '')),
+        )
+        .slice(0, 50);
+
+      // Resolve reviewer display names — best effort, null when absent.
+      const raterIds = [
+        ...new Set(
+          rows
+            .map((r) => r['raterId'])
+            .filter((v): v is string => typeof v === 'string'),
+        ),
+      ];
+      const names = new Map<string, string | null>();
+      await Promise.all(
+        raterIds.map(async (uid) => {
+          try {
+            const u = await db.collection('users').doc(uid).get();
+            const data = u.data() as Record<string, unknown> | undefined;
+            const raw = data?.['displayName'] ?? data?.['name'];
+            names.set(
+              uid,
+              typeof raw === 'string' && raw.trim().length > 0
+                ? raw.trim()
+                : null,
+            );
+          } catch {
+            names.set(uid, null);
+          }
+        }),
+      );
+
+      const reviews = rows.map((r) => ({
+        stars: r['stars'] as number,
+        createdAt: typeof r['createdAt'] === 'string' ? r['createdAt'] : null,
+        reviewerName:
+          typeof r['raterId'] === 'string'
+            ? (names.get(r['raterId'] as string) ?? null)
+            : null,
+        comment:
+          typeof r['comment'] === 'string' && r['comment'].trim().length > 0
+            ? (r['comment'] as string).trim()
+            : null,
+      }));
+
+      const count = reviews.length;
+      const average =
+        count === 0
+          ? null
+          : Math.round(
+              (reviews.reduce((t, r) => t + r.stars, 0) / count) * 10,
+            ) / 10;
+
+      sendDriverData(req, res, 200, {
+        driverId,
+        average,
+        count,
+        reviews,
+      });
+    } catch (err) {
+      logSafe('driver_reviews_list_failed', {
+        requestId: getRequestId(req),
+        errorType: err instanceof Error ? err.name : 'unknown',
+      });
+      sendApiError(req, res, 500, 'INTERNAL', 'Could not load reviews.');
+    }
+  });
+
   return router;
 }

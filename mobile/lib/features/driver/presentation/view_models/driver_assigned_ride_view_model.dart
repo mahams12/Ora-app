@@ -14,6 +14,7 @@ import '../../../ride/domain/use_cases/ride_use_cases.dart';
 import '../../../ride/presentation/active_ride/active_ride_display.dart';
 import '../../../ride/presentation/view_models/active_ride_view_model.dart';
 import '../driver_display.dart';
+import 'driver_assigned_rides_view_model.dart';
 
 enum DriverAssignedRidePhase {
   initialLoading,
@@ -850,6 +851,7 @@ class DriverAssignedRideViewModel
         state = state.copyWith(clearMutation: true);
         await refresh(force: true);
       }
+      _pokeSiblingListRefresh();
     } catch (error, stack) {
       if (!_alive || gen != _mutationGen) return;
       await _handleMutationFailure(
@@ -922,6 +924,17 @@ class DriverAssignedRideViewModel
     if (!_lifetimeExpired && !_terminalStopped) {
       _scheduleNext();
     }
+  }
+
+  /// Successful lifecycle mutations change this ride's state — the jobs
+  /// list (if still mounted under the detail route) must not keep showing
+  /// the pre-mutation card until its next poll. Guarded so a disposed
+  /// list VM is never revived just to refresh.
+  void _pokeSiblingListRefresh() {
+    if (!ref.exists(driverAssignedRidesViewModelProvider)) return;
+    unawaited(
+      ref.read(driverAssignedRidesViewModelProvider.notifier).refresh(),
+    );
   }
 
   void _disposeTimers() {

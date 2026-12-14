@@ -518,6 +518,45 @@ export function createRidesRouter(
     },
   );
 
+  /**
+   * POST /v1/rides/:rideId/passenger-offer — passenger counter-offer.
+   * Updates passengerOfferMinor within the pricing-snapshot bounds; partners
+   * can then accept the new price (existing PASSENGER_PRICE_ACCEPTED path)
+   * or re-counter. Owner-only, open rides only.
+   */
+  router.post(
+    '/:rideId/passenger-offer',
+    async (req: AuthedRequest, res) => {
+      if (!req.caller) {
+        sendApiError(req, res, 401, 'UNAUTHENTICATED', 'Not authenticated.');
+        return;
+      }
+      try {
+        const result = await rides.updatePassengerOffer({
+          caller: req.caller,
+          rideId: req.params.rideId,
+          body: req.body,
+          idempotencyKeyHeader: req.header('Idempotency-Key') ?? undefined,
+          correlationId: getRequestId(req),
+        });
+        if (rideStateFcm && result.httpStatus === 200) {
+          try {
+            await rideStateFcm.sweep({ correlationId: getRequestId(req) });
+          } catch (sweepErr) {
+            logSafe('ride_state_fcm_kick_failed', {
+              requestId: getRequestId(req),
+              errorType:
+                sweepErr instanceof Error ? sweepErr.name : 'unknown',
+            });
+          }
+        }
+        sendRideData(req, res, result.httpStatus, (result.body as { data: unknown }).data);
+      } catch (err) {
+        sendRideDomainError(req, res, err);
+      }
+    },
+  );
+
   router.post('/:rideId/cancel', async (req: AuthedRequest, res) => {
     if (!req.caller) {
       sendApiError(req, res, 401, 'UNAUTHENTICATED', 'Not authenticated.');

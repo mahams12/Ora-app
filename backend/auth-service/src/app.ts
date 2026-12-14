@@ -130,6 +130,10 @@ export function createApp(options: CreateAppOptions) {
   // Profile avatar uploads are base64 data URLs up to the validator's 400KB
   // cap — the global 32kb limit would reject them before validation.
   app.patch('/v1/auth/profile', express.json({ limit: '512kb' }));
+  // Cargo-partner applications carry a base64 vehicle photo data URL up to
+  // the same 400KB validator cap in applyVendorApplication — without this
+  // mount the global 32kb parser 413s every real photo upload.
+  app.post('/v1/auth/vendor-application', express.json({ limit: '512kb' }));
   // Move bookings may carry up to 4 cargo photos as base64 data URLs capped
   // at 600KB total inside parseCargoDetails — the global 32kb limit would
   // reject them before validation.

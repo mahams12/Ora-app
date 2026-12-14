@@ -362,6 +362,114 @@ class CargoDraft {
     );
   }
 
+  /// True when the passenger entered anything beyond the defaults — the
+  /// compose-draft `hasContent` check uses it so a manifest-only draft
+  /// still persists.
+  bool get hasUserContent =>
+      shipmentType != 'intracity' ||
+      destinationCity.isNotEmpty ||
+      cargoType != 'general' ||
+      weightText.isNotEmpty ||
+      packageCountText != '1' ||
+      lengthText.isNotEmpty ||
+      widthText.isNotEmpty ||
+      heightText.isNotEmpty ||
+      description.isNotEmpty ||
+      senderName.isNotEmpty ||
+      senderPhone.isNotEmpty ||
+      receiverName.isNotEmpty ||
+      receiverPhone.isNotEmpty ||
+      pickupInstructions.isNotEmpty ||
+      deliveryInstructions.isNotEmpty ||
+      fragile ||
+      heavyCargo ||
+      handlingInstructions.isNotEmpty ||
+      deliveryTimePreference != 'asap' ||
+      customDeliveryAt != null ||
+      photoDataUrls.isNotEmpty;
+
+  /// Compose-draft serialization — stores the raw edit fields verbatim
+  /// (unvalidated text, in-progress typing), unlike [toApiMap] which emits
+  /// the parsed/validated server payload.
+  Map<String, Object?> toDraftJson() => {
+    'shipmentType': shipmentType,
+    'destinationCity': destinationCity,
+    'cargoType': cargoType,
+    'weightText': weightText,
+    'packageCountText': packageCountText,
+    'lengthText': lengthText,
+    'widthText': widthText,
+    'heightText': heightText,
+    'description': description,
+    'senderName': senderName,
+    'senderPhone': senderPhone,
+    'receiverName': receiverName,
+    'receiverPhone': receiverPhone,
+    'pickupInstructions': pickupInstructions,
+    'deliveryInstructions': deliveryInstructions,
+    'fragile': fragile,
+    'heavyCargo': heavyCargo,
+    'handlingInstructions': handlingInstructions,
+    'deliveryTimePreference': deliveryTimePreference,
+    'customDeliveryAt': customDeliveryAt?.toIso8601String(),
+    'photoDataUrls': photoDataUrls,
+  };
+
+  /// Tolerant reverse of [toDraftJson] — unknown/missing fields degrade to
+  /// draft defaults; strings are capped so a corrupt payload can't restore
+  /// something the manifest contract would never produce.
+  static CargoDraft? tryFromDraftJson(Object? raw) {
+    if (raw is! Map) return null;
+    String str(String key, [int max = 500]) {
+      final v = raw[key];
+      return v is String ? v.substring(0, v.length.clamp(0, max)) : '';
+    }
+
+    final shipmentType = str('shipmentType', 20);
+    final cargoType = str('cargoType', 40);
+    final preference = str('deliveryTimePreference', 20);
+    final photos = <String>[];
+    final rawPhotos = raw['photoDataUrls'];
+    if (rawPhotos is List) {
+      for (final entry in rawPhotos) {
+        if (entry is String && entry.startsWith('data:image/')) {
+          photos.add(entry);
+        }
+      }
+    }
+    final customAtRaw = raw['customDeliveryAt'];
+    return CargoDraft(
+      shipmentType: kCargoShipmentTypes.contains(shipmentType)
+          ? shipmentType
+          : 'intracity',
+      destinationCity: str('destinationCity', 80),
+      cargoType: kCargoTypes.contains(cargoType) ? cargoType : 'general',
+      weightText: str('weightText', 20),
+      packageCountText: str('packageCountText', 20),
+      lengthText: str('lengthText', 20),
+      widthText: str('widthText', 20),
+      heightText: str('heightText', 20),
+      description: str('description'),
+      senderName: str('senderName', 120),
+      senderPhone: str('senderPhone', 32),
+      receiverName: str('receiverName', 120),
+      receiverPhone: str('receiverPhone', 32),
+      pickupInstructions: str('pickupInstructions'),
+      deliveryInstructions: str('deliveryInstructions'),
+      fragile: raw['fragile'] == true,
+      heavyCargo: raw['heavyCargo'] == true,
+      handlingInstructions: str('handlingInstructions'),
+      deliveryTimePreference:
+          kCargoDeliveryTimePreferences.contains(preference)
+          ? preference
+          : 'asap',
+      customDeliveryAt: customAtRaw is String
+          ? DateTime.tryParse(customAtRaw)?.toLocal()
+          : null,
+      photoDataUrls: photos,
+    );
+  }
+
   /// API payload — matches the server `cargo` contract exactly.
   Map<String, Object?> toApiMap() {
     return {

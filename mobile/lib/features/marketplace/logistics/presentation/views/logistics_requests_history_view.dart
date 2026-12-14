@@ -22,11 +22,50 @@ import '../../../../ride/domain/entities/ride.dart';
 import '../../../../ride/presentation/history/ride_history_display.dart';
 import '../view_models/logistics_requests_view_model.dart';
 
-class LogisticsRequestsHistoryView extends ConsumerWidget {
+class LogisticsRequestsHistoryView extends ConsumerStatefulWidget {
   const LogisticsRequestsHistoryView({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<LogisticsRequestsHistoryView> createState() =>
+      _LogisticsRequestsHistoryViewState();
+}
+
+class _LogisticsRequestsHistoryViewState
+    extends ConsumerState<LogisticsRequestsHistoryView>
+    with WidgetsBindingObserver {
+  /// 0 = Active, 1 = Cancelled, 2 = Completed — the single-row section tabs.
+  int _tab = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  /// Battery guard — the bounded poll pauses while backgrounded and earns
+  /// a single catch-up fetch on resume when the window already expired.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final vm = ref.read(logisticsRequestsViewModelProvider.notifier);
+    switch (state) {
+      case AppLifecycleState.resumed:
+        vm.resumePolling();
+      case AppLifecycleState.inactive:
+      case AppLifecycleState.paused:
+      case AppLifecycleState.hidden:
+      case AppLifecycleState.detached:
+        vm.pausePolling();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final state = ref.watch(logisticsRequestsViewModelProvider);
     final vm = ref.read(logisticsRequestsViewModelProvider.notifier);
 
@@ -84,16 +123,26 @@ class LogisticsRequestsHistoryView extends ConsumerWidget {
                       style: OraTypography.caption(OraColors.danger),
                     ),
                   ),
-                _ActiveSection(rides: state.active),
-                const SizedBox(height: OraSpacing.lg),
-                _CancelledSection(
-                  rides: state.cancelled,
-                  deleteInProgress: state.deleteInProgress,
+                _SectionTabRow(
+                  activeCount: state.active.length,
+                  cancelledCount: state.cancelled.length,
+                  completedCount:
+                      state.completed.length + state.otherTerminal.length,
+                  selected: _tab,
+                  onSelect: (tab) => setState(() => _tab = tab),
                 ),
-                const SizedBox(height: OraSpacing.lg),
-                _CompletedSection(
-                  rides: [...state.completed, ...state.otherTerminal],
-                ),
+                const SizedBox(height: OraSpacing.md),
+                if (_tab == 0)
+                  _ActiveSection(rides: state.active)
+                else if (_tab == 1)
+                  _CancelledSection(
+                    rides: state.cancelled,
+                    deleteInProgress: state.deleteInProgress,
+                  )
+                else
+                  _CompletedSection(
+                    rides: [...state.completed, ...state.otherTerminal],
+                  ),
               ],
             ),
           ),
@@ -194,6 +243,99 @@ String? _deliveryTimeLabelOf(Ride ride) {
   };
 }
 
+/// Single-row section tabs — Active / Cancelled / Completed, each showing
+/// the exact server-side count. Tapping switches the visible section.
+class _SectionTabRow extends StatelessWidget {
+  const _SectionTabRow({
+    required this.activeCount,
+    required this.cancelledCount,
+    required this.completedCount,
+    required this.selected,
+    required this.onSelect,
+  });
+
+  final int activeCount;
+  final int cancelledCount;
+  final int completedCount;
+  final int selected;
+  final ValueChanged<int> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: _SectionTab(
+            label: 'Active',
+            count: activeCount,
+            selected: selected == 0,
+            onTap: () => onSelect(0),
+          ),
+        ),
+        const SizedBox(width: OraSpacing.xs),
+        Expanded(
+          child: _SectionTab(
+            label: 'Cancelled',
+            count: cancelledCount,
+            selected: selected == 1,
+            onTap: () => onSelect(1),
+          ),
+        ),
+        const SizedBox(width: OraSpacing.xs),
+        Expanded(
+          child: _SectionTab(
+            label: 'Completed',
+            count: completedCount,
+            selected: selected == 2,
+            onTap: () => onSelect(2),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _SectionTab extends StatelessWidget {
+  const _SectionTab({
+    required this.label,
+    required this.count,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final int count;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? OraColors.primary : OraColors.surfaceElevated,
+      borderRadius: BorderRadius.circular(OraRadius.pill),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(OraRadius.pill),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: OraSpacing.xs,
+            vertical: OraSpacing.xs,
+          ),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              '$label ($count)',
+              style: OraTypography.bodyEmphasis(
+                selected ? Colors.white : OraColors.textPrimary,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _ActiveSection extends StatelessWidget {
   const _ActiveSection({required this.rides});
 
@@ -204,8 +346,6 @@ class _ActiveSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const OraSectionHeader(title: 'Active requests'),
-        const SizedBox(height: OraSpacing.xs),
         if (rides.isEmpty)
           Text(
             'No active requests right now.',
@@ -412,8 +552,6 @@ class _CancelledSection extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const OraSectionHeader(title: 'Cancelled requests'),
-        const SizedBox(height: OraSpacing.xs),
         if (rides.isEmpty)
           Text(
             'No cancelled requests.',
@@ -563,8 +701,6 @@ class _CompletedSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const OraSectionHeader(title: 'Completed requests'),
-        const SizedBox(height: OraSpacing.xs),
         if (rides.isEmpty)
           Text(
             'No completed deliveries yet.',

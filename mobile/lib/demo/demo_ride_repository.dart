@@ -465,6 +465,51 @@ class DemoRideRepository implements RideRepository {
   }
 
   @override
+  Future<int> updatePassengerOffer({
+    required String rideId,
+    required int amountMinor,
+    required String operationKey,
+  }) async {
+    _seed();
+    final r = _find(rideId);
+    _replace(
+      Ride(
+        rideId: r.rideId,
+        passengerId: r.passengerId,
+        assignedDriverId: r.assignedDriverId,
+        state: r.state,
+        version: r.version + 1,
+        requestVersion: r.requestVersion,
+        category: r.category,
+        serviceType: r.serviceType,
+        pickup: r.pickup,
+        destination: r.destination,
+        pricingSnapshotId: r.pricingSnapshotId,
+        recommendedFareMinor: r.recommendedFareMinor,
+        passengerOfferMinor: amountMinor,
+        agreedFareMinor: r.agreedFareMinor,
+        agreedOfferId: r.agreedOfferId,
+        agreedFareCurrency: r.agreedFareCurrency,
+        driverPayoutMinor: r.driverPayoutMinor,
+        platformFeeMinor: r.platformFeeMinor,
+        payoutCurrency: r.payoutCurrency,
+        feePolicyResolution: r.feePolicyResolution,
+        paymentMethod: r.paymentMethod,
+        passengerCount: r.passengerCount,
+        expiresAt: r.expiresAt,
+        assignedAt: r.assignedAt,
+        createdAt: r.createdAt,
+        updatedAt: DateTime.now().toUtc().toIso8601String(),
+        parcel: r.parcel,
+        courierVehicle: r.courierVehicle,
+        stops: r.stops,
+        shopping: r.shopping,
+      ),
+    );
+    return amountMinor;
+  }
+
+  @override
   Future<RideAssignment> selectOffer({
     required String rideId,
     required String offerId,

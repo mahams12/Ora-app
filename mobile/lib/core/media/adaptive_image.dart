@@ -1,6 +1,15 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
+
+/// Bounded cache of decoded data-url bytes. MemoryImage keys its cache on
+/// the identity of the byte array, so re-decoding per build produces a new
+/// array each time, busts the image cache and forces a visible re-decode
+/// (flashing) on rebuild-heavy screens. Keyed by the data-url string, which
+/// callers already hold in memory.
+final Map<String, Uint8List> _decodedBytesCache = <String, Uint8List>{};
+const int _decodedBytesCacheLimit = 64;
 
 /// Image source resolver for the app's two photo encodings:
 /// base64 `data:image/*` URLs (avatars, vehicle photos, cargo photos) and
@@ -14,7 +23,15 @@ ImageProvider? adaptiveImageProvider(String? url) {
     final comma = trimmed.indexOf(',');
     if (comma < 0 || comma + 1 >= trimmed.length) return null;
     try {
-      return MemoryImage(base64Decode(trimmed.substring(comma + 1)));
+      var bytes = _decodedBytesCache[trimmed];
+      if (bytes == null) {
+        bytes = base64Decode(trimmed.substring(comma + 1));
+        if (_decodedBytesCache.length >= _decodedBytesCacheLimit) {
+          _decodedBytesCache.remove(_decodedBytesCache.keys.first);
+        }
+        _decodedBytesCache[trimmed] = bytes;
+      }
+      return MemoryImage(bytes);
     } catch (_) {
       return null;
     }
@@ -62,6 +79,7 @@ class AdaptiveImage extends StatelessWidget {
       width: width,
       height: height,
       fit: fit,
+      gaplessPlayback: true,
       errorBuilder: errorBuilder,
       loadingBuilder: loadingBuilder,
     );

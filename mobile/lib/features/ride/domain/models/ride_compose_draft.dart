@@ -1,13 +1,16 @@
+import 'cargo_draft.dart';
 import 'resolved_passenger_location.dart';
 
 /// COMPOSE-DRAFT: durable snapshot of an in-progress ride request so a
 /// process death / back-navigation never loses the passenger's work.
 ///
 /// What is persisted: endpoint points (with whether the passenger had
-/// confirmed them), free-text field contents, category, service type, and
-/// the offer draft text. What is NOT persisted: pricing snapshots, fare
-/// bounds, or any server-derived value — estimates are always refetched
-/// after a restore, so a stale snapshot can never leak into a create.
+/// confirmed them), free-text field contents, category, service type, the
+/// selected move vehicle option, the chosen/pricing city, the cargo
+/// manifest, and the offer draft text. What is NOT persisted: pricing
+/// snapshots, fare bounds, or any server-derived value — estimates are
+/// always refetched after a restore, so a stale snapshot can never leak
+/// into a create.
 class RideComposeDraft {
   const RideComposeDraft({
     required this.savedAtMillis,
@@ -18,6 +21,9 @@ class RideComposeDraft {
     this.pickupText = '',
     this.destinationText = '',
     this.passengerOfferDraftText = '',
+    this.citySlug,
+    this.moveVehicleOptionId,
+    this.cargo,
   });
 
   final int savedAtMillis;
@@ -31,6 +37,18 @@ class RideComposeDraft {
   /// Whole-rupee offer draft — revalidated against the *fresh* estimate on
   /// restore; never treated as authoritative.
   final String passengerOfferDraftText;
+
+  /// Pricing/origin city the passenger picked (or that was inferred).
+  /// For intercity move shipments this is the pickup city.
+  final String? citySlug;
+
+  /// Logistics hub vehicle-group selection ('vans', 'trucks', …) —
+  /// independent of the mapped `categoryId` so the hub chip restores too.
+  final String? moveVehicleOptionId;
+
+  /// Ora Move cargo manifest — raw draft fields (see
+  /// [CargoDraft.toDraftJson]); restored verbatim including photos.
+  final CargoDraft? cargo;
 
   /// Drafts older than this are discarded — a stale ride request is worse
   /// than none.
@@ -54,6 +72,9 @@ class RideComposeDraft {
     'pickupText': pickupText,
     'destinationText': destinationText,
     'offerDraft': passengerOfferDraftText,
+    'citySlug': citySlug,
+    'moveVehicleOptionId': moveVehicleOptionId,
+    'cargo': cargo?.toDraftJson(),
   };
 
   /// Corrupt/partial payloads decode to null — callers treat as "no draft".
@@ -80,6 +101,11 @@ class RideComposeDraft {
       passengerOfferDraftText: raw['offerDraft'] is String
           ? raw['offerDraft'] as String
           : '',
+      citySlug: raw['citySlug'] is String ? raw['citySlug'] as String : null,
+      moveVehicleOptionId: raw['moveVehicleOptionId'] is String
+          ? raw['moveVehicleOptionId'] as String
+          : null,
+      cargo: CargoDraft.tryFromDraftJson(raw['cargo']),
     );
   }
 }

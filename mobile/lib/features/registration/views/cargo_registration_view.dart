@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
@@ -63,6 +64,9 @@ class _CargoRegistrationViewState
   late final TextEditingController _contactController;
   final _addressController = TextEditingController();
   final _registrationNumberController = TextEditingController();
+  final _vehicleMakeController = TextEditingController();
+  final _vehicleModelController = TextEditingController();
+  final _vehicleYearController = TextEditingController();
   final Map<String, String> _errors = {};
 
   String? _businessType;
@@ -92,6 +96,9 @@ class _CargoRegistrationViewState
     _contactController.dispose();
     _addressController.dispose();
     _registrationNumberController.dispose();
+    _vehicleMakeController.dispose();
+    _vehicleModelController.dispose();
+    _vehicleYearController.dispose();
     super.dispose();
   }
 
@@ -122,6 +129,17 @@ class _CargoRegistrationViewState
     }
     if (_vehicleColour == null) {
       _errors['vehicleColour'] = 'Select a vehicle colour.';
+    }
+    final yearText = _vehicleYearController.text.trim();
+    if (yearText.isNotEmpty) {
+      final year = int.tryParse(yearText);
+      final maxYear = DateTime.now().year + 1;
+      if (!RegExp(r'^\d{4}$').hasMatch(yearText) ||
+          year == null ||
+          year < 1980 ||
+          year > maxYear) {
+        _errors['vehicleYear'] = 'Enter a valid year (1980–$maxYear).';
+      }
     }
     setState(() {});
     return _errors.isEmpty;
@@ -160,12 +178,24 @@ class _CargoRegistrationViewState
       _submitError = null;
     });
     try {
-      // Encode the vehicle photo with the marketplace codec (bounded
-      // base64 data-url) — previously collected but silently dropped.
+      // Encode the vehicle photo + verification documents with the
+      // marketplace codec (bounded base64 data-urls) — previously the
+      // document tiles only kept local file refs that were never sent.
+      // Slot names must match the backend's allowed documents key set.
       String? vehiclePhotoData;
       if (_vehiclePhoto != null) {
         vehiclePhotoData = await encodeListingPhoto(_vehiclePhoto!);
       }
+      final documents = <String, String>{
+        if (_registrationCertificate != null)
+          'registrationCertificate':
+              await encodeListingPhoto(_registrationCertificate!),
+        if (_cnicPhoto != null)
+          'cnicPhoto': await encodeListingPhoto(_cnicPhoto!),
+        if (_businessDocuments != null)
+          'businessDocument':
+              await encodeListingPhoto(_businessDocuments!),
+      };
       await ref.read(submitVendorApplicationUseCaseProvider).call(
         type: 'cargo',
         details: {
@@ -175,10 +205,17 @@ class _CargoRegistrationViewState
           'businessType': _businessType ?? '',
           'vehicleType': _vehicleType ?? '',
           'loadCapacity': _loadCapacity ?? '',
+          if (_vehicleMakeController.text.trim().isNotEmpty)
+            'vehicleMake': _vehicleMakeController.text.trim(),
+          if (_vehicleModelController.text.trim().isNotEmpty)
+            'vehicleModel': _vehicleModelController.text.trim(),
+          if (_vehicleYearController.text.trim().isNotEmpty)
+            'vehicleYear': _vehicleYearController.text.trim(),
           'registrationNumber': _registrationNumberController.text.trim(),
           'vehicleColour': _vehicleColour ?? '',
         },
         vehiclePhotoData: vehiclePhotoData,
+        documents: documents.isEmpty ? null : documents,
       );
       await ref
           .read(authStateNotifierProvider.notifier)
@@ -226,6 +263,7 @@ class _CargoRegistrationViewState
     required TextEditingController controller,
     String? hint,
     TextInputType? keyboardType,
+    List<TextInputFormatter>? inputFormatters,
     TextCapitalization capitalization = TextCapitalization.none,
     bool verified = false,
   }) {
@@ -234,6 +272,7 @@ class _CargoRegistrationViewState
       'contact-number' => 'contactNumber',
       'business-address' => 'businessAddress',
       'registration-number' => 'registrationNumber',
+      'vehicle-year' => 'vehicleYear',
       _ => field,
     };
     return RegFieldTile(
@@ -243,6 +282,7 @@ class _CargoRegistrationViewState
       controller: controller,
       hint: hint,
       keyboardType: keyboardType,
+      inputFormatters: inputFormatters,
       textCapitalization: capitalization,
       verified: verified,
       errorText: _errors[errorField],
@@ -395,6 +435,45 @@ class _CargoRegistrationViewState
                 selected: _vehicleColour,
               ),
             ),
+          ],
+        ),
+        const SizedBox(height: OraSpacing.sm),
+        RegRow(
+          children: [
+            _field(
+              field: 'vehicle-make',
+              icon: Icons.factory_outlined,
+              label: 'Vehicle Make',
+              controller: _vehicleMakeController,
+              hint: 'e.g. United',
+              capitalization: TextCapitalization.words,
+            ),
+            _field(
+              field: 'vehicle-model',
+              icon: Icons.directions_car_outlined,
+              label: 'Vehicle Model',
+              controller: _vehicleModelController,
+              hint: 'e.g. US-100',
+              capitalization: TextCapitalization.words,
+            ),
+          ],
+        ),
+        const SizedBox(height: OraSpacing.sm),
+        RegRow(
+          children: [
+            _field(
+              field: 'vehicle-year',
+              icon: Icons.calendar_month_outlined,
+              label: 'Vehicle Year',
+              controller: _vehicleYearController,
+              hint: 'e.g. 2021',
+              keyboardType: TextInputType.number,
+              inputFormatters: [
+                FilteringTextInputFormatter.digitsOnly,
+                LengthLimitingTextInputFormatter(4),
+              ],
+            ),
+            const SizedBox.shrink(),
           ],
         ),
         const SizedBox(height: OraSpacing.lg),

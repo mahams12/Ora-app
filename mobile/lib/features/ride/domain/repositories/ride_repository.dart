@@ -57,6 +57,13 @@ abstract interface class RideRepository {
     required String operationKey,
   });
 
+  /// Passenger counter-offer — see RideRemoteDataSource.updatePassengerOffer.
+  Future<int> updatePassengerOffer({
+    required String rideId,
+    required int amountMinor,
+    required String operationKey,
+  });
+
   Future<RideAssignment> selectOffer({
     required String rideId,
     required String offerId,

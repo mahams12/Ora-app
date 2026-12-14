@@ -6,12 +6,14 @@ import 'package:uuid/uuid.dart';
 import '../../../../app/di/providers.dart';
 import '../../../../core/errors/app_failure.dart';
 import '../../../../core/errors/failure_mapper.dart';
+import '../../../../core/notifications/ride_fcm_nudge.dart';
 import '../../../../core/storage/idempotency_nonce_store.dart';
 import '../../../ride/domain/entities/ride.dart';
 import '../../../ride/domain/use_cases/ride_use_cases.dart';
 import '../../../ride/presentation/offers/offer_display.dart';
 import '../open_ride_display.dart';
 import 'driver_direct_offer_view_model.dart';
+import 'list_polling.dart';
 
 enum DriverOpenRidesPhase { initialLoading, ready, empty, fatalError }
 
@@ -133,6 +135,13 @@ class DriverOpenRidesViewModel
   int _offerGen = 0;
   String? _createOpKey;
 
+  /// Bounded auto-refresh — covers FCM-off environments (emulators, killed
+  /// push) and stale screens after Android state restoration. Lifetime is
+  /// capped by [ListPollingPolicy]; the view pauses it while backgrounded.
+  late final BoundedListPoller _poller;
+  Timer? _nudgeDebounce;
+  bool _nudgePending = false;
+
   /// Session-local Decline hides only — never a server decline.
   /// Cleared on full refresh / loadInitial so authoritative list returns.
   final Set<String> _sessionDismissedRideIds = <String>{};
@@ -143,7 +152,45 @@ class DriverOpenRidesViewModel
     _createOffer = ref.read(createOfferUseCaseProvider);
     _failures = ref.read(failureMapperProvider);
     _nonceStore = ref.read(idempotencyNonceStoreProvider);
+    _poller = BoundedListPoller(
+      onTick: () => refresh(),
+      policy: ref.read(driverListPollingPolicyProvider),
+    );
+
+    // Any ride nudge may carry a passenger counter or assignment — the
+    // feed's OpenRide projections (fare, expiry, version) are only as fresh
+    // as the last fetch, so a push is worth one debounced reload.
+    ref.listen<AsyncValue<RideFcmNudge>>(fcmRideNudgeProvider, (_, next) {
+      if (next.value == null) return;
+      _onNudge();
+    });
+    ref.onDispose(() {
+      _nudgeDebounce?.cancel();
+      _poller.dispose();
+    });
     return const DriverOpenRidesUiState();
+  }
+
+  void pausePolling() => _poller.pause();
+
+  void resumePolling() => _poller.resume();
+
+  /// Push burst coalescing — at most one immediate fetch plus one
+  /// trailing fetch per window, mirroring the offers inbox.
+  static const Duration nudgeDebounceWindow = Duration(milliseconds: 500);
+
+  void _onNudge() {
+    if (_nudgeDebounce != null) {
+      _nudgePending = true;
+      return;
+    }
+    _nudgeDebounce = Timer(nudgeDebounceWindow, () {
+      _nudgeDebounce = null;
+      if (!_nudgePending) return;
+      _nudgePending = false;
+      unawaited(refresh());
+    });
+    unawaited(refresh());
   }
 
   Future<void> loadInitial() async {
@@ -161,6 +208,7 @@ class DriverOpenRidesViewModel
       isLoadingMore: false,
     );
     await _fetchPage(seq: seq, append: false, refreshing: false);
+    _poller.start();
   }
 
   Future<void> refresh() async {

@@ -133,11 +133,24 @@ function parseVendorApplications(
     ) {
       continue;
     }
+    const docKeys =
+      app.documents != null &&
+      typeof app.documents === 'object' &&
+      !Array.isArray(app.documents)
+        ? Object.keys(app.documents as Record<string, unknown>).filter(
+            (k) =>
+              typeof (app.documents as Record<string, unknown>)[k] ===
+              'string',
+          )
+        : undefined;
     out[key as VendorType] = {
       status: app.status as VendorStatus,
       submittedAt: typeof app.submittedAt === 'string' ? app.submittedAt : '',
       ...(typeof app.reviewedAt === 'string'
         ? { reviewedAt: app.reviewedAt }
+        : {}),
+      ...(docKeys && docKeys.length > 0
+        ? { documents: docKeys.sort() }
         : {}),
     };
   }

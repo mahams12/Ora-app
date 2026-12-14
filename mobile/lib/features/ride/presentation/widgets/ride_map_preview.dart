@@ -30,6 +30,7 @@ class RideMapPreview extends StatefulWidget {
     this.isExpanded = false,
     this.onExpand,
     this.onCollapse,
+    this.showMapControls = true,
     this.pinAdjustLabel,
     this.onMapPointSelected,
     this.onCancelPinAdjust,
@@ -50,6 +51,13 @@ class RideMapPreview extends StatefulWidget {
 
   /// Expanded → compact. Null hides the collapse control.
   final VoidCallback? onCollapse;
+
+  /// Right-side control column (compass / 3D / layers). The ~148dp column is
+  /// bottom-anchored, so compact surfaces (e.g. the 140dp logistics strip)
+  /// cannot fit it — its top buttons clip against the map's top edge and
+  /// overlap the expand control. Compact callers pass false; the column
+  /// stays visible in expanded/full-screen presentations.
+  final bool showMapControls;
 
   /// MAP-PIN-ADJUST: when non-null ("pickup"/"destination"), the map is in
   /// set-point mode — taps call [onMapPointSelected] and a guidance banner
@@ -581,7 +589,7 @@ class _RideMapPreviewState extends State<RideMapPreview> {
                   ),
                 ),
               // Right-side map controls
-              if (_canShowMap)
+              if (_canShowMap && widget.showMapControls)
                 Positioned(
                   right: OraSpacing.md,
                   bottom: OraSpacing.lg + 8,

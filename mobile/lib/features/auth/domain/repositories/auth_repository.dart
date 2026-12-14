@@ -89,10 +89,14 @@ abstract interface class AuthRepository {
   /// Submits a partner application (`POST /v1/auth/vendor-application`).
   /// [type] is 'cargo' | 'rental' | 'service'. Returns the updated profile —
   /// the server always answers with status 'pending' on a new application.
+  /// [documents] maps document slot names ('registrationCertificate',
+  /// 'cnicPhoto', 'businessDocument') to bounded data:image/* URLs; the
+  /// server validates the fixed slot set and per-file/aggregate caps.
   Future<UserProfile> submitVendorApplication({
     required String type,
     Map<String, dynamic>? details,
     String? vehiclePhotoData,
+    Map<String, String>? documents,
   });
 
   /// Submits a D-02 vendor application (`POST /v1/vendors/onboarding`) for

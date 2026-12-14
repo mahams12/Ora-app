@@ -442,6 +442,7 @@ export async function applyVendorApplication(
   now: Date,
   autoApprove = false,
   vehiclePhotoDataRaw?: unknown,
+  documentsRaw?: unknown,
 ): Promise<UserProfile> {
   if (
     typeof typeRaw !== 'string' ||
@@ -455,6 +456,33 @@ export async function applyVendorApplication(
   }
   const type = typeRaw as VendorType;
   const details = normalizeVendorDetails(detailsRaw);
+  // Cargo partner vehicle year — same bounds as driver onboarding
+  // (integer 1980..next year, accepted as string or number). Details are
+  // otherwise free-form scalars, so this is validated explicitly rather
+  // than inside normalizeVendorDetails.
+  if (type === 'cargo' && details?.['vehicleYear'] !== undefined) {
+    const rawYear = details['vehicleYear'];
+    const year =
+      typeof rawYear === 'number'
+        ? rawYear
+        : typeof rawYear === 'string' && /^\d{4}$/.test(rawYear.trim())
+          ? Number.parseInt(rawYear.trim(), 10)
+          : null;
+    const maxVehicleYear = now.getUTCFullYear() + 1;
+    if (
+      year == null ||
+      !Number.isInteger(year) ||
+      year < 1980 ||
+      year > maxVehicleYear
+    ) {
+      throw new VendorApplicationError(
+        'VALIDATION_ERROR',
+        400,
+        `details.vehicleYear must be a 4-digit year from 1980 to ${maxVehicleYear}.`,
+      );
+    }
+    details['vehicleYear'] = year;
+  }
   // Vehicle photo — data:image/* base64, same shape/cap as profile avatars.
   // Stored on the application object (not inside details, whose values are
   // capped at 500 chars for abuse resistance).
@@ -472,6 +500,61 @@ export async function applyVendorApplication(
       );
     }
     vehiclePhotoData = vehiclePhotoDataRaw;
+  }
+  // Verification documents (RC / CNIC / business docs) — same data:image/*
+  // shape and per-file cap as vehiclePhotoData, restricted to a fixed key
+  // set so clients cannot stuff arbitrary entries into the user doc. The
+  // aggregate cap mirrors the mobile codec budget (3 docs × ~90KB max
+  // each) and keeps the whole request inside the 512KB body parser.
+  let documents: Record<string, string> | undefined;
+  if (documentsRaw !== undefined && documentsRaw !== null) {
+    const allowed = new Set([
+      'registrationCertificate',
+      'cnicPhoto',
+      'businessDocument',
+    ]);
+    if (typeof documentsRaw !== 'object' || Array.isArray(documentsRaw)) {
+      throw new VendorApplicationError(
+        'VALIDATION_ERROR',
+        400,
+        'documents must be an object of data:image/* URLs.',
+      );
+    }
+    const entries = Object.entries(documentsRaw as Record<string, unknown>);
+    let total = 0;
+    const out: Record<string, string> = {};
+    for (const [key, value] of entries) {
+      if (!allowed.has(key)) {
+        throw new VendorApplicationError(
+          'VALIDATION_ERROR',
+          400,
+          `documents.${key} is not a supported document slot.`,
+        );
+      }
+      if (
+        typeof value !== 'string' ||
+        !value.startsWith('data:image/') ||
+        value.length > 400_000
+      ) {
+        throw new VendorApplicationError(
+          'VALIDATION_ERROR',
+          400,
+          `documents.${key} must be a data:image/* URL under 400KB.`,
+        );
+      }
+      total += value.length;
+      if (total > 400_000) {
+        throw new VendorApplicationError(
+          'VALIDATION_ERROR',
+          400,
+          'documents must fit under 400KB in total.',
+        );
+      }
+      out[key] = value;
+    }
+    if (entries.length > 0) {
+      documents = out;
+    }
   }
   const ref = db.collection(USERS).doc(caller.uid);
   const nowIso = now.toISOString();
@@ -530,6 +613,7 @@ export async function applyVendorApplication(
         ...(autoApprove ? { autoApproved: true } : {}),
         ...(details ? { details } : {}),
         ...(vehiclePhotoData ? { vehiclePhotoData } : {}),
+        ...(documents ? { documents } : {}),
       },
       // DEV auto-approve lands the cargo approval AND its operating role
       // in one write; production approvals resolve the role implicitly

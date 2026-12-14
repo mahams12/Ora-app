@@ -1,9 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/di/providers.dart';
 import '../../../../core/errors/failure_mapper.dart';
+import '../../../../core/notifications/ride_fcm_nudge.dart';
 import '../../../ride/domain/entities/ride.dart';
 import '../../../ride/domain/repositories/ride_repository.dart';
+import 'list_polling.dart';
 
 enum DriverMyOffersPhase { initialLoading, ready, fatalError }
 
@@ -44,14 +48,56 @@ class DriverMyOffersViewModel
   late final RideRepository _repository;
   late final FailureMapper _failures;
 
+  /// Bounded auto-refresh — offer statuses flip without local interaction
+  /// (passenger counter / selection), so pending cards must not depend on
+  /// pull-to-refresh alone.
+  late final BoundedListPoller _poller;
+  Timer? _nudgeDebounce;
+  bool _nudgePending = false;
+
   @override
   DriverMyOffersUiState build() {
     _repository = ref.watch(rideRepositoryProvider);
     _failures = ref.watch(failureMapperProvider);
+    _poller = BoundedListPoller(
+      onTick: () => _load(initial: false),
+      policy: ref.read(driverListPollingPolicyProvider),
+    );
+    ref.listen<AsyncValue<RideFcmNudge>>(fcmRideNudgeProvider, (_, next) {
+      if (next.value == null) return;
+      _onNudge();
+    });
+    ref.onDispose(() {
+      _nudgeDebounce?.cancel();
+      _poller.dispose();
+    });
     return const DriverMyOffersUiState();
   }
 
-  Future<void> loadInitial() => _load(initial: true);
+  void pausePolling() => _poller.pause();
+
+  void resumePolling() => _poller.resume();
+
+  static const Duration nudgeDebounceWindow = Duration(milliseconds: 500);
+
+  void _onNudge() {
+    if (_nudgeDebounce != null) {
+      _nudgePending = true;
+      return;
+    }
+    _nudgeDebounce = Timer(nudgeDebounceWindow, () {
+      _nudgeDebounce = null;
+      if (!_nudgePending) return;
+      _nudgePending = false;
+      unawaited(_load(initial: false));
+    });
+    unawaited(_load(initial: false));
+  }
+
+  Future<void> loadInitial() async {
+    await _load(initial: true);
+    _poller.start();
+  }
 
   Future<void> refresh() => _load(initial: false);
 

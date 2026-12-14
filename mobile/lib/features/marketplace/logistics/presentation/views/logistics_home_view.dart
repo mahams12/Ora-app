@@ -28,16 +28,6 @@ import '../../../shared/widgets/marketplace_empty_state.dart';
 class LogisticsHomeView extends ConsumerWidget {
   const LogisticsHomeView({super.key});
 
-  /// Ora Move — catalogue vehicle group → cargo category seeded in the
-  /// composer (drives pricing, backend matching and booking).
-  static const _moveCategoryByVehicleGroup = <String, String>{
-    'three_wheeler': 'move_loader',
-    'pickups': 'move_pickup',
-    'vans': 'move_van',
-    'trucks': 'move_truck',
-    'trailers': 'move_truck',
-  };
-
   void _openComposer(
     BuildContext context,
     WidgetRef ref, {
@@ -178,7 +168,7 @@ class LogisticsHomeView extends ConsumerWidget {
                           title: category.name,
                           subtitle: 'Book a delivery',
                           imageAsset: image,
-                          category: _moveCategoryByVehicleGroup[category.id],
+                          category: category.id,
                         ),
                       );
                     }, childCount: data.logistics.length),

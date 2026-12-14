@@ -164,6 +164,23 @@ class RideRepositoryImpl implements RideRepository {
   }
 
   @override
+  Future<int> updatePassengerOffer({
+    required String rideId,
+    required int amountMinor,
+    required String operationKey,
+  }) {
+    return _withNonce(
+      operationKey: operationKey,
+      isTerminalSuccess: (v) => v == amountMinor,
+      run: (nonce) => _remote.updatePassengerOffer(
+        rideId: rideId,
+        amountMinor: amountMinor,
+        context: _apiClient.newContext(idempotencyKey: nonce),
+      ),
+    );
+  }
+
+  @override
   Future<RideAssignment> selectOffer({
     required String rideId,
     required String offerId,

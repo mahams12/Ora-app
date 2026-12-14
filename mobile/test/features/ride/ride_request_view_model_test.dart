@@ -1994,6 +1994,116 @@ void main() {
       heavyCargo: true,
     );
 
+    test('vehicle group deep-link preselects merged option + mapped class', () {
+      final c = container();
+      addTearDown(c.dispose);
+      final vm = c.read(rideRequestViewModelProvider.notifier);
+
+      vm.seedServiceType('move');
+      vm.seedCategory('bikes');
+
+      final s = c.read(rideRequestViewModelProvider);
+      expect(s.categoryId, 'move_loader');
+      expect(s.moveVehicleOptionId, 'bikes');
+      expect(s.selectedMoveOptionId, 'bikes');
+    });
+
+    test('selectMoveOption switches option and mapped category', () {
+      final c = container();
+      addTearDown(c.dispose);
+      final vm = c.read(rideRequestViewModelProvider.notifier);
+
+      vm.seedServiceType('move');
+      vm.seedCategory('vans');
+      vm.selectMoveOption('move_truck');
+
+      var s = c.read(rideRequestViewModelProvider);
+      expect(s.categoryId, 'move_truck');
+      expect(s.selectedMoveOptionId, 'move_truck');
+
+      vm.selectMoveOption('trailers');
+      s = c.read(rideRequestViewModelProvider);
+      expect(s.categoryId, 'move_truck');
+      expect(s.selectedMoveOptionId, 'trailers');
+    });
+
+    group('RENEW-ORDER pickup city', () {
+      const intercityPickup = ResolvedPassengerLocation(
+        lat: 31.4504,
+        lng: 74.2728,
+        address: 'DHA Phase 5',
+        placeId: 'place-renew-pickup',
+        source: PassengerLocationSource.place,
+      );
+      const intercityDest = ResolvedPassengerLocation(
+        lat: 33.6844,
+        lng: 73.0479,
+        address: 'Islamabad',
+        placeId: 'place-renew-dest',
+        source: PassengerLocationSource.place,
+      );
+      const intercityCargo = CargoDraft(
+        shipmentType: 'intercity',
+        destinationCity: 'islamabad',
+        cargoType: 'general',
+        weightText: '500',
+        packageCountText: '3',
+        lengthText: '100',
+        widthText: '80',
+        heightText: '60',
+        description: 'Boxes',
+        senderName: 'Ali Sender',
+        senderPhone: '+923001111111',
+        receiverName: 'Bilal Receiver',
+        receiverPhone: '+923009999999',
+      );
+
+      test(
+        'restores the stored pickup city verbatim — never inferred from the destination',
+        () {
+          final c = container();
+          addTearDown(c.dispose);
+          final vm = c.read(rideRequestViewModelProvider.notifier);
+
+          vm.seedServiceType('move');
+          vm.seedMoveRenewal(
+            pickup: intercityPickup,
+            destination: intercityDest,
+            cargo: intercityCargo,
+            categoryId: 'move_truck',
+            citySlug: 'lahore',
+          );
+
+          final s = c.read(rideRequestViewModelProvider);
+          expect(s.citySlug, 'lahore');
+          expect(s.cargo.destinationCitySlug, 'islamabad');
+          expect(s.hasValidCargo, isTrue);
+        },
+      );
+
+      test(
+        'without a stored city, uninferable pickup stays null — not the destination city',
+        () {
+          final c = container();
+          addTearDown(c.dispose);
+          final vm = c.read(rideRequestViewModelProvider.notifier);
+
+          vm.seedServiceType('move');
+          vm.seedMoveRenewal(
+            pickup: intercityPickup,
+            destination: intercityDest,
+            cargo: intercityCargo,
+            categoryId: 'move_truck',
+          );
+
+          // 'DHA Phase 5' carries no city token; the old fallback inferred
+          // 'islamabad' from the destination — an always-invalid state.
+          final s = c.read(rideRequestViewModelProvider);
+          expect(s.citySlug, isNull);
+        },
+      );
+    });
+
     test('cargo gate blocks submit until the manifest is complete', () async {
       final createRide = MockCreateRideUseCase();
       final places = FakePlaceSearch(resolved: _pickupResolved);

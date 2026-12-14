@@ -7,6 +7,7 @@ import 'package:ora/core/storage/secure_storage.dart';
 import 'package:ora/features/auth/domain/entities/user_profile.dart';
 import 'package:ora/features/auth/presentation/view_models/session_user_profile.dart';
 import 'package:ora/features/ride/data/secure_ride_compose_draft_store.dart';
+import 'package:ora/features/ride/domain/models/cargo_draft.dart';
 import 'package:ora/features/ride/domain/models/resolved_passenger_location.dart';
 import 'package:ora/features/ride/domain/models/ride_compose_draft.dart';
 import 'package:ora/features/ride/domain/ports/device_location_port.dart';
@@ -377,6 +378,108 @@ void main() {
       expect(d.pickup!.source, PassengerLocationSource.gps);
       expect(d.serviceType, 'ride');
     });
+
+    test(
+      'move draft restores the cargo manifest, city, and vehicle option',
+      () async {
+        final store = _DraftStore(
+          stored: RideComposeDraft(
+            savedAtMillis:
+                DateTime.now().toUtc().millisecondsSinceEpoch,
+            categoryId: 'move_truck',
+            serviceType: 'move',
+            citySlug: 'lahore',
+            moveVehicleOptionId: 'trucks',
+            cargo: const CargoDraft(
+              shipmentType: 'intercity',
+              destinationCity: 'islamabad',
+              cargoType: 'furniture',
+              weightText: '352',
+              packageCountText: '2',
+              lengthText: '120',
+              widthText: '80',
+              heightText: '60',
+              description: 'Two sofas',
+              senderName: 'Ali Sender',
+              senderPhone: '+923001111111',
+              receiverName: 'Bilal Receiver',
+              receiverPhone: '+923009999999',
+              pickupInstructions: '3rd floor',
+              deliveryInstructions: 'Gate 2',
+              fragile: true,
+              heavyCargo: true,
+              handlingInstructions: 'Keep upright',
+              deliveryTimePreference: 'within_12h',
+              photoDataUrls: ['data:image/jpeg;base64,AAAA'],
+            ),
+            pickup: const RideComposeDraftPoint(
+              lat: 31.45,
+              lng: 74.27,
+              source: PassengerLocationSource.place,
+              confirmed: true,
+              address: 'DHA Phase 5',
+            ),
+            destination: const RideComposeDraftPoint(
+              lat: 33.68,
+              lng: 73.04,
+              source: PassengerLocationSource.place,
+              confirmed: true,
+              address: 'Islamabad',
+            ),
+          ),
+        );
+        final c = container(store: store, uid: _uid);
+        addTearDown(c.dispose);
+        final sub = c.listen(rideRequestViewModelProvider, (_, __) {});
+        addTearDown(sub.close);
+        await settle();
+
+        final s = c.read(rideRequestViewModelProvider);
+        expect(s.serviceType, 'move');
+        expect(s.categoryId, 'move_truck');
+        expect(s.selectedMoveOptionId, 'trucks');
+        // The stored pickup city wins — never re-inferred from 'Islamabad'.
+        expect(s.citySlug, 'lahore');
+        expect(s.cargo.destinationCitySlug, 'islamabad');
+        expect(s.cargo.weightText, '352');
+        expect(s.cargo.lengthText, '120');
+        expect(s.cargo.senderName, 'Ali Sender');
+        expect(s.cargo.pickupInstructions, '3rd floor');
+        expect(s.cargo.fragile, isTrue);
+        expect(s.cargo.heavyCargo, isTrue);
+        expect(s.cargo.deliveryTimePreference, 'within_12h');
+        expect(s.cargo.photoDataUrls, ['data:image/jpeg;base64,AAAA']);
+        expect(s.confirmedPickup!.address, 'DHA Phase 5');
+        expect(s.confirmedDestination!.address, 'Islamabad');
+        expect(s.hasValidCargo, isTrue);
+      },
+    );
+
+    test(
+      'manifest-only move draft still counts as content worth persisting',
+      () async {
+        final store = _DraftStore();
+        final c = container(store: store, uid: _uid);
+        addTearDown(c.dispose);
+        final sub = c.listen(rideRequestViewModelProvider, (_, __) {});
+        addTearDown(sub.close);
+        await settle();
+        final vm = c.read(rideRequestViewModelProvider.notifier);
+
+        vm.seedServiceType('move');
+        vm.updateCargo(
+          const CargoDraft(
+            cargoType: 'furniture',
+            weightText: '90',
+          ),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 900));
+
+        expect(store.writes, greaterThanOrEqualTo(1));
+        expect(store.lastWritten!.cargo!.weightText, '90');
+        expect(store.lastWritten!.cargo!.cargoType, 'furniture');
+      },
+    );
 
     test('no uid → no store interaction at all', () async {
       final store = _DraftStore(stored: freshDraft());

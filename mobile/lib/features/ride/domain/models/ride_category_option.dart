@@ -90,6 +90,22 @@ const kMoveCategoryOptions = <RideCategoryOption>[
   ),
 ];
 
+/// Ora Move — catalogue vehicle group → cargo vehicle class. Covers every
+/// group rendered by the Logistics hub (catalogue_v1.json `logistics`
+/// section). Hub tiles deep-link the group id; the request composer maps it
+/// to the backend MOVE_VEHICLES class that drives pricing, dispatch
+/// matching and the driver offer gate.
+const kMoveCategoryByVehicleGroup = <String, String>{
+  'bikes': 'move_loader',
+  'three_wheeler': 'move_loader',
+  'pickups': 'move_pickup',
+  'vans': 'move_van',
+  'trucks': 'move_truck',
+  'trailers': 'move_truck',
+  'specialized': 'move_truck',
+  'freight': 'move_truck',
+};
+
 RideCategoryOption? rideCategoryById(String? id) {
   if (id == null) return null;
   for (final c in kRideCategoryOptions) {

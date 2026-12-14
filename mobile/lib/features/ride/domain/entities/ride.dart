@@ -80,6 +80,7 @@ class Ride {
     required this.expiresAt,
     required this.createdAt,
     required this.updatedAt,
+    this.city,
     this.assignedDriverId,
     this.assignedDriverSnapshot,
     this.agreedFareMinor,
@@ -158,6 +159,11 @@ class Ride {
   final String? cancellationReason;
   final String createdAt;
   final String updatedAt;
+
+  /// Server-persisted pricing/origin city slug — for intercity move
+  /// shipments this is the authoritative pickup city (cargo.destinationCity
+  /// holds the other endpoint). Absent on rides created before city scoping.
+  final String? city;
 
   /// Ora Courier — parcel manifest (present only when
   /// [serviceType] == 'courier'). Raw server projection.

@@ -51,23 +51,32 @@ class OraStarRating extends StatelessWidget {
           );
         }
 
+        // Minimum 48px tap target — star icons are visually small, and
+        // undersized targets make off-by-one selections easy on-device.
+        final target = size + 6 < 48 ? 48.0 : size + 6;
         return Padding(
           padding: const EdgeInsets.symmetric(horizontal: 3),
           child: Semantics(
             button: true,
             selected: filled,
             label: '$starValue star${starValue == 1 ? '' : 's'}',
-            child: InkWell(
-              onTap: () {
-                HapticFeedback.selectionClick();
-                onChanged?.call(starValue);
-              },
-              customBorder: const CircleBorder(),
-              child: AnimatedScale(
-                scale: filled && starValue == value ? 1.08 : 1,
-                duration: OraMotion.select,
-                curve: OraMotion.standard,
-                child: icon,
+            child: SizedBox(
+              width: target,
+              height: target,
+              child: InkWell(
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  onChanged?.call(starValue);
+                },
+                customBorder: const CircleBorder(),
+                child: Center(
+                  child: AnimatedScale(
+                    scale: filled && starValue == value ? 1.08 : 1,
+                    duration: OraMotion.select,
+                    curve: OraMotion.standard,
+                    child: icon,
+                  ),
+                ),
               ),
             ),
           ),

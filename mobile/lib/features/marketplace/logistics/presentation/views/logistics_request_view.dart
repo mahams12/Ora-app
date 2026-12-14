@@ -34,7 +34,10 @@ import '../../../../ride/presentation/widgets/ride_map_preview.dart';
 import '../../../../ride/presentation/widgets/ride_request_shared_widgets.dart';
 import '../../../../saved_places/presentation/view_models/passenger_places_view_model.dart';
 import '../../../../saved_places/presentation/widgets/passenger_places_sections.dart';
+import '../../../catalogue/catalogue_models.dart';
+import '../../../catalogue/catalogue_provider.dart';
 import '../../../data/listing_photo_codec.dart';
+import '../widgets/center_pin_map_picker.dart';
 
 class LogisticsRequestView extends ConsumerStatefulWidget {
   const LogisticsRequestView({
@@ -60,7 +63,6 @@ class _LogisticsRequestViewState extends ConsumerState<LogisticsRequestView> {
   late final TextEditingController _pickupController;
   late final TextEditingController _destinationController;
   final ScrollController _scrollController = ScrollController();
-  bool _mapExpanded = false;
 
   @override
   void initState() {
@@ -109,11 +111,50 @@ class _LogisticsRequestViewState extends ConsumerState<LogisticsRequestView> {
     );
   }
 
+  /// Ora Move — internal vehicle classes first, then every catalogue
+  /// logistics group, so the form contains the original options PLUS the
+  /// options the hub displays (names verbatim from the catalogue).
+  static List<RideCategoryOption> _mergedVehicleOptions(
+    MarketplaceCatalogue? catalogue,
+  ) => [
+    ...kMoveCategoryOptions,
+    if (catalogue != null)
+      for (final group in catalogue.logistics)
+        RideCategoryOption(
+          id: group.id,
+          name: group.name,
+          blurb: group.blurb,
+          icon: _vehicleGroupIcon(group.id),
+        ),
+  ];
+
+  static IconData _vehicleGroupIcon(String groupId) => switch (groupId) {
+    'bikes' => Icons.two_wheeler_rounded,
+    'three_wheeler' => Icons.electric_rickshaw,
+    'pickups' => Icons.local_shipping_outlined,
+    'vans' => Icons.airport_shuttle_rounded,
+    'trucks' => Icons.local_shipping_rounded,
+    'trailers' => Icons.inventory_2_outlined,
+    'specialized' => Icons.precision_manufacturing,
+    'freight' => Icons.public,
+    _ => Icons.local_shipping_rounded,
+  };
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(rideRequestViewModelProvider);
     final vm = ref.read(rideRequestViewModelProvider.notifier);
     final placesState = ref.watch(passengerPlacesProvider);
+    final catalogue = ref.watch(catalogueProvider).valueOrNull;
+    final vehicleOptions = _mergedVehicleOptions(catalogue);
+    RideCategoryOption? selectedVehicleOption;
+    for (final option in vehicleOptions) {
+      if (option.id == state.selectedMoveOptionId) {
+        selectedVehicleOption = option;
+        break;
+      }
+    }
+    final selectedVehicle = selectedVehicleOption ?? state.selectedCategory;
 
     ref.listen(rideRequestViewModelProvider, (prev, next) {
       if (next.phase == RideRequestPhase.created && next.createdRide != null) {
@@ -177,14 +218,20 @@ class _LogisticsRequestViewState extends ConsumerState<LogisticsRequestView> {
                 : state.phase == RideRequestPhase.review
                     ? _LogisticsReviewPane(
                         state: state,
+                        vehicleName: selectedVehicle.name,
                         canSubmit: vm.canSubmitRideRequest,
                         onSubmit: vm.submit,
                         onRetryPricing: vm.retryPricing,
-                        onSelectCity: vm.setCitySlug,
                         onOfferDraftChanged: vm.setPassengerOfferDraft,
                         onEditLocations: vm.goToCompose,
                       )
-                    : _buildForm(context, state, vm, placesState),
+                    : _buildForm(
+                        context,
+                        state,
+                        vm,
+                        placesState,
+                        selectedVehicle,
+                      ),
       ),
     );
   }
@@ -194,6 +241,7 @@ class _LogisticsRequestViewState extends ConsumerState<LogisticsRequestView> {
     RideRequestUiState state,
     RideRequestViewModel vm,
     PassengerPlacesUiState placesState,
+    RideCategoryOption selectedVehicle,
   ) {
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
     return Column(
@@ -257,19 +305,15 @@ class _LogisticsRequestViewState extends ConsumerState<LogisticsRequestView> {
               ],
 
               // ── C. Vehicle type ───────────────────────────────────────
+              // Vehicle choice is primary on the Logistics screen — the form
+              // shows only that selection (go back to change it).
               _SectionCard(
                 title: 'Vehicle type',
-                subtitle: 'Choose the cargo vehicle for this shipment — all '
-                    'supported vehicle classes are listed.',
-                child: Column(
-                  children: [
-                    for (final option in kMoveCategoryOptions)
-                      _VehicleOptionRow(
-                        option: option,
-                        selected: state.selectedCategory?.id == option.id,
-                        onTap: () => vm.selectCategory(option.id),
-                      ),
-                  ],
+                subtitle: 'Chosen on the Logistics screen — go back there to '
+                    'pick a different vehicle class or group.',
+                child: _VehicleOptionRow(
+                  option: selectedVehicle,
+                  selected: true,
                 ),
               ),
               const SizedBox(height: OraSpacing.md),
@@ -371,6 +415,7 @@ class _LogisticsRequestViewState extends ConsumerState<LogisticsRequestView> {
         ),
         cargo: CargoDraft.fromApiMap(cargo),
         categoryId: ride.category,
+        citySlug: ride.city,
       );
       // Reflect the prefilled addresses in the text fields.
       _pickupController.text = ride.pickup.address ?? '';
@@ -384,6 +429,69 @@ class _LogisticsRequestViewState extends ConsumerState<LogisticsRequestView> {
         );
       }
     }
+  }
+
+  /// The next endpoint that still needs a point — pickup first.
+  static LocationField? _nextNeededField(RideRequestUiState s) {
+    if (!s.hasConfirmedPickup && s.proposedPickup == null) {
+      return LocationField.pickup;
+    }
+    if (!s.hasConfirmedDestination && s.proposedDestination == null) {
+      return LocationField.destination;
+    }
+    return null;
+  }
+
+  /// Opens the full-screen center-pin picker. [field] selects the endpoint
+  /// (defaults to the next still-needed one); its confirmed/proposed point
+  /// pre-centers the camera and prefills the picker's search field.
+  void _openCenterPinPicker([
+    LocationField? field,
+    ResolvedPassengerLocation? initial,
+  ]) {
+    final state = ref.read(rideRequestViewModelProvider);
+    final target = field ?? _nextNeededField(state) ?? LocationField.pickup;
+    initial ??= target == LocationField.pickup
+        ? (state.confirmedPickup ?? state.proposedPickup)
+        : (state.confirmedDestination ?? state.proposedDestination);
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => CenterPinMapPickerPage(
+          field: target,
+          initialLocation: initial,
+        ),
+      ),
+    );
+  }
+
+  /// "Change" on a confirmed endpoint — immediately unconfirms it and
+  /// reopens location editing in the center-pin picker: the picker starts
+  /// centered on the endpoint's current point and the search field carries
+  /// its address. The form's search text is prefilled too, so canceling
+  /// the picker leaves an honest editable state — never a stale "confirmed"
+  /// badge on a point the user intended to change. The other endpoint is
+  /// never touched.
+  void _beginEndpointEdit(LocationField field) {
+    final state = ref.read(rideRequestViewModelProvider);
+    final vm = ref.read(rideRequestViewModelProvider.notifier);
+    final isPickup = field == LocationField.pickup;
+    final location =
+        isPickup ? state.confirmedPickup : state.confirmedDestination;
+    if (location == null) return;
+    final address = (location.address ?? '').trim().isNotEmpty
+        ? location.address!
+        : location.displayLabel;
+    final controller = isPickup ? _pickupController : _destinationController;
+    controller.value = TextEditingValue(
+      text: address,
+      selection: TextSelection.collapsed(offset: address.length),
+    );
+    if (isPickup) {
+      vm.setPickupText(address);
+    } else {
+      vm.setDestinationText(address);
+    }
+    _openCenterPinPicker(field, location);
   }
 
   void _resetForm(RideRequestViewModel vm) {
@@ -400,6 +508,186 @@ class _LogisticsRequestViewState extends ConsumerState<LogisticsRequestView> {
     });
   }
 
+  /// Pickup editing block — search field + helpers + suggestions/proposal.
+  /// Rendered below the map normally; moved ABOVE the map while the
+  /// endpoint is being re-edited via its confirmed row's "Change".
+  List<Widget> _pickupEditingChildren(
+    RideRequestUiState state,
+    RideRequestViewModel vm,
+    PassengerPlacesUiState placesState,
+  ) {
+    return [
+      OraTextField(
+        controller: _pickupController,
+        label: 'Pickup',
+        hint: 'Search pickup place',
+        textInputAction: TextInputAction.next,
+        textCapitalization: TextCapitalization.words,
+        prefixIcon: Icons.radio_button_checked,
+        onChanged: vm.setPickupText,
+      ),
+      const SizedBox(height: OraSpacing.xs),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
+          onPressed: state.pickupBusy ? null : vm.useCurrentLocationForPickup,
+          icon: const Icon(Icons.my_location, size: 18),
+          label: const Text('Use current location'),
+        ),
+      ),
+      if (state.pickupBusy)
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: OraSpacing.xs),
+          child: LinearProgressIndicator(minHeight: 2),
+        ),
+      if (state.pickupLookupError != null)
+        Padding(
+          padding: const EdgeInsets.only(bottom: OraSpacing.xs),
+          child: Text(
+            state.pickupLookupError!,
+            style: OraTypography.caption(OraColors.danger),
+          ),
+        ),
+      ...state.pickupSuggestions.map(
+        (s) => OraListRow(
+          title: s.primaryText,
+          subtitle: s.secondaryText,
+          leading: const Icon(
+            Icons.place_outlined,
+            color: OraColors.tealBright,
+            size: 20,
+          ),
+          onTap: () => vm.selectPlaceSuggestion(
+            field: LocationField.pickup,
+            suggestion: s,
+          ),
+          showDivider: true,
+        ),
+      ),
+      if (!state.hasPickupText &&
+          state.proposedPickup == null &&
+          !state.hasConfirmedPickup &&
+          !state.pickupBusy) ...[
+        SavedPlacesSection(
+          places: placesState.places,
+          onSelect: (p) => vm.applySavedPlace(
+            field: LocationField.pickup,
+            place: p,
+          ),
+          onManage: (_) {},
+        ),
+        OraListRow(
+          title: 'Set pickup on map',
+          subtitle: 'Tap the map to drop the pickup pin',
+          leading: const Icon(
+            Icons.edit_location_alt_outlined,
+            color: OraColors.tealBright,
+            size: 20,
+          ),
+          onTap: () => _openCenterPinPicker(LocationField.pickup),
+          showDivider: false,
+        ),
+      ],
+      if (state.proposedPickup != null && !state.hasConfirmedPickup)
+        ProposalCard(
+          title: 'Confirm pickup',
+          location: state.proposedPickup!,
+          onConfirm: vm.confirmPickup,
+          nameUnresolved: state.pickupNameUnresolved,
+          onRetryName: vm.retryPickupNameLookup,
+          onAdjustOnMap: () => _openCenterPinPicker(LocationField.pickup),
+        ),
+    ];
+  }
+
+  /// Drop-off editing block — same contract as [_pickupEditingChildren].
+  List<Widget> _destinationEditingChildren(
+    RideRequestUiState state,
+    RideRequestViewModel vm,
+    PassengerPlacesUiState placesState,
+  ) {
+    return [
+      OraTextField(
+        controller: _destinationController,
+        label: 'Drop-off',
+        hint: 'Search drop-off place',
+        textInputAction: TextInputAction.done,
+        textCapitalization: TextCapitalization.words,
+        prefixIcon: Icons.location_on_outlined,
+        onChanged: vm.setDestinationText,
+      ),
+      if (state.destinationBusy)
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: OraSpacing.xs),
+          child: LinearProgressIndicator(minHeight: 2),
+        ),
+      if (state.destinationLookupError != null)
+        Padding(
+          padding: const EdgeInsets.only(
+            top: OraSpacing.xs,
+            bottom: OraSpacing.xs,
+          ),
+          child: Text(
+            state.destinationLookupError!,
+            style: OraTypography.caption(OraColors.danger),
+          ),
+        ),
+      ...state.destinationSuggestions.map(
+        (s) => OraListRow(
+          title: s.primaryText,
+          subtitle: s.secondaryText,
+          leading: const Icon(
+            Icons.flag_outlined,
+            color: OraColors.primary,
+            size: 20,
+          ),
+          onTap: () => vm.selectPlaceSuggestion(
+            field: LocationField.destination,
+            suggestion: s,
+          ),
+          showDivider: true,
+        ),
+      ),
+      if (!state.hasDestinationText &&
+          state.proposedDestination == null &&
+          !state.hasConfirmedDestination &&
+          !state.destinationBusy) ...[
+        SavedPlacesSection(
+          places: placesState.places,
+          onSelect: (p) => vm.applySavedPlace(
+            field: LocationField.destination,
+            place: p,
+          ),
+          onManage: (_) {},
+        ),
+        RecentDestinationsSection(
+          recents: placesState.recents,
+          onSelect: vm.applyRecentDestination,
+        ),
+        OraListRow(
+          title: 'Set drop-off on map',
+          subtitle: 'Tap the map to drop the drop-off pin',
+          leading: const Icon(
+            Icons.edit_location_alt_outlined,
+            color: OraColors.tealBright,
+            size: 20,
+          ),
+          onTap: () => _openCenterPinPicker(LocationField.destination),
+          showDivider: false,
+        ),
+      ],
+      if (state.proposedDestination != null && !state.hasConfirmedDestination)
+        ProposalCard(
+          title: 'Confirm drop-off',
+          location: state.proposedDestination!,
+          onConfirm: vm.confirmDestination,
+          nameUnresolved: state.destinationNameUnresolved,
+          onRetryName: vm.retryDestinationNameLookup,
+          onAdjustOnMap: () => _openCenterPinPicker(LocationField.destination),
+        ),
+    ];
+  }
+
   Widget _buildLocationSection(
     RideRequestUiState state,
     RideRequestViewModel vm,
@@ -408,35 +696,39 @@ class _LogisticsRequestViewState extends ConsumerState<LogisticsRequestView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Inline collapsible map — preserves the pin-entry/adjust flow
-        // without the map-as-background layout.
+        // Inline preview strip — the expand control opens the center-pin
+        // picker for the next needed endpoint. The shared widget's compact
+        // chrome button is hidden (onExpand: null) and replaced by a
+        // logistics-owned 48dp button pinned fully inside the clip rect —
+        // never clipped and a comfortable touch target. The built-in
+        // right-side control column (~148dp) cannot fit this 140dp strip —
+        // its top buttons clipped into a stray semicircle and overlapped
+        // the expand button — so it is hidden here; it remains on the
+        // full-screen map.
         ClipRRect(
           borderRadius: BorderRadius.circular(OraRadius.md),
-          child: RideMapPreview(
-            model: RideMapPreviewModel.fromRideRequest(
-              confirmedPickup: state.confirmedPickup,
-              confirmedDestination: state.confirmedDestination,
-              proposedPickup: state.proposedPickup,
-              proposedDestination: state.proposedDestination,
-              pricingStatus: state.pricingStatus,
-              pricingEstimate: state.pricingEstimate,
-              hasUsablePricing: state.hasUsablePricing,
-            ),
-            height: _mapExpanded ? 360 : 140,
-            isExpanded: _mapExpanded,
-            onExpand: () => setState(() => _mapExpanded = true),
-            onCollapse: () => setState(() => _mapExpanded = false),
-            onBack: () => setState(() => _mapExpanded = false),
-            pinAdjustLabel: switch (state.pinAdjustTarget) {
-              LocationField.pickup => 'pickup',
-              LocationField.destination => 'destination',
-              null => null,
-            },
-            onMapPointSelected: (lat, lng) {
-              vm.setPinFromMapTap(lat, lng);
-              setState(() => _mapExpanded = false);
-            },
-            onCancelPinAdjust: () => setState(() => _mapExpanded = false),
+          child: Stack(
+            children: [
+              RideMapPreview(
+                model: RideMapPreviewModel.fromRideRequest(
+                  confirmedPickup: state.confirmedPickup,
+                  confirmedDestination: state.confirmedDestination,
+                  proposedPickup: state.proposedPickup,
+                  proposedDestination: state.proposedDestination,
+                  pricingStatus: state.pricingStatus,
+                  pricingEstimate: state.pricingEstimate,
+                  hasUsablePricing: state.hasUsablePricing,
+                ),
+                height: 140,
+                showMapControls: false,
+              ),
+              Positioned(
+                top: OraSpacing.xs,
+                right: OraSpacing.xs,
+                child:
+                    _ExpandMapButton(onTap: () => _openCenterPinPicker()),
+              ),
+            ],
           ),
         ),
         const SizedBox(height: OraSpacing.sm),
@@ -449,7 +741,7 @@ class _LogisticsRequestViewState extends ConsumerState<LogisticsRequestView> {
             location: state.confirmedPickup!,
             icon: Icons.radio_button_checked,
             iconColor: OraColors.tealBright,
-            onChange: () => vm.startPinAdjust(LocationField.pickup),
+            onChange: () => _beginEndpointEdit(LocationField.pickup),
           ),
         if (state.hasConfirmedDestination)
           _ConfirmedLocationRow(
@@ -457,181 +749,12 @@ class _LogisticsRequestViewState extends ConsumerState<LogisticsRequestView> {
             location: state.confirmedDestination!,
             icon: Icons.location_on_outlined,
             iconColor: OraColors.primary,
-            onChange: () => vm.startPinAdjust(LocationField.destination),
+            onChange: () => _beginEndpointEdit(LocationField.destination),
           ),
 
-        OraTextField(
-          controller: _pickupController,
-          label: 'Pickup',
-          hint: 'Search pickup place',
-          textInputAction: TextInputAction.next,
-          textCapitalization: TextCapitalization.words,
-          prefixIcon: Icons.radio_button_checked,
-          onChanged: vm.setPickupText,
-        ),
-        const SizedBox(height: OraSpacing.xs),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton.icon(
-            onPressed: state.pickupBusy ? null : vm.useCurrentLocationForPickup,
-            icon: const Icon(Icons.my_location, size: 18),
-            label: const Text('Use current location'),
-          ),
-        ),
-        if (state.pickupBusy)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: OraSpacing.xs),
-            child: LinearProgressIndicator(minHeight: 2),
-          ),
-        if (state.pickupLookupError != null)
-          Padding(
-            padding: const EdgeInsets.only(bottom: OraSpacing.xs),
-            child: Text(
-              state.pickupLookupError!,
-              style: OraTypography.caption(OraColors.danger),
-            ),
-          ),
-        ...state.pickupSuggestions.map(
-          (s) => OraListRow(
-            title: s.primaryText,
-            subtitle: s.secondaryText,
-            leading: const Icon(
-              Icons.place_outlined,
-              color: OraColors.tealBright,
-              size: 20,
-            ),
-            onTap: () => vm.selectPlaceSuggestion(
-              field: LocationField.pickup,
-              suggestion: s,
-            ),
-            showDivider: true,
-          ),
-        ),
-        if (!state.hasPickupText &&
-            state.proposedPickup == null &&
-            !state.hasConfirmedPickup &&
-            !state.pickupBusy) ...[
-          SavedPlacesSection(
-            places: placesState.places,
-            onSelect: (p) => vm.applySavedPlace(
-              field: LocationField.pickup,
-              place: p,
-            ),
-            onManage: (_) {},
-          ),
-          OraListRow(
-            title: 'Set pickup on map',
-            subtitle: 'Tap the map to drop the pickup pin',
-            leading: const Icon(
-              Icons.edit_location_alt_outlined,
-              color: OraColors.tealBright,
-              size: 20,
-            ),
-            onTap: () {
-              vm.startPinAdjust(LocationField.pickup);
-              setState(() => _mapExpanded = true);
-            },
-            showDivider: false,
-          ),
-        ],
-        if (state.proposedPickup != null && !state.hasConfirmedPickup)
-          ProposalCard(
-            title: 'Confirm pickup',
-            location: state.proposedPickup!,
-            onConfirm: vm.confirmPickup,
-            nameUnresolved: state.pickupNameUnresolved,
-            onRetryName: vm.retryPickupNameLookup,
-            onAdjustOnMap: () {
-              vm.startPinAdjust(LocationField.pickup);
-              setState(() => _mapExpanded = true);
-            },
-          ),
+        ..._pickupEditingChildren(state, vm, placesState),
         const SizedBox(height: OraSpacing.sm),
-
-        OraTextField(
-          controller: _destinationController,
-          label: 'Drop-off',
-          hint: 'Search drop-off place',
-          textInputAction: TextInputAction.done,
-          textCapitalization: TextCapitalization.words,
-          prefixIcon: Icons.location_on_outlined,
-          onChanged: vm.setDestinationText,
-        ),
-        if (state.destinationBusy)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: OraSpacing.xs),
-            child: LinearProgressIndicator(minHeight: 2),
-          ),
-        if (state.destinationLookupError != null)
-          Padding(
-            padding: const EdgeInsets.only(
-              top: OraSpacing.xs,
-              bottom: OraSpacing.xs,
-            ),
-            child: Text(
-              state.destinationLookupError!,
-              style: OraTypography.caption(OraColors.danger),
-            ),
-          ),
-        ...state.destinationSuggestions.map(
-          (s) => OraListRow(
-            title: s.primaryText,
-            subtitle: s.secondaryText,
-            leading: const Icon(
-              Icons.flag_outlined,
-              color: OraColors.primary,
-              size: 20,
-            ),
-            onTap: () => vm.selectPlaceSuggestion(
-              field: LocationField.destination,
-              suggestion: s,
-            ),
-            showDivider: true,
-          ),
-        ),
-        if (!state.hasDestinationText &&
-            state.proposedDestination == null &&
-            !state.hasConfirmedDestination &&
-            !state.destinationBusy) ...[
-          SavedPlacesSection(
-            places: placesState.places,
-            onSelect: (p) => vm.applySavedPlace(
-              field: LocationField.destination,
-              place: p,
-            ),
-            onManage: (_) {},
-          ),
-          RecentDestinationsSection(
-            recents: placesState.recents,
-            onSelect: vm.applyRecentDestination,
-          ),
-          OraListRow(
-            title: 'Set drop-off on map',
-            subtitle: 'Tap the map to drop the drop-off pin',
-            leading: const Icon(
-              Icons.edit_location_alt_outlined,
-              color: OraColors.tealBright,
-              size: 20,
-            ),
-            onTap: () {
-              vm.startPinAdjust(LocationField.destination);
-              setState(() => _mapExpanded = true);
-            },
-            showDivider: false,
-          ),
-        ],
-        if (state.proposedDestination != null && !state.hasConfirmedDestination)
-          ProposalCard(
-            title: 'Confirm drop-off',
-            location: state.proposedDestination!,
-            onConfirm: vm.confirmDestination,
-            nameUnresolved: state.destinationNameUnresolved,
-            onRetryName: vm.retryDestinationNameLookup,
-            onAdjustOnMap: () {
-              vm.startPinAdjust(LocationField.destination);
-              setState(() => _mapExpanded = true);
-            },
-          ),
+        ..._destinationEditingChildren(state, vm, placesState),
       ],
     );
   }
@@ -964,19 +1087,22 @@ class _PhotoAddTile extends StatelessWidget {
 class _LogisticsReviewPane extends StatelessWidget {
   const _LogisticsReviewPane({
     required this.state,
+    required this.vehicleName,
     required this.canSubmit,
     required this.onSubmit,
     required this.onRetryPricing,
-    required this.onSelectCity,
     required this.onOfferDraftChanged,
     required this.onEditLocations,
   });
 
   final RideRequestUiState state;
+
+  /// Display name of the selected merged Vehicle-type option (internal
+  /// class or external catalogue group); falls back to the category name.
+  final String? vehicleName;
   final bool canSubmit;
   final VoidCallback onSubmit;
   final VoidCallback onRetryPricing;
-  final ValueChanged<String> onSelectCity;
   final ValueChanged<String> onOfferDraftChanged;
   final VoidCallback onEditLocations;
 
@@ -1025,14 +1151,13 @@ class _LogisticsReviewPane extends StatelessWidget {
                 onTap: onEditLocations,
                 showDivider: false,
               ),
-              if (state.selectedCategory != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: OraSpacing.xs),
-                  child: Text(
-                    'Vehicle: ${state.selectedCategory!.name}',
-                    style: OraTypography.body(OraColors.textSecondary),
-                  ),
+              Padding(
+                padding: const EdgeInsets.only(top: OraSpacing.xs),
+                child: Text(
+                  'Vehicle: ${vehicleName ?? state.selectedCategory.name}',
+                  style: OraTypography.body(OraColors.textSecondary),
                 ),
+              ),
             ],
           ),
         ),
@@ -1041,12 +1166,6 @@ class _LogisticsReviewPane extends StatelessWidget {
           state: state,
           onRetry: onRetryPricing,
           onOfferDraftChanged: onOfferDraftChanged,
-        ),
-        const SizedBox(height: OraSpacing.md),
-        CityRow(
-          citySlug: state.citySlug,
-          title: state.cargo.isIntercity ? 'Pickup city' : 'City',
-          onSelectCity: onSelectCity,
         ),
             ],
           ),
@@ -1141,16 +1260,13 @@ class _ConfirmedLocationRow extends StatelessWidget {
 
 /// Vehicle class selector row — full-width, icon + name + blurb, so every
 /// supported backend category is visibly present (no ambiguous tiny chips).
+/// Ora Move — vehicle choice is primary on the Logistics screen, so the
+/// form's Vehicle-type rows are display-only (no tap target).
 class _VehicleOptionRow extends StatelessWidget {
-  const _VehicleOptionRow({
-    required this.option,
-    required this.selected,
-    required this.onTap,
-  });
+  const _VehicleOptionRow({required this.option, required this.selected});
 
   final RideCategoryOption option;
   final bool selected;
-  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -1161,49 +1277,45 @@ class _VehicleOptionRow extends StatelessWidget {
             ? OraColors.primary.withValues(alpha: 0.12)
             : OraColors.surfaceElevated,
         borderRadius: BorderRadius.circular(OraRadius.md),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(OraRadius.md),
-          child: Container(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(OraRadius.md),
-              border: Border.all(
-                color: selected ? OraColors.primary : OraColors.border,
-                width: selected ? 1.6 : 1,
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(OraRadius.md),
+            border: Border.all(
+              color: selected ? OraColors.primary : OraColors.border,
+              width: selected ? 1.6 : 1,
+            ),
+          ),
+          padding: const EdgeInsets.symmetric(
+            horizontal: OraSpacing.sm,
+            vertical: OraSpacing.sm,
+          ),
+          child: Row(
+            children: [
+              Icon(
+                option.icon,
+                size: 24,
+                color: selected ? OraColors.primary : OraColors.textSecondary,
               ),
-            ),
-            padding: const EdgeInsets.symmetric(
-              horizontal: OraSpacing.sm,
-              vertical: OraSpacing.sm,
-            ),
-            child: Row(
-              children: [
-                Icon(
-                  option.icon,
-                  size: 24,
-                  color: selected ? OraColors.primary : OraColors.textSecondary,
+              const SizedBox(width: OraSpacing.sm),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      option.name,
+                      style: OraTypography.body(OraColors.textPrimary)
+                          .copyWith(fontWeight: FontWeight.w700),
+                    ),
+                    Text(
+                      option.blurb,
+                      style: OraTypography.caption(OraColors.textSecondary),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: OraSpacing.sm),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        option.name,
-                        style: OraTypography.body(OraColors.textPrimary)
-                            .copyWith(fontWeight: FontWeight.w700),
-                      ),
-                      Text(
-                        option.blurb,
-                        style: OraTypography.caption(OraColors.textSecondary),
-                      ),
-                    ],
-                  ),
-                ),
-                if (selected)
-                  const Icon(Icons.check_circle, color: OraColors.primary, size: 20),
-              ],
-            ),
+              ),
+              if (selected)
+                const Icon(Icons.check_circle, color: OraColors.primary, size: 20),
+            ],
           ),
         ),
       ),
@@ -1211,3 +1323,35 @@ class _VehicleOptionRow extends StatelessWidget {
   }
 }
 
+/// Logistics-owned expand control for the inline map strip — pinned inside
+/// the map's clip rect at top:8/right:8 so the full circle is always visible
+/// (the shared chrome button is 44dp and could graze the rounded corner).
+/// Sized to the 48dp minimum touch target with a clear expand glyph.
+class _ExpandMapButton extends StatelessWidget {
+  const _ExpandMapButton({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: OraColors.surface,
+      shape: const CircleBorder(),
+      elevation: 3,
+      shadowColor: OraColors.shadow,
+      child: InkWell(
+        onTap: onTap,
+        customBorder: const CircleBorder(),
+        child: const SizedBox(
+          width: 48,
+          height: 48,
+          child: Icon(
+            Icons.open_in_full_rounded,
+            size: 22,
+            color: OraColors.textPrimary,
+          ),
+        ),
+      ),
+    );
+  }
+}

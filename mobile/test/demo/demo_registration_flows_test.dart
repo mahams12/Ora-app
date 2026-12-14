@@ -92,7 +92,13 @@ Future<void> _tapKey(WidgetTester tester, String key) async {
 
 Future<void> _submit(WidgetTester tester) async {
   final button = find.text('Submit Registration');
-  await tester.ensureVisible(button);
+  // The footer lives inside the form's lazy ListView — it must be scrolled
+  // into the cache extent before it is built.
+  await tester.scrollUntilVisible(
+    button,
+    300,
+    scrollable: find.byType(Scrollable).first,
+  );
   await _settle(tester);
   await tester.tap(button);
   await _settle(tester);

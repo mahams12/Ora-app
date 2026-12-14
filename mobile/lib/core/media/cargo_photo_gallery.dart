@@ -135,12 +135,17 @@ class _CargoPhotoFullScreenState extends State<_CargoPhotoFullScreen> {
         controller: _controller,
         itemCount: widget.photos.length,
         onPageChanged: (i) => setState(() => _index = i),
-        itemBuilder: (context, index) => InteractiveViewer(
-          maxScale: 4,
-          child: Center(
-            child: AdaptiveImage(
-              url: widget.photos[index],
-              fit: BoxFit.contain,
+        itemBuilder: (context, index) => LayoutBuilder(
+          builder: (context, constraints) => InteractiveViewer(
+            maxScale: 4,
+            child: SizedBox(
+              width: constraints.maxWidth,
+              height: constraints.maxHeight,
+              child: AdaptiveImage(
+                url: widget.photos[index],
+                width: constraints.maxWidth,
+                height: constraints.maxHeight,
+                fit: BoxFit.contain,
               loadingBuilder: (context, child, progress) {
                 if (progress == null) return child;
                 return const Center(
@@ -151,6 +156,7 @@ class _CargoPhotoFullScreenState extends State<_CargoPhotoFullScreen> {
                 Icons.broken_image_outlined,
                 color: Colors.white54,
                 size: 64,
+                ),
               ),
             ),
           ),

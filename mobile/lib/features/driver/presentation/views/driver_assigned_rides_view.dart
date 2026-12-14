@@ -60,14 +60,22 @@ class DriverAssignedRidesView extends ConsumerStatefulWidget {
 enum _BookingTab { offers, active, completed }
 
 class _DriverAssignedRidesViewState
-    extends ConsumerState<DriverAssignedRidesView> {
+    extends ConsumerState<DriverAssignedRidesView>
+    with WidgetsBindingObserver {
   bool _initialLoadRequested = false;
   _BookingTab _tab = _BookingTab.active;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _maybeLoadInitial();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
   }
 
   @override
@@ -75,6 +83,26 @@ class _DriverAssignedRidesViewState
     super.didUpdateWidget(oldWidget);
     if (widget.active && !oldWidget.active) {
       _maybeLoadInitial();
+    }
+  }
+
+  /// Battery guard — jobs + offers lists pause their bounded loops while
+  /// backgrounded and resync once on resume (covers stale post-restore
+  /// screens without an FCM dependency).
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final jobs = ref.read(driverAssignedRidesViewModelProvider.notifier);
+    final myOffers = ref.read(driverMyOffersViewModelProvider.notifier);
+    switch (state) {
+      case AppLifecycleState.resumed:
+        jobs.resumePolling();
+        myOffers.resumePolling();
+      case AppLifecycleState.inactive:
+      case AppLifecycleState.paused:
+      case AppLifecycleState.hidden:
+      case AppLifecycleState.detached:
+        jobs.pausePolling();
+        myOffers.pausePolling();
     }
   }
 

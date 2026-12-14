@@ -14,6 +14,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../../app/di/providers.dart';
 import '../../../../../core/errors/failure_mapper.dart';
 import '../../../../../core/notifications/ride_fcm_nudge.dart';
+import '../../../../driver/presentation/view_models/list_polling.dart';
 import '../../../../ride/domain/entities/ride.dart';
 import '../../../../ride/domain/repositories/ride_repository.dart';
 import '../../../../ride/domain/use_cases/ride_use_cases.dart';
@@ -113,22 +114,22 @@ class LogisticsRequestsViewModel
   late final ListRidesUseCase _listRides;
   late final RideRepository _deleter;
   late final FailureMapper _failures;
+  late final BoundedListPoller _poller;
 
-  Timer? _pollTimer;
   Timer? _nudgeDebounce;
   bool _refreshInFlight = false;
   bool _disposed = false;
   int _requestSeq = 0;
-
-  /// Bounded fallback polling while the screen is visible — FCM nudges are
-  /// the fast path, this is the honest recovery when pushes are dropped.
-  static const _pollInterval = Duration(seconds: 20);
 
   @override
   LogisticsRequestsUiState build() {
     _listRides = ref.read(listRidesUseCaseProvider);
     _deleter = ref.read(rideRepositoryProvider);
     _failures = ref.read(failureMapperProvider);
+    _poller = BoundedListPoller(
+      onTick: () => refresh(),
+      policy: ref.read(driverListPollingPolicyProvider),
+    );
 
     // NOTIF-RIDE-NUDGE: any ride-state push refreshes the list — a new offer
     // on an active request or a state change lands without manual refresh.
@@ -139,8 +140,8 @@ class LogisticsRequestsViewModel
 
     ref.onDispose(() {
       _disposed = true;
-      _pollTimer?.cancel();
       _nudgeDebounce?.cancel();
+      _poller.dispose();
     });
 
     Future.microtask(() {
@@ -149,20 +150,15 @@ class LogisticsRequestsViewModel
     return const LogisticsRequestsUiState();
   }
 
+  void pausePolling() => _poller.pause();
+
+  void resumePolling() => _poller.resume();
+
   void _onNudge() {
     // Debounce bursts (several events can arrive together).
     _nudgeDebounce?.cancel();
     _nudgeDebounce = Timer(const Duration(milliseconds: 400), () {
       if (!_disposed) unawaited(refresh());
-    });
-  }
-
-  void _schedulePoll() {
-    _pollTimer?.cancel();
-    _pollTimer = Timer(_pollInterval, () {
-      if (_disposed) return;
-      unawaited(refresh());
-      _schedulePoll();
     });
   }
 
@@ -174,7 +170,7 @@ class LogisticsRequestsViewModel
       clearError: true,
     );
     await _fetch(seq);
-    _schedulePoll();
+    _poller.start();
   }
 
   Future<void> refresh() async {

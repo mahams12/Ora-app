@@ -220,6 +220,24 @@ class RideRemoteDataSource {
     return _parseOffer(_unwrapData(response.data));
   }
 
+  /// Passenger counter-offer — updates passengerOfferMinor within the
+  /// pricing-snapshot bounds. Partners can then accept the new price or
+  /// re-counter through the existing offer protocol.
+  Future<int> updatePassengerOffer({
+    required String rideId,
+    required int amountMinor,
+    required RequestContext context,
+  }) async {
+    final response = await _apiClient.post<Map<String, dynamic>>(
+      '/rides/$rideId/passenger-offer',
+      data: {'amountMinor': amountMinor},
+      context: context,
+      idempotent: true,
+    );
+    final data = _unwrapData(response.data);
+    return data['passengerOfferMinor'] as int;
+  }
+
   Future<RideAssignment> selectOffer({
     required String rideId,
     required String offerId,
@@ -692,6 +710,7 @@ class RideRemoteDataSource {
       requestVersion: json['requestVersion'] as int,
       category: json['category'] as String,
       serviceType: json['serviceType'] as String,
+      city: json['city'] as String?,
       pickup: _parseLatLng(Map<Object?, Object?>.from(json['pickup'] as Map)),
       destination: _parseLatLng(
         Map<Object?, Object?>.from(json['destination'] as Map),

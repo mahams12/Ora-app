@@ -203,6 +203,7 @@ class AuthRepositoryImpl implements AuthRepository {
     required String type,
     Map<String, dynamic>? details,
     String? vehiclePhotoData,
+    Map<String, String>? documents,
   }) async {
     final context = _apiClient.newContext(
       operationId: 'vendor_application',
@@ -212,6 +213,7 @@ class AuthRepositoryImpl implements AuthRepository {
       type: type,
       details: details,
       vehiclePhotoData: vehiclePhotoData,
+      documents: documents,
       context: context,
     );
     return model.toDomain();

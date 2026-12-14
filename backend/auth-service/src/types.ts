@@ -8,6 +8,13 @@ export interface VendorApplication {
   status: VendorStatus;
   submittedAt: string;
   reviewedAt?: string;
+  /**
+   * Keys of the verification documents on file (e.g. 'cnicPhoto',
+   * 'registrationCertificate', 'businessDocument') — names only; the
+   * data:image/* payloads stay on the user doc and are never echoed in
+   * the profile payload.
+   */
+  documents?: string[];
 }
 
 /**

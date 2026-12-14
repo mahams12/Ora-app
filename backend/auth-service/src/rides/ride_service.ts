@@ -35,9 +35,11 @@ import {
 } from './state_machine';
 import type { TripLocationRtdb } from '../rtdb/types';
 import {
+  assertWalletEligibleInsideTx,
   chargeCommissionInsideTx,
   walletCommissionBpsInsideTx,
 } from '../wallet/wallet';
+import { WalletError } from '../wallet/types';
 import type { LocationStreamStore } from '../location/stream_store';
 import { NullTripLocationRtdb } from '../rtdb/admin_trip_location_rtdb';
 import {
@@ -1585,6 +1587,19 @@ function cargoApplicationVehiclePhotoFn(
   return (cargo as Record<string, unknown>)['vehiclePhotoData'] ?? null;
 }
 
+/** Reads vendorApplications.cargo.details — logistics partner vehicle facts. */
+function cargoApplicationDetailsFn(
+  userDoc: Record<string, unknown> | null,
+): Record<string, unknown> | null {
+  const apps = userDoc?.['vendorApplications'];
+  if (apps == null || typeof apps !== 'object') return null;
+  const cargo = (apps as Record<string, unknown>)['cargo'];
+  if (cargo == null || typeof cargo !== 'object') return null;
+  const details = (cargo as Record<string, unknown>)['details'];
+  if (details == null || typeof details !== 'object') return null;
+  return details as Record<string, unknown>;
+}
+
 export class RideService {
   private readonly tripLocationRtdb: TripLocationRtdb;
   private readonly streamStore: LocationStreamStore | null;
@@ -2531,6 +2546,57 @@ export class RideService {
       };
     }
 
+    // Logistics partners never hold a driver-onboarding vehicle record —
+    // their registered vehicle facts live on the cargo vendor application.
+    // Fill only missing fields; onboarding data stays authoritative.
+    const cargoDetails = cargoApplicationDetailsFn(userDoc);
+    if (cargoDetails != null) {
+      const str = (v: unknown): string | null =>
+        typeof v === 'string' && v.trim().length > 0 ? v.trim() : null;
+      const cargoMake = str(cargoDetails['vehicleMake']);
+      // Registration number — the cargo registration form collects it as
+      // 'registrationNumber'; older seeds may use 'plateNumber'.
+      const cargoPlate =
+        str(cargoDetails['registrationNumber']) ?? str(cargoDetails['plateNumber']);
+      const cargoType = str(cargoDetails['vehicleType']);
+      const cargoModel = str(cargoDetails['vehicleModel']);
+      const cargoYearRaw = cargoDetails['vehicleYear'];
+      const cargoYear =
+        typeof cargoYearRaw === 'number'
+          ? cargoYearRaw
+          : typeof cargoYearRaw === 'string' && /^\d{4}$/.test(cargoYearRaw.trim())
+            ? Number.parseInt(cargoYearRaw.trim(), 10)
+            : null;
+      // Load capacity — the cargo registration form collects it as
+      // 'loadCapacity'; older seeds may use 'vehicleCapacity'.
+      const cargoCapacity =
+        str(cargoDetails['loadCapacity']) ?? str(cargoDetails['vehicleCapacity']);
+      const cargoColour =
+        str(cargoDetails['vehicleColour']) ?? str(cargoDetails['vehicleColor']);
+      if (
+        vehicle == null &&
+        (cargoMake != null || cargoPlate != null || cargoType != null)
+      ) {
+        vehicle = {
+          category: null,
+          make: null,
+          model: null,
+          year: null,
+          color: null,
+          plateNumber: null,
+        };
+      }
+      if (vehicle != null) {
+        if (vehicle['make'] == null) vehicle['make'] = cargoMake;
+        if (vehicle['plateNumber'] == null) vehicle['plateNumber'] = cargoPlate;
+        if (vehicle['category'] == null) vehicle['category'] = cargoType;
+        if (vehicle['model'] == null) vehicle['model'] = cargoModel;
+        if (vehicle['year'] == null) vehicle['year'] = cargoYear;
+        if (vehicle['capacity'] == null) vehicle['capacity'] = cargoCapacity;
+        if (vehicle['color'] == null) vehicle['color'] = cargoColour;
+      }
+    }
+
     const stringOrNull = (value: unknown): string | null =>
       typeof value === 'string' && value.trim().length > 0
         ? value.trim()
@@ -2687,6 +2753,19 @@ export class RideService {
         // before vehicle/busy gates so cross-pool actors always get the
         // eligibility error.
         assertCanServeServiceType(actor, ride.serviceType);
+
+        // Shared-wallet eligibility — an open-discovery offer is a new
+        // accept, so it must not bypass the negative-balance gate the
+        // invite path enforces (invite_service.ts). Settlement itself is
+        // never blocked.
+        try {
+          await assertWalletEligibleInsideTx(this.db, tx, input.caller.uid);
+        } catch (e) {
+          if (e instanceof WalletError) {
+            throw new RideDomainError(e.code, e.httpStatus, e.message);
+          }
+          throw e;
+        }
 
         // Ora Courier — sender-requested vehicle class is authoritative and
         // checked before the busy gate: a driver who can never do this job
@@ -2886,6 +2965,196 @@ export class RideService {
     }
 
     return { httpStatus: 201, body: responseBody };
+  }
+
+  /**
+   * Passenger counter-offer — updates passengerOfferMinor on an open,
+   * unassigned ride. This is the passenger side of price negotiation: the
+   * marketplace protocol already lets a partner ACCEPT the passenger's
+   * price (PASSENGER_PRICE_ACCEPTED validates against passengerOfferMinor
+   * at offer time) or re-counter (DRIVER_COUNTEROFFER), so updating the
+   * passenger price completes the negotiation loop with no new offer types
+   * or collections. requestVersion is deliberately NOT bumped — pending
+   * partner offers stay valid (the passenger may still accept one). Amount
+   * is bound-checked against the same pricing snapshot partners use.
+   */
+  async updatePassengerOffer(input: {
+    caller: AuthenticatedCaller;
+    rideId: string;
+    body: unknown;
+    idempotencyKeyHeader: string | undefined;
+    correlationId: string;
+  }): Promise<{ httpStatus: number; body: unknown }> {
+    const idempotencyKey = requireIdempotencyKey(input.idempotencyKeyHeader);
+    const body = rejectUnknownKeys(
+      input.body,
+      new Set(['amountMinor']),
+    );
+    const requestHash = hashRequest({
+      op: 'ride.passenger_offer.update',
+      rideId: input.rideId,
+      ...body,
+    });
+    const replay = await readIdempotencyReplay(
+      this.db,
+      idempotencyKey,
+      requestHash,
+      input.caller.uid,
+    );
+    if (replay) {
+      return { httpStatus: replay.httpStatus, body: replay.body };
+    }
+
+    const amountMinor = assertPositiveIntegerMinor(
+      body.amountMinor,
+      'amountMinor',
+    );
+    const now = new Date();
+    const nowIso = now.toISOString();
+    let responseBody: unknown;
+
+    try {
+      await this.db.runTransaction(async (tx) => {
+        const idemRef = this.db.collection(IDEM).doc(idempotencyKey);
+        const idemSnap = await tx.get(idemRef);
+        if (idemSnap.exists) {
+          const replayInTxn = assertIdempotencyRecord(
+            idemSnap.data() as {
+              requestHash: string;
+              actorId?: string;
+              responseSnapshot?: { httpStatus: number; body: unknown };
+            },
+            requestHash,
+            input.caller.uid,
+          );
+          if (replayInTxn) throw replayInTxn;
+        }
+
+        const rideRef = this.db.collection(RIDES).doc(input.rideId);
+        const rideSnap = await tx.get(rideRef);
+        if (!rideSnap.exists) {
+          throw new RideDomainError('RIDE_NOT_FOUND', 404, 'Ride not found.');
+        }
+        const ride = rideSnap.data() as RideDoc;
+        if (ride.passengerId !== input.caller.uid) {
+          throw new RideDomainError(
+            'FORBIDDEN',
+            403,
+            'Only the ride passenger may counter-offer.',
+          );
+        }
+        assertOfferable(ride.state);
+        if (ride.assignedDriverId) {
+          throw new RideDomainError(
+            'ALREADY_ASSIGNED',
+            409,
+            'Ride already has an assigned driver.',
+          );
+        }
+        if (Date.parse(ride.expiresAt) <= now.getTime()) {
+          throw new RideDomainError(
+            'STATE_CONFLICT',
+            409,
+            'Ride offer window has expired.',
+          );
+        }
+
+        // Same pricing bounds partners are held to — a counter outside the
+        // snapshot bounds is rejected, never clamped silently.
+        const pricingRef = this.db
+          .collection('pricingSnapshots')
+          .doc(ride.pricingSnapshotId);
+        const pricingSnap = await tx.get(pricingRef);
+        if (!pricingSnap.exists) {
+          throw new RideDomainError(
+            'PRICING_SNAPSHOT_EXPIRED',
+            422,
+            'Pricing snapshot not found or expired.',
+          );
+        }
+        const snapshot = pricingSnap.data() as {
+          offerBoundMinMinor: number;
+          offerBoundMaxMinor: number;
+          currency: string;
+          expiresAt: string;
+        };
+        if (Date.parse(snapshot.expiresAt) <= now.getTime()) {
+          throw new RideDomainError(
+            'PRICING_SNAPSHOT_EXPIRED',
+            422,
+            'Pricing snapshot has expired.',
+          );
+        }
+        assertOfferWithinBounds(amountMinor, {
+          snapshotId: ride.pricingSnapshotId,
+          recommendedFareMinor: 0,
+          offerBoundMinMinor: snapshot.offerBoundMinMinor,
+          offerBoundMaxMinor: snapshot.offerBoundMaxMinor,
+          currency: snapshot.currency,
+          pricingRulesVersion: 'fixture',
+          computedAt: nowIso,
+          expiresAt: snapshot.expiresAt,
+        });
+
+        const previousOfferMinor = ride.passengerOfferMinor;
+        const nextVersion = ride.version + 1;
+        tx.update(rideRef, {
+          passengerOfferMinor: amountMinor,
+          version: nextVersion,
+          updatedAt: nowIso,
+        });
+
+        responseBody = {
+          data: {
+            rideId: input.rideId,
+            passengerOfferMinor: amountMinor,
+            previousOfferMinor,
+            rideState: ride.state,
+            rideVersion: nextVersion,
+          },
+        };
+
+        tx.set(idemRef, {
+          idempotencyKey,
+          requestHash,
+          actorId: input.caller.uid,
+          operation: 'RIDE_PASSENGER_OFFER_UPDATE',
+          resourceId: input.rideId,
+          status: 'SUCCEEDED',
+          responseSnapshot: { httpStatus: 200, body: responseBody },
+          createdAt: nowIso,
+          expiresAt: new Date(now.getTime() + IDEMPOTENCY_TTL_MS).toISOString(),
+        });
+
+        const eventId = randomUUID();
+        tx.set(this.db.collection(OUTBOX).doc(eventId), {
+          eventId,
+          eventType: 'ride.passenger_offer.updated',
+          aggregateType: 'ride',
+          aggregateId: input.rideId,
+          aggregateVersion: nextVersion,
+          schemaVersion: 1,
+          occurredAt: nowIso,
+          correlationId: input.correlationId,
+          causationId: idempotencyKey,
+          payload: {
+            rideId: input.rideId,
+            passengerOfferMinor: amountMinor,
+            previousOfferMinor,
+          },
+          publishState: 'PENDING',
+          attemptCount: 0,
+          nextAttemptAt: nowIso,
+        });
+      });
+    } catch (err) {
+      if (err instanceof IdempotencyReplay) {
+        return { httpStatus: err.httpStatus, body: err.body };
+      }
+      throw err;
+    }
+
+    return { httpStatus: 200, body: responseBody };
   }
 
   /**
@@ -3386,14 +3655,18 @@ export class RideService {
             policyDoc = parseFeePolicyDoc(GLOBAL_FEE_POLICY_ID, snap.data());
           }
         }
-        // Mutual exclusion (P0): read the driver commission bps inside the
-        // tx so a non-zero feePolicies doc can never double-charge alongside
-        // the shared-wallet commission — the snapshot then records
-        // SUPERSEDED_BY_COMMISSION and the platform fee stays 0.
+        // Mutual exclusion (P0): read the assignee's commission bps inside
+        // the tx so a non-zero feePolicies doc can never double-charge
+        // alongside the shared-wallet commission — the snapshot then
+        // records SUPERSEDED_BY_COMMISSION and the platform fee stays 0.
+        // Move rides settle against the partner's 'cargo' role, matching
+        // the completion-time ledger attribution.
+        const commissionRole =
+          ride.serviceType === 'move' ? 'cargo' : 'driver';
         const commissionBps = await walletCommissionBpsInsideTx(
           this.db,
           tx,
-          'driver',
+          commissionRole,
         );
         const payout = derivePayoutSnapshot({
           fareMinor: offer.amountMinor,
@@ -4337,7 +4610,9 @@ export class RideService {
         if (input.toState === 'RIDE_COMPLETED' && ride.assignedDriverId) {
           const charge = await chargeCommissionInsideTx(this.db, tx, {
             uid: ride.assignedDriverId,
-            role: 'driver',
+            // Ledger attribution follows the partner's earning role —
+            // move rides settle on 'cargo', passenger services on 'driver'.
+            role: ride.serviceType === 'move' ? 'cargo' : 'driver',
             sourceType: 'ride',
             sourceId: input.rideId,
             grossMinor:
@@ -5084,7 +5359,7 @@ export class RideService {
         if (!completedRide || !ride.assignedDriverId) return;
         await chargeCommissionInsideTx(this.db, tx, {
           uid: ride.assignedDriverId,
-          role: 'driver',
+          role: ride.serviceType === 'move' ? 'cargo' : 'driver',
           sourceType: 'ride',
           sourceId: input.rideId,
           grossMinor:

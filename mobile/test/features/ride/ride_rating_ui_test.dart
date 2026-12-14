@@ -146,6 +146,48 @@ void main() {
     expect(find.text('Submit rating'), findsNothing);
   });
 
+  testWidgets('5th star registers 5 from the edge of its tap target', (
+    tester,
+  ) async {
+    when(() => getRide(any())).thenAnswer((_) async => _ride());
+    when(() => getMyRating(any()))
+        .thenThrow(const AppFailure.notFound());
+    when(
+      () => submitRating(
+        rideId: any(named: 'rideId'),
+        stars: any(named: 'stars'),
+        operationKey: any(named: 'operationKey'),
+      ),
+    ).thenAnswer((_) async => _rating(stars: 5));
+
+    await tester.pumpWidget(wrap());
+    await tester.pumpAndSettle();
+
+    // Hit the 5th star near the LEFT EDGE of its 48px tap target — the
+    // exact off-center tap that previously fell through to a neighbour.
+    final fifth = find.byIcon(Icons.star_outline_rounded).last;
+    final rect = tester.getRect(fifth);
+    await tester.tapAt(Offset(rect.left + 2, rect.center.dy));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byWidgetPredicate(
+        (w) => w is OraStarRating && w.value == 5,
+      ),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('Submit rating'));
+    await tester.pumpAndSettle();
+    verify(
+      () => submitRating(
+        rideId: 'ride-1',
+        stars: 5,
+        operationKey: any(named: 'operationKey'),
+      ),
+    ).called(1);
+  });
+
   testWidgets('existing rating renders read-only', (tester) async {
     when(() => getRide(any())).thenAnswer((_) async => _ride());
     when(() => getMyRating(any())).thenAnswer((_) async => _rating(stars: 3));

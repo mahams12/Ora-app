@@ -4,8 +4,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/di/providers.dart';
 import '../../../../core/errors/failure_mapper.dart';
+import '../../../../core/notifications/ride_fcm_nudge.dart';
 import '../../../ride/domain/entities/ride.dart';
 import '../../../ride/domain/use_cases/ride_use_cases.dart';
+import 'list_polling.dart';
 
 /// Injectable clock — tests override to drive the countdown deterministically.
 final inviteClockProvider = Provider<DateTime Function()>(
@@ -79,6 +81,13 @@ class DriverInvitesViewModel extends AutoDisposeNotifier<DriverInvitesUiState> {
   Timer? _ticker;
   bool _refreshInFlight = false;
 
+  /// Bounded auto-refresh — invites otherwise arrive only via the
+  /// DISPATCH_INVITE push or a manual pull, so FCM-off environments never
+  /// discovered them at all. Bounded polling keeps discovery honest.
+  late final BoundedListPoller _poller;
+  Timer? _nudgeDebounce;
+  bool _nudgePending = false;
+
   @override
   DriverInvitesUiState build() {
     _listInvited = ref.read(listInvitedRidesUseCaseProvider);
@@ -86,8 +95,40 @@ class DriverInvitesViewModel extends AutoDisposeNotifier<DriverInvitesUiState> {
     _decline = ref.read(declineInviteUseCaseProvider);
     _failures = ref.read(failureMapperProvider);
     _now = ref.read(inviteClockProvider);
-    ref.onDispose(() => _ticker?.cancel());
+    _poller = BoundedListPoller(
+      onTick: () => refresh(),
+      policy: ref.read(driverListPollingPolicyProvider),
+    );
+    ref.listen<AsyncValue<RideFcmNudge>>(fcmRideNudgeProvider, (_, next) {
+      if (next.value == null) return;
+      _onNudge();
+    });
+    ref.onDispose(() {
+      _ticker?.cancel();
+      _nudgeDebounce?.cancel();
+      _poller.dispose();
+    });
     return const DriverInvitesUiState();
+  }
+
+  void pausePolling() => _poller.pause();
+
+  void resumePolling() => _poller.resume();
+
+  static const Duration nudgeDebounceWindow = Duration(milliseconds: 500);
+
+  void _onNudge() {
+    if (_nudgeDebounce != null) {
+      _nudgePending = true;
+      return;
+    }
+    _nudgeDebounce = Timer(nudgeDebounceWindow, () {
+      _nudgeDebounce = null;
+      if (!_nudgePending) return;
+      _nudgePending = false;
+      unawaited(refresh());
+    });
+    unawaited(refresh());
   }
 
   /// Server-adjusted "now" in milliseconds.
@@ -129,6 +170,9 @@ class DriverInvitesViewModel extends AutoDisposeNotifier<DriverInvitesUiState> {
       }
     } finally {
       _refreshInFlight = false;
+      // Arm (or re-arm) the bounded poll loop — the first refresh call is
+      // the screen's entry fetch; failures still self-heal via the loop.
+      _poller.start();
     }
   }
 

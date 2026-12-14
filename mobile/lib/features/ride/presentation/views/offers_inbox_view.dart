@@ -14,6 +14,7 @@ import '../../domain/entities/ride.dart';
 import '../offers/offer_display.dart';
 import '../view_models/offers_inbox_view_model.dart';
 import '../widgets/offer_card.dart';
+import '../offers/logistics/logistics_offers_body.dart';
 
 /// Passenger offers inbox — HTTP-polled, server-authoritative.
 class OffersInboxView extends ConsumerStatefulWidget {
@@ -75,9 +76,28 @@ class _OffersInboxViewState extends ConsumerState<OffersInboxView>
       backgroundColor: Colors.transparent,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
-        title: Text(
-          'Offers',
-          style: OraTypography.title(OraColors.textPrimary),
+        title: Builder(
+          builder: (context) {
+            final serviceType = ref.watch(
+              offersInboxViewModelProvider(rideId).select((s) => s.ride?.serviceType),
+            );
+            if (serviceType == 'move') {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Logistics Offers',
+                    style: OraTypography.title(OraColors.textPrimary),
+                  ),
+                  Text(
+                    'Offers from verified logistics partners',
+                    style: OraTypography.caption(OraColors.textMuted),
+                  ),
+                ],
+              );
+            }
+            return Text('Offers', style: OraTypography.title(OraColors.textPrimary));
+          },
         ),
         leading: IconButton(
           tooltip: 'Back to Home',
@@ -123,12 +143,22 @@ class _OffersInboxViewState extends ConsumerState<OffersInboxView>
             padding: padding,
             onHome: () => context.go(AppRoutes.home),
           ),
-          OffersInboxPhase.ready || OffersInboxPhase.selecting => _OffersBody(
-            rideId: rideId,
-            padding: padding,
-            onSelect: vm.selectOffer,
-            onRefresh: canRefresh ? () => vm.refresh() : () async {},
-          ),
+          OffersInboxPhase.ready || OffersInboxPhase.selecting => ref.watch(
+                    offersInboxViewModelProvider(rideId).select((s) => s.ride?.serviceType),
+                  ) ==
+                  'move'
+              ? LogisticsOffersBody(
+                  rideId: rideId,
+                  padding: padding,
+                  onSelect: vm.selectOffer,
+                  onRefresh: canRefresh ? () => vm.refresh() : () async {},
+                )
+              : _OffersBody(
+                  rideId: rideId,
+                  padding: padding,
+                  onSelect: vm.selectOffer,
+                  onRefresh: canRefresh ? () => vm.refresh() : () async {},
+                ),
         },
       ),
     );

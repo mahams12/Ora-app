@@ -128,6 +128,7 @@ class RideRequestUiState {
     this.pickupText = '',
     this.destinationText = '',
     this.categoryId = 'easy',
+    this.moveVehicleOptionId,
     this.serviceType = 'ride',
     this.paymentMethod = 'CASH',
     this.blockReason,
@@ -169,6 +170,13 @@ class RideRequestUiState {
   final String pickupText;
   final String destinationText;
   final String categoryId;
+
+  /// Ora Move — which merged Vehicle-type option is selected. Internal
+  /// options reuse their `move_*` id; external catalogue groups keep their
+  /// own id (e.g. `trailers`) while [categoryId] carries the mapped
+  /// MOVE_VEHICLES class sent to the backend. Null → derived from
+  /// [categoryId] (draft restores / server-synced state).
+  final String? moveVehicleOptionId;
 
   /// Backend-supported service kind sent on estimate + create
   /// (`ride` | `intercity`; courier/move stay unexposed in this UI).
@@ -340,11 +348,17 @@ class RideRequestUiState {
       (isMove ? moveCategoryById(categoryId) : rideCategoryById(categoryId)) ??
       (isMove ? kMoveCategoryOptions[2] : kRideCategoryOptions[2]);
 
+  /// Ora Move — id of the selected Vehicle-type row in the merged option
+  /// list (internal `move_*` ids and external catalogue group ids share the
+  /// space; falls back to [categoryId] when no explicit option was picked).
+  String get selectedMoveOptionId => moveVehicleOptionId ?? categoryId;
+
   RideRequestUiState copyWith({
     RideRequestPhase? phase,
     String? pickupText,
     String? destinationText,
     String? categoryId,
+    String? moveVehicleOptionId,
     String? serviceType,
     String? paymentMethod,
     RideRequestBlockReason? blockReason,
@@ -380,6 +394,7 @@ class RideRequestUiState {
     int? maxStops,
     int? maxShoppingBudgetMinor,
     bool? deliveryConfigLoaded,
+    bool clearMoveVehicleOption = false,
     bool clearBlock = false,
     bool clearError = false,
     bool clearCreated = false,
@@ -405,6 +420,9 @@ class RideRequestUiState {
       pickupText: pickupText ?? this.pickupText,
       destinationText: destinationText ?? this.destinationText,
       categoryId: categoryId ?? this.categoryId,
+      moveVehicleOptionId: clearMoveVehicleOption
+          ? null
+          : (moveVehicleOptionId ?? this.moveVehicleOptionId),
       serviceType: serviceType ?? this.serviceType,
       paymentMethod: paymentMethod ?? this.paymentMethod,
       blockReason: clearBlock ? null : (blockReason ?? this.blockReason),
@@ -617,6 +635,29 @@ class RideRequestViewModel extends AutoDisposeNotifier<RideRequestUiState> {
       next = next.copyWith(serviceType: draft.serviceType);
     }
 
+    // Ora Move — restore the manifest, the hub vehicle-option chip and the
+    // chosen/pricing city. The restored city is authoritative: it was
+    // either user-picked or server-persisted, so it is NOT re-inferred
+    // from the (possibly cityless) addresses below.
+    var cityRestored = false;
+    if (next.isMove && draft.cargo != null) {
+      next = next.copyWith(cargo: draft.cargo);
+    }
+    if (next.isMove &&
+        draft.moveVehicleOptionId != null &&
+        draft.moveVehicleOptionId!.isNotEmpty) {
+      next = next.copyWith(
+        moveVehicleOptionId: draft.moveVehicleOptionId,
+      );
+    }
+    final restoredCity = draft.citySlug != null
+        ? normalizePassengerCitySlug(draft.citySlug)
+        : null;
+    if (restoredCity != null) {
+      next = next.copyWith(citySlug: restoredCity);
+      cityRestored = true;
+    }
+
     if (pickup != null) {
       final confirmed = draft.pickup!.confirmed;
       final unnamed = pickup.address?.trim().isEmpty ?? true;
@@ -642,7 +683,9 @@ class RideRequestViewModel extends AutoDisposeNotifier<RideRequestUiState> {
 
     state = next;
     _syncBuyDeliverPickup();
-    _refreshCitySuggestion();
+    if (!cityRestored) {
+      _refreshCitySuggestion();
+    }
     if (state.canAdvanceToReview) {
       unawaited(requestPricingEstimate());
     }
@@ -674,7 +717,8 @@ class RideRequestViewModel extends AutoDisposeNotifier<RideRequestUiState> {
         s.confirmedPickup != null ||
         s.proposedDestination != null ||
         s.confirmedDestination != null ||
-        s.passengerOfferDraftText.isNotEmpty;
+        s.passengerOfferDraftText.isNotEmpty ||
+        s.cargo.hasUserContent;
     if (!hasContent || s.phase == RideRequestPhase.created) {
       await _clearDraft();
       return;
@@ -707,6 +751,9 @@ class RideRequestViewModel extends AutoDisposeNotifier<RideRequestUiState> {
       pickupText: s.pickupText,
       destinationText: s.destinationText,
       passengerOfferDraftText: s.passengerOfferDraftText,
+      citySlug: s.citySlug,
+      moveVehicleOptionId: s.moveVehicleOptionId,
+      cargo: s.isMove ? s.cargo : null,
     );
     try {
       await _draftStore.writeDraft(uid: uid, draft: draft);
@@ -754,8 +801,23 @@ class RideRequestViewModel extends AutoDisposeNotifier<RideRequestUiState> {
 
   void seedCategory(String? categoryId) {
     if (categoryId == null || categoryId.isEmpty) return;
+    // Ora Move — a Logistics-hub vehicle group id (e.g. `vans`, `bikes`)
+    // deep-links the matching merged option; its mapped class seeds
+    // categoryId so pricing/submit stay backend-valid.
+    final groupCategory =
+        state.isMove ? kMoveCategoryByVehicleGroup[categoryId] : null;
+    if (groupCategory != null) {
+      state = state.copyWith(
+        categoryId: groupCategory,
+        moveVehicleOptionId: categoryId,
+      );
+      return;
+    }
     if (anyCategoryById(categoryId) == null) return;
-    state = state.copyWith(categoryId: categoryId);
+    state = state.copyWith(
+      categoryId: categoryId,
+      moveVehicleOptionId: state.isMove ? categoryId : null,
+    );
   }
 
   /// Route-deep-link seed (e.g. `?service=intercity` from the home tile).
@@ -764,7 +826,10 @@ class RideRequestViewModel extends AutoDisposeNotifier<RideRequestUiState> {
     final normalized = serviceType.trim().toLowerCase();
     if (!kRideRequestSeedableServiceTypes.contains(normalized)) return;
     if (normalized == state.serviceType) return;
-    var next = state.copyWith(serviceType: normalized);
+    var next = state.copyWith(
+      serviceType: normalized,
+      clearMoveVehicleOption: true,
+    );
     if (normalized == 'move' && moveCategoryById(next.categoryId) == null) {
       next = next.copyWith(categoryId: kMoveCategoryOptions.first.id);
     }
@@ -793,7 +858,10 @@ class RideRequestViewModel extends AutoDisposeNotifier<RideRequestUiState> {
       next = next.copyWith(categoryId: kMoveCategoryOptions.first.id);
     } else if (normalized != 'move' &&
         moveCategoryById(next.categoryId) != null) {
-      next = next.copyWith(categoryId: 'easy');
+      next = next.copyWith(
+        categoryId: 'easy',
+        clearMoveVehicleOption: true,
+      );
     }
     state = next;
     if (normalized == 'courier' || normalized == 'buy_deliver') {
@@ -829,6 +897,7 @@ class RideRequestViewModel extends AutoDisposeNotifier<RideRequestUiState> {
   void updateCargo(CargoDraft cargo) {
     if (!state.isMove) return;
     state = state.copyWith(cargo: cargo, clearBlock: true, clearError: true);
+    _scheduleDraftPersist();
   }
 
   /// Ora Move — shipment scope chips (intracity / intercity). Switching back
@@ -848,6 +917,7 @@ class RideRequestViewModel extends AutoDisposeNotifier<RideRequestUiState> {
       clearError: true,
     );
     _refreshCitySuggestion();
+    _scheduleDraftPersist();
   }
 
   // ── Ora Courier v2 — stop drafts + shopping ──────────────────────────
@@ -1028,6 +1098,7 @@ class RideRequestViewModel extends AutoDisposeNotifier<RideRequestUiState> {
       clearBlock: true,
       clearError: true,
     );
+    _scheduleDraftPersist();
     unawaited(requestPricingEstimate());
   }
 
@@ -1513,6 +1584,7 @@ class RideRequestViewModel extends AutoDisposeNotifier<RideRequestUiState> {
     required ResolvedPassengerLocation destination,
     required CargoDraft cargo,
     String? categoryId,
+    String? citySlug,
   }) {
     if (!state.isMove) return;
     if (!pickup.hasValidCoordinates || !destination.hasValidCoordinates) {
@@ -1533,9 +1605,22 @@ class RideRequestViewModel extends AutoDisposeNotifier<RideRequestUiState> {
       clearError: true,
     );
     if (categoryId != null && moveCategoryById(categoryId) != null) {
-      state = state.copyWith(categoryId: categoryId);
+      state = state.copyWith(
+        categoryId: categoryId,
+        moveVehicleOptionId: categoryId,
+      );
     }
-    _refreshCitySuggestion();
+    // The persisted ride `city` is the authoritative pickup city — restore it
+    // verbatim; only fall back to address inference when it is absent (old
+    // rides predate city persistence).
+    final normalizedCity = citySlug != null
+        ? normalizePassengerCitySlug(citySlug)
+        : null;
+    if (normalizedCity != null) {
+      state = state.copyWith(citySlug: normalizedCity);
+    } else {
+      _refreshCitySuggestion();
+    }
     _scheduleDraftPersist();
     if (state.canAdvanceToReview) {
       unawaited(requestPricingEstimate());
@@ -1684,15 +1769,93 @@ class RideRequestViewModel extends AutoDisposeNotifier<RideRequestUiState> {
     }
   }
 
+  /// CENTER-PIN PICKER: land the point resolved under the picker's fixed
+  /// center pin CONFIRMED for [field] in one step — the picker already
+  /// reverse-geocoded the address, so no further lookup runs. Only the
+  /// given endpoint is touched; the other stays exactly as-is.
+  void confirmPickedLocation({
+    required LocationField field,
+    required ResolvedPassengerLocation location,
+  }) {
+    if (!location.hasValidCoordinates) return;
+    final isPickup = field == LocationField.pickup;
+    _invalidatePricing();
+    state = isPickup
+        ? state.copyWith(
+            confirmedPickup: location,
+            pickupText: location.displayLabel,
+            clearProposedPickup: true,
+            clearPickupNameUnresolved: true,
+            clearPickupSuggestions: true,
+            clearPickupLookupError: true,
+            clearPinAdjustTarget: true,
+            clearBlock: true,
+            clearError: true,
+          )
+        : state.copyWith(
+            confirmedDestination: location,
+            destinationText: location.displayLabel,
+            clearProposedDestination: true,
+            clearDestinationNameUnresolved: true,
+            clearDestinationSuggestions: true,
+            clearDestinationLookupError: true,
+            clearPinAdjustTarget: true,
+            clearBlock: true,
+            clearError: true,
+          );
+    if (!isPickup) {
+      // RECENTS: same rule as confirmDestination — record only on explicit
+      // passenger confirmation.
+      unawaited(
+        _places.recordRecentDestination(
+          lat: location.lat,
+          lng: location.lng,
+          label: location.address,
+          placeId: location.placeId,
+        ),
+      );
+    }
+    _refreshCitySuggestion();
+    _scheduleDraftPersist();
+    if (state.canAdvanceToReview) {
+      unawaited(requestPricingEstimate());
+    }
+  }
+
   void selectCategory(String categoryId) {
     final valid = state.isMove
         ? moveCategoryById(categoryId) != null
         : rideCategoryById(categoryId) != null;
     if (!valid) return;
-    if (categoryId == state.categoryId) return;
+    if (categoryId == state.categoryId &&
+        (!state.isMove || state.moveVehicleOptionId == categoryId)) {
+      return;
+    }
     _invalidatePricing();
     state = state.copyWith(
       categoryId: categoryId,
+      moveVehicleOptionId: state.isMove ? categoryId : null,
+      clearBlock: true,
+      clearError: true,
+    );
+    _scheduleDraftPersist();
+    unawaited(requestPricingEstimate());
+  }
+
+  /// Ora Move — the merged Vehicle-type list mixes internal `move_*`
+  /// categories and external catalogue vehicle groups. Both resolve to a
+  /// backend class for pricing/submit; the option id is what stays
+  /// selected on screen.
+  void selectMoveOption(String optionId) {
+    if (!state.isMove) return;
+    final categoryId = kMoveCategoryByVehicleGroup[optionId] ??
+        (moveCategoryById(optionId) != null ? optionId : null);
+    if (categoryId == null) return;
+    if (optionId == state.selectedMoveOptionId) return;
+    _invalidatePricing();
+    state = state.copyWith(
+      categoryId: categoryId,
+      moveVehicleOptionId: optionId,
       clearBlock: true,
       clearError: true,
     );
@@ -1728,10 +1891,11 @@ class RideRequestViewModel extends AutoDisposeNotifier<RideRequestUiState> {
   void _refreshCitySuggestion() {
     // Intercity cargo — the pricing city anchors to the PICKUP city (the
     // shipment's origin); every other service keeps destination-first
-    // inference.
+    // inference. Never infer from the destination address here: for an
+    // intercity shipment the destination IS a different city, so a fallback
+    // guess can only produce an always-invalid same-city state.
     final suggested = (state.isMove && state.cargo.isIntercity)
-        ? (suggestCitySlugFromAddress(state.confirmedPickup?.address) ??
-              suggestCitySlugFromAddress(state.confirmedDestination?.address))
+        ? suggestCitySlugFromAddress(state.confirmedPickup?.address)
         : suggestCitySlugFromTrip(
             pickupAddress: state.confirmedPickup?.address,
             destinationAddress: state.confirmedDestination?.address,

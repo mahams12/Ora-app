@@ -406,6 +406,106 @@ describe('move cargo vehicle selection', () => {
   });
 });
 
+describe('move partner wallet gate + commission attribution', () => {
+  it('rejects open-discovery offers from a negative-balance partner', async () => {
+    const db = memoryDb();
+    seedPassenger(db, 'p1');
+    seedCargoPartner(db, 'cp-neg', { vehicleType: 'Cargo Van' });
+    db.seed('walletAccounts', 'cp-neg', {
+      userId: 'cp-neg',
+      balanceMinor: -50,
+      currency: 'PKR',
+      createdAt: 'x',
+      updatedAt: 'x',
+      version: 1,
+    });
+    seedPricing(db);
+    const ride = await createMoveRide(db, 'p1', 'move-wallet-gate-create');
+
+    const res = await request(appFor(db, 'cp-neg'))
+      .post(`/v1/rides/${ride.rideId}/offers`)
+      .set('Authorization', 'Bearer t')
+      .set('Idempotency-Key', 'move-wallet-gate-offer')
+      .send({ type: 'PASSENGER_PRICE_ACCEPTED', amountMinor: 30000 });
+    // The deposit requirement must apply to direct offers, not just
+    // invite accepts — a negative balance cannot take new work.
+    expect(res.status).toBe(402);
+    expect(res.body.error.code).toBe('WALLET_BALANCE_LOW');
+  });
+
+  it('a partner with no wallet doc can still offer (zero balance is eligible)', async () => {
+    const db = memoryDb();
+    seedPassenger(db, 'p1');
+    seedCargoPartner(db, 'cp-zero', { vehicleType: 'Cargo Van' });
+    seedPricing(db);
+    const ride = await createMoveRide(db, 'p1', 'move-wallet-zero-create');
+
+    const res = await request(appFor(db, 'cp-zero'))
+      .post(`/v1/rides/${ride.rideId}/offers`)
+      .set('Authorization', 'Bearer t')
+      .set('Idempotency-Key', 'move-wallet-zero-offer')
+      .send({ type: 'PASSENGER_PRICE_ACCEPTED', amountMinor: 30000 });
+    expect(res.status).toBe(201);
+  });
+
+  it('move completion charges commission under the cargo role', async () => {
+    const db = memoryDb();
+    seedPassenger(db, 'p1');
+    seedCargoPartner(db, 'cp-comp', { vehicleType: 'Cargo Van' });
+    seedPricing(db);
+    const ride = await createMoveRide(db, 'p1', 'move-comm-create');
+
+    const offer = await request(appFor(db, 'cp-comp'))
+      .post(`/v1/rides/${ride.rideId}/offers`)
+      .set('Authorization', 'Bearer t')
+      .set('Idempotency-Key', 'move-comm-offer')
+      .send({ type: 'PASSENGER_PRICE_ACCEPTED', amountMinor: 30000 });
+    expect(offer.status).toBe(201);
+
+    const select = await request(appFor(db, 'p1'))
+      .post(
+        `/v1/rides/${ride.rideId}/offers/${offer.body.data.offerId}/select`,
+      )
+      .set('Authorization', 'Bearer t')
+      .set('Idempotency-Key', 'move-comm-select')
+      .send({});
+    expect(select.status).toBe(200);
+
+    for (const [path, key] of [
+      ['en-route', 'move-comm-en'],
+      ['arrive', 'move-comm-ar'],
+      ['start', 'move-comm-st'],
+      ['complete', 'move-comm-co'],
+    ] as const) {
+      const res = await request(appFor(db, 'cp-comp'))
+        .post(`/v1/rides/${ride.rideId}/${path}`)
+        .set('Authorization', 'Bearer t')
+        .set('Idempotency-Key', key)
+        .send({});
+      expect(res.status).toBe(200);
+    }
+
+    // 10% of Rs 300 (30000 minor) = 30 points, debited on the cargo role —
+    // never 'driver' for a logistics partner.
+    const entries = [...db.store.entries()]
+      .filter(([k]) => k.startsWith('walletLedgerEntries/'))
+      .map(([, v]) => v as {
+        type: string;
+        role?: string;
+        pointsDelta: number;
+        sourceId?: string;
+      });
+    expect(entries).toHaveLength(1);
+    expect(entries[0].type).toBe('COMMISSION_DEBIT');
+    expect(entries[0].role).toBe('cargo');
+    expect(entries[0].pointsDelta).toBe(-30);
+    expect(entries[0].sourceId).toBe(ride.rideId);
+
+    const account = db.getDoc('walletAccounts', 'cp-comp')!;
+    expect(account.balanceMinor).toBe(-3000);
+  });
+});
+
 describe('move cargo request window', () => {
   it('gives the ride a 24h availability window and extends the pricing snapshot to cover it', async () => {
     const db = memoryDb();
@@ -945,6 +1045,137 @@ describe('mutually exclusive operating roles', () => {
       .set('Idempotency-Key', 'vendor-photo-bad-key')
       .send({ type: 'cargo', vehiclePhotoData: 'https://evil.example/x.jpg' });
     expect(bad.status).toBe(400);
+  });
+
+  it('vendor-application validates vehicleYear for cargo applications', async () => {
+    const db = memoryDb();
+    seedPassenger(db, 'vp-year');
+    const post = (key: string, details: Record<string, unknown>) =>
+      request(appFor(db, 'vp-year'))
+        .post('/v1/auth/vendor-application')
+        .set('Authorization', 'Bearer t')
+        .set('Idempotency-Key', key)
+        .send({ type: 'cargo', details });
+
+    // Malformed year (stray digits beyond 4) — rejected, nothing stored.
+    const bad = await post('vendor-year-bad-key', {
+      vehicleType: 'cargo van',
+      vehicleYear: '2019333',
+    });
+    expect(bad.status).toBe(400);
+    expect(bad.body.error.code).toBe('VALIDATION_ERROR');
+
+    // Out-of-range year — also rejected.
+    const range = await post('vendor-year-range-key', {
+      vehicleType: 'cargo van',
+      vehicleYear: '1960',
+    });
+    expect(range.status).toBe(400);
+
+    // Valid 4-digit string year — accepted and normalized to a number so
+    // offer-snapshot enrichment surfaces it on driver vehicle details.
+    const ok = await post('vendor-year-ok-key', {
+      vehicleType: 'cargo van',
+      vehicleYear: '2019',
+    });
+    expect(ok.status).toBe(200);
+    const doc = db.getDoc('users', 'vp-year')!;
+    const apps = doc.vendorApplications as Record<
+      string,
+      { details?: Record<string, unknown> }
+    >;
+    expect(apps.cargo.details?.vehicleYear).toBe(2019);
+  });
+
+  it('vendor-application persists verification documents and surfaces their keys in the profile', async () => {
+    const db = memoryDb();
+    seedPassenger(db, 'vp-docs');
+    const docs = {
+      registrationCertificate: 'data:image/jpeg;base64,cmM=',
+      cnicPhoto: 'data:image/jpeg;base64,Y25pYw==',
+      businessDocument: 'data:image/png;base64,Yml6',
+    };
+    const res = await request(appFor(db, 'vp-docs'))
+      .post('/v1/auth/vendor-application')
+      .set('Authorization', 'Bearer t')
+      .set('Idempotency-Key', 'vendor-docs-ok-key')
+      .send({ type: 'cargo', details: { vehicleType: 'cargo van' }, documents: docs });
+    expect(res.status).toBe(200);
+    // Payloads persisted on the user doc for review.
+    const doc = db.getDoc('users', 'vp-docs')!;
+    const apps = doc.vendorApplications as Record<string, Record<string, unknown>>;
+    expect(apps.cargo.documents).toEqual(docs);
+    // Profile exposes the document slot names — never the payloads.
+    const appDocs = (
+      (res.body.vendorApplications as Record<string, { documents?: string[] }>)
+        .cargo.documents ?? []
+    ).sort();
+    expect(appDocs).toEqual([
+      'businessDocument',
+      'cnicPhoto',
+      'registrationCertificate',
+    ]);
+    const serialized = JSON.stringify(res.body.vendorApplications);
+    expect(serialized).not.toContain('base64');
+  });
+
+  it('vendor-application rejects malformed documents payloads', async () => {
+    const db = memoryDb();
+    seedPassenger(db, 'vp-docs-bad');
+    const post = (key: string, documents: unknown) =>
+      request(appFor(db, 'vp-docs-bad'))
+        .post('/v1/auth/vendor-application')
+        .set('Authorization', 'Bearer t')
+        .set('Idempotency-Key', key)
+        .send({ type: 'cargo', documents });
+
+    // Unknown slot key.
+    const badKey = await post('vendor-docs-badkey', {
+      passport: 'data:image/jpeg;base64,AA==',
+    });
+    expect(badKey.status).toBe(400);
+    // Non-image data URL.
+    const badType = await post('vendor-docs-badtype', {
+      cnicPhoto: 'https://evil.example/x.jpg',
+    });
+    expect(badType.status).toBe(400);
+    // Aggregate size over the 400KB validator cap — kept under the 512KB
+    // body parser so the request reaches validation.
+    const big = 'data:image/jpeg;base64,' + 'A'.repeat(210_000);
+    const tooBig = await post('vendor-docs-toobig', {
+      cnicPhoto: big,
+      businessDocument: big,
+    });
+    expect(tooBig.status).toBe(400);
+    // Non-object payload.
+    const notObj = await post('vendor-docs-notobj', 'nope');
+    expect(notObj.status).toBe(400);
+    // Nothing stored on the user doc.
+    const doc = db.getDoc('users', 'vp-docs-bad')!;
+    expect(doc.vendorApplications).toBeUndefined();
+  });
+
+  it('vendor-application accepts real-sized vehicle photos above the 32KB global parser limit', async () => {
+    const db = memoryDb();
+    seedPassenger(db, 'vp-big');
+    // ~100KB base64 payload — exceeds the global 32kb json parser but is
+    // under the 400KB validator cap. Without the route-level parser mount
+    // this request dies with a 413 before reaching validation.
+    const photo =
+      'data:image/jpeg;base64,' + Buffer.alloc(72 * 1024).toString('base64');
+    const res = await request(appFor(db, 'vp-big'))
+      .post('/v1/auth/vendor-application')
+      .set('Authorization', 'Bearer t')
+      .set('Idempotency-Key', 'vendor-photo-big-key')
+      .send({
+        type: 'cargo',
+        details: { vehicleType: 'cargo van' },
+        vehiclePhotoData: photo,
+      });
+    expect(res.status).toBe(200);
+    const doc = db.getDoc('users', 'vp-big')!;
+    const apps = doc.vendorApplications as Record<string, Record<string, unknown>>;
+    expect(apps.cargo.vehiclePhotoData).toBe(photo);
   });
 
   it('approved cargo partners cannot onboard as drivers', async () => {

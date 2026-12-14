@@ -163,6 +163,7 @@ class DemoAuthRepository implements AuthRepository {
     required String type,
     Map<String, dynamic>? details,
     String? vehiclePhotoData,
+    Map<String, String>? documents,
   }) {
     // DEMO-ONLY auto-approval. Production keeps 'pending' until admin review.
     return _store.approveVendor(type);

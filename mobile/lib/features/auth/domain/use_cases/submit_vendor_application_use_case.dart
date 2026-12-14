@@ -14,10 +14,12 @@ class SubmitVendorApplicationUseCase {
     required String type,
     Map<String, dynamic>? details,
     String? vehiclePhotoData,
+    Map<String, String>? documents,
   }) =>
       _repository.submitVendorApplication(
         type: type,
         details: details,
         vehiclePhotoData: vehiclePhotoData,
+        documents: documents,
       );
 }

@@ -102,6 +102,7 @@ class _FakeAuthRepository implements AuthRepository {
     required String type,
     Map<String, dynamic>? details,
     String? vehiclePhotoData,
+    Map<String, String>? documents,
   }) async {
     return profile!;
   }

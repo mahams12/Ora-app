@@ -22,7 +22,12 @@ import { DriverDomainError } from '../drivers/types';
 const PROFILE_ALLOWED_KEYS = new Set(['displayName', 'avatarData']);
 const MODE_ALLOWED_KEYS = new Set(['mode']);
 const OPERATING_ROLE_ALLOWED_KEYS = new Set(['role']);
-const VENDOR_APP_ALLOWED_KEYS = new Set(['type', 'details', 'vehiclePhotoData']);
+const VENDOR_APP_ALLOWED_KEYS = new Set([
+  'type',
+  'details',
+  'vehiclePhotoData',
+  'documents',
+]);
 
 function rejectUnknownProfileFields(
   req: AuthedRequest,
@@ -469,7 +474,7 @@ export function createAuthRouter(
       (k) => !VENDOR_APP_ALLOWED_KEYS.has(k),
     );
     if (extra.length > 0) {
-      sendApiError(req, res, 400, 'VALIDATION_ERROR', 'Only type, details and vehiclePhotoData may be set.');
+      sendApiError(req, res, 400, 'VALIDATION_ERROR', 'Only type, details, vehiclePhotoData and documents may be set.');
       return;
     }
 
@@ -482,6 +487,7 @@ export function createAuthRouter(
         new Date(),
         vendorAutoApprove,
         (body as { vehiclePhotoData?: unknown }).vehiclePhotoData,
+        (body as { documents?: unknown }).documents,
       );
       logSafe('vendor_application_ok', {
         requestId: getRequestId(req),

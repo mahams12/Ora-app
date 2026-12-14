@@ -127,6 +127,7 @@ class AuthRemoteDataSource {
     required String type,
     Map<String, dynamic>? details,
     String? vehiclePhotoData,
+    Map<String, String>? documents,
     required RequestContext context,
   }) async {
     final response = await _apiClient.post<Map<String, dynamic>>(
@@ -136,6 +137,8 @@ class AuthRemoteDataSource {
         if (details != null && details.isNotEmpty) 'details': details,
         if (vehiclePhotoData != null && vehiclePhotoData.isNotEmpty)
           'vehiclePhotoData': vehiclePhotoData,
+        if (documents != null && documents.isNotEmpty)
+          'documents': documents,
       },
       context: context,
       idempotent: true,

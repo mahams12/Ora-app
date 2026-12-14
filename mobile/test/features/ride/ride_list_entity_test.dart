@@ -8,6 +8,14 @@ class _FakeRideRepository implements RideRepository {
   Map<String, Object?>? lastArgs;
 
   @override
+  Future<int> updatePassengerOffer({
+    required String rideId,
+    required int amountMinor,
+    required String operationKey,
+  }) =>
+      throw UnimplementedError();
+
+  @override
   Future<RideListPage> listRides({
     int? limit,
     String? cursor,

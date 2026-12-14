@@ -55,13 +55,21 @@ class DriverOpenRidesView extends ConsumerStatefulWidget {
       _DriverOpenRidesViewState();
 }
 
-class _DriverOpenRidesViewState extends ConsumerState<DriverOpenRidesView> {
+class _DriverOpenRidesViewState extends ConsumerState<DriverOpenRidesView>
+    with WidgetsBindingObserver {
   bool _initialLoadRequested = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _maybeLoadInitial();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
   }
 
   @override
@@ -69,6 +77,26 @@ class _DriverOpenRidesViewState extends ConsumerState<DriverOpenRidesView> {
     super.didUpdateWidget(oldWidget);
     if (widget.active && !oldWidget.active) {
       _maybeLoadInitial();
+    }
+  }
+
+  /// Battery guard — backgrounded apps must not keep polling; on resume the
+  /// pollers either restart their bounded loops or earn a single catch-up
+  /// fetch if the lifetime window already closed (post-restore freshness).
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final openRides = ref.read(driverOpenRidesViewModelProvider.notifier);
+    final invites = ref.read(driverInvitesViewModelProvider.notifier);
+    switch (state) {
+      case AppLifecycleState.resumed:
+        openRides.resumePolling();
+        invites.resumePolling();
+      case AppLifecycleState.inactive:
+      case AppLifecycleState.paused:
+      case AppLifecycleState.hidden:
+      case AppLifecycleState.detached:
+        openRides.pausePolling();
+        invites.pausePolling();
     }
   }
 
@@ -424,14 +452,26 @@ class OpenRideOfferSheetState extends ConsumerState<OpenRideOfferSheet> {
     super.dispose();
   }
 
+  /// Live ride for [widget.ride]'s id — the feed's bounded polling keeps
+  /// `state.rides` fresh, so an open sheet must not keep showing (or
+  /// submitting against) the snapshot it was opened with. Falls back to
+  /// the snapshot once the ride drops out of the list.
+  OpenRide _liveRide(DriverOpenRidesUiState state) {
+    for (final r in state.rides) {
+      if (r.rideId == widget.ride.rideId) return r;
+    }
+    return widget.ride;
+  }
+
   Future<void> _submit({required bool counter}) async {
+    final ride = _liveRide(ref.read(driverOpenRidesViewModelProvider));
     final amountMinor = counter
         ? parseOpenRideOfferRupeesToMinor(_amountController.text)
-        : widget.ride.passengerOfferMinor;
+        : ride.passengerOfferMinor;
     if (amountMinor == null) return;
     final vm = ref.read(driverOpenRidesViewModelProvider.notifier);
     await vm.submitOffer(
-      ride: widget.ride,
+      ride: ride,
       type: counter ? 'DRIVER_COUNTEROFFER' : 'PASSENGER_PRICE_ACCEPTED',
       amountMinor: amountMinor,
     );
@@ -450,7 +490,7 @@ class OpenRideOfferSheetState extends ConsumerState<OpenRideOfferSheet> {
   Widget build(BuildContext context) {
     final state = ref.watch(driverOpenRidesViewModelProvider);
     final offering = state.offeringRideId == widget.ride.rideId;
-    final ride = widget.ride;
+    final ride = _liveRide(state);
     final distanceLabel = formatOpenRideDistanceKm(ride.distanceKm);
     final durationLabel = formatOpenRideDurationMin(ride.estimatedDurationMin);
 
