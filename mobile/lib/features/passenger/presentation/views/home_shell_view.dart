@@ -9,6 +9,7 @@ import '../../../../app/router/routes.dart';
 import '../../../../app/theme/ora_colors.dart';
 import '../../../../app/theme/ora_spacing.dart';
 import '../../../../app/theme/widgets/widgets.dart';
+import '../../../../app/theme/ora_typography.dart';
 import '../../../../core/constants/app_constants.dart';
 import '../../../super_app/recent/recent_activity.dart';
 import '../../../super_app/presentation/widgets/unavailable_feature_sheet.dart';
@@ -31,12 +32,168 @@ class _HomeShellViewState extends ConsumerState<HomeShellView> {
   final _scaffoldKey = GlobalKey<ScaffoldState>();
   PassengerShellPage _page = PassengerShellPage.home;
 
+  /// Vendor-status propagation: admin actions (approve / reject / request
+  /// info / suspend / unsuspend) must reach the phone within seconds even
+  /// though there is no push channel for them. While the user has any
+  /// vendor application on record the canonical profile is re-fetched on a
+  /// short interval; transitions are surfaced proactively, once each.
+  Timer? _vendorStatusTimer;
+  final Map<String, String> _lastVendorStatuses = {};
+  bool _vendorStatusPrimed = false;
+  bool _vendorStatusSheetOpen = false;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => _syncPassengerFcmToken(),
     );
+    _vendorStatusTimer = Timer.periodic(
+      const Duration(seconds: 10),
+      (_) => _pollVendorStatuses(),
+    );
+  }
+
+  @override
+  void dispose() {
+    _vendorStatusTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _pollVendorStatuses() async {
+    if (!mounted) return;
+    final before = ref.read(sessionUserProfileProvider);
+    if (before == null || before.vendorApplications.isEmpty) {
+      // Never applied for any vendor role — there is nothing an admin
+      // action could change for this account, so stay silent and cheap.
+      _lastVendorStatuses.clear();
+      _vendorStatusPrimed = false;
+      return;
+    }
+    final priorStatuses = Map<String, String>.from(_lastVendorStatuses);
+    final wasPrimed = _vendorStatusPrimed;
+    try {
+      await ref
+          .read(authStateNotifierProvider.notifier)
+          .refreshCanonicalProfile();
+    } catch (_) {
+      return; // transient failure — next tick retries
+    }
+    if (!mounted) return;
+    final after = ref.read(sessionUserProfileProvider);
+    if (after == null) return;
+    _lastVendorStatuses
+      ..clear()
+      ..addAll(after.vendorApplications);
+    if (!wasPrimed) {
+      // First snapshot establishes the baseline — no announcements for
+      // states the user already knows about.
+      _vendorStatusPrimed = true;
+      return;
+    }
+    for (final entry in after.vendorApplications.entries) {
+      final prev = priorStatuses[entry.key];
+      final next = entry.value;
+      if (prev == next) continue;
+      await _announceVendorStatusChange(entry.key, next);
+      break; // one sheet at a time — remaining transitions surface next tick
+    }
+  }
+
+  /// Proactive, once-per-transition feedback when an admin action lands
+  /// while the vendor is inside the app.
+  Future<void> _announceVendorStatusChange(String type, String next) async {
+    if (!mounted || _vendorStatusSheetOpen) return;
+    final vertical = type == 'rental' ? 'rental host' : 'service provider';
+    String? title;
+    String? description;
+    String? note;
+    switch (next) {
+      case 'approved':
+        title = 'Application approved — welcome aboard';
+        description =
+            'Your $vertical application was just approved. Your partner '
+            'dashboard is unlocked — open it from the Earn tab.';
+      case 'rejected':
+      case 'info_requested':
+        // Fetch the exact admin note so the vendor knows what happened
+        // without hunting for it.
+        try {
+          final apiClient = ref.read(apiClientProvider);
+          final response = await apiClient.get<Map<String, dynamic>>(
+            '/vendors/$type/application-status',
+            context: apiClient.newContext(),
+          );
+          final data =
+              (response.data?['data'] as Map<String, dynamic>?) ?? const {};
+          note = next == 'rejected'
+              ? (data['rejectionReason'] as String?)
+              : (data['infoRequestNote'] as String?);
+        } catch (_) {}
+        if (next == 'rejected') {
+          title = 'Application update — not approved';
+          description =
+              'Your $vertical application was reviewed and not approved '
+              'this time. You can update your details and apply again — '
+              'there is no limit on resubmissions.';
+        } else {
+          title = 'Application update — changes requested';
+          description =
+              'The review team needs a correction on your $vertical '
+              'application before they can approve it.';
+        }
+      case 'suspended':
+        title = 'Partner access suspended';
+        description =
+            'Your $vertical access was suspended by the review team. You '
+            'cannot submit or resubmit applications while suspended — '
+            'contact ORA support if you believe this is a mistake.';
+      default:
+        return;
+    }
+    _vendorStatusSheetOpen = true;
+    await showOraBottomSheet<void>(
+      context: context,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          OraSectionHeader(
+            eyebrow: 'Partner access',
+            title: title,
+            description: description,
+          ),
+          if (note != null && note.isNotEmpty) ...[
+            const SizedBox(height: OraSpacing.md),
+            Container(
+              padding: const EdgeInsets.all(OraSpacing.sm),
+              decoration: BoxDecoration(
+                color: OraColors.primaryMuted.withValues(alpha: 0.25),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: OraColors.primaryMuted),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Message from the review team',
+                    style: OraTypography.caption(OraColors.textMuted),
+                  ),
+                  const SizedBox(height: OraSpacing.xxs),
+                  Text(note, style: OraTypography.body(OraColors.textPrimary)),
+                ],
+              ),
+            ),
+          ],
+          const SizedBox(height: OraSpacing.lg),
+          OraButton(
+            label: 'Got it',
+            onPressed: () => Navigator.of(context).pop(),
+          ),
+        ],
+      ),
+    );
+    _vendorStatusSheetOpen = false;
   }
 
   /// NOTIF-RS-PUSH — passengers register an FCM token so ride-state nudges
@@ -168,11 +325,23 @@ class _HomeShellViewState extends ConsumerState<HomeShellView> {
                 'for help.',
           ),
         ),
+        'info_requested' => row(
+          icon: Icons.edit_note_rounded,
+          title: registerTitle,
+          subtitle: 'Changes requested — tap to see what to fix',
+          onTap: () => _showInfoRequestedSheet(
+            type: type,
+            registerRoute: registerRoute,
+          ),
+        ),
         'rejected' => row(
           icon: icon,
           title: registerTitle,
-          subtitle: 'Application rejected — tap to re-apply',
-          onTap: () => context.push(registerRoute),
+          subtitle: 'Application rejected — tap to see why',
+          onTap: () => _showInfoRequestedSheet(
+            type: type,
+            registerRoute: registerRoute,
+          ),
         ),
         _ => row(
           icon: icon,
@@ -270,6 +439,103 @@ class _HomeShellViewState extends ConsumerState<HomeShellView> {
             registerRoute: AppRoutes.serviceVendorRegistration,
             dashboardRoute: AppRoutes.vendorHome,
             pendingTitle: 'Service provider application under review',
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// The admin asked for changes on this application — fetch the live
+  /// application status so the vendor sees the exact request note (the /me
+  /// snapshot only carries the status string, not the note), then let them
+  /// resubmit through the registration form.
+  Future<void> _showInfoRequestedSheet({
+    required String type,
+    required String registerRoute,
+  }) async {
+    String note = '';
+    String statusLabel = 'info_requested';
+    try {
+      final apiClient = ref.read(apiClientProvider);
+      final response = await apiClient.get<Map<String, dynamic>>(
+        '/vendors/$type/application-status',
+        context: apiClient.newContext(),
+      );
+      final data = (response.data?['data'] as Map<String, dynamic>?) ?? const {};
+      statusLabel = (data['applicationStatus'] as String?) ?? statusLabel;
+      note = statusLabel == 'rejected'
+          ? ((data['rejectionReason'] as String?) ?? '')
+          : ((data['infoRequestNote'] as String?) ?? '');
+    } catch (_) {
+      // Fall through — the sheet still explains the state and offers the
+      // resubmission path even if the note cannot be loaded right now.
+    }
+    final isRejected = statusLabel == 'rejected';
+    if (!mounted) return;
+    await showOraBottomSheet<void>(
+      context: context,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          OraSectionHeader(
+            eyebrow: 'Partner access',
+            title: isRejected
+                ? 'Your application was not approved'
+                : 'Changes requested on your application',
+            description: isRejected
+                ? 'The review team was unable to approve your application. '
+                    'You can update your details and apply again below.'
+                : 'The review team needs a correction before they can '
+                    'approve your application. Read their message below, '
+                    'then update your details and resubmit.',
+          ),
+          if (note.isNotEmpty) ...[
+            const SizedBox(height: OraSpacing.md),
+            Container(
+              padding: const EdgeInsets.all(OraSpacing.sm),
+              decoration: BoxDecoration(
+                color: OraColors.primaryMuted.withValues(alpha: 0.25),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: OraColors.primaryMuted),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    isRejected
+                        ? 'Reason given by the review team'
+                        : 'Message from the review team',
+                    style: OraTypography.caption(OraColors.textMuted),
+                  ),
+                  const SizedBox(height: OraSpacing.xxs),
+                  Text(note, style: OraTypography.body(OraColors.textPrimary)),
+                ],
+              ),
+            ),
+          ],
+          if (!isRejected && statusLabel != 'info_requested') ...[
+            const SizedBox(height: OraSpacing.sm),
+            Text(
+              'This application is no longer awaiting changes — its status '
+              'was updated. Pull down to refresh.',
+              style: OraTypography.caption(OraColors.textMuted),
+            ),
+          ],
+          const SizedBox(height: OraSpacing.lg),
+          OraButton(
+            label: isRejected ? 'Apply again' : 'Update application',
+            trailingIcon: Icons.arrow_forward_rounded,
+            onPressed: () {
+              Navigator.of(context).pop();
+              context.push(registerRoute);
+            },
+          ),
+          const SizedBox(height: OraSpacing.xs),
+          OraButton(
+            label: 'Not now',
+            variant: OraButtonVariant.secondary,
+            onPressed: () => Navigator.of(context).pop(),
           ),
         ],
       ),

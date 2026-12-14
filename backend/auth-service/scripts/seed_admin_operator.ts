@@ -8,7 +8,17 @@
  *
  * usage: npx tsx scripts/seed_admin_operator.ts <email> <password> [role]
  */
-import { initializeApp, cert, getApps } from 'firebase-admin/app';
+// Fail-closed to the local emulator suite by default — running this script
+// bare must never touch the real project. Explicit cloud-connected operator
+// seeding requires ORA_ALLOW_PRODUCTION_FIREBASE=true.
+if (process.env.ORA_ALLOW_PRODUCTION_FIREBASE !== 'true') {
+  process.env.FIRESTORE_EMULATOR_HOST = '127.0.0.1:8181';
+  process.env.FIREBASE_AUTH_EMULATOR_HOST = '127.0.0.1:9099';
+  process.env.FIREBASE_DATABASE_EMULATOR_HOST = '127.0.0.1:9000';
+  delete process.env.GOOGLE_APPLICATION_CREDENTIALS;
+}
+
+import { initializeApp, cert, getApps, applicationDefault } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 import path from 'node:path';
@@ -39,7 +49,11 @@ const saPath =
 
 async function main() {
   if (!getApps().length) {
-    initializeApp({ credential: cert(saPath) });
+    if (process.env.ORA_ALLOW_PRODUCTION_FIREBASE === 'true') {
+      initializeApp({ credential: cert(saPath) });
+    } else {
+      initializeApp({ credential: applicationDefault(), projectId: process.env.FIREBASE_PROJECT_ID ?? 'ora-app-d8112' });
+    }
   }
   const auth = getAuth();
   const db = getFirestore();

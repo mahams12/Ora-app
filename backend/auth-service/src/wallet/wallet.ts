@@ -77,11 +77,19 @@ export function parseWalletConfig(raw: unknown): WalletConfig {
     raw.rentalListingFeePoints <= 1_000_000
       ? raw.rentalListingFeePoints
       : cfg.rentalListingFeePoints;
+  const serviceListingFeePoints =
+    typeof raw.serviceListingFeePoints === 'number' &&
+    Number.isInteger(raw.serviceListingFeePoints) &&
+    raw.serviceListingFeePoints >= 0 &&
+    raw.serviceListingFeePoints <= 1_000_000
+      ? raw.serviceListingFeePoints
+      : cfg.serviceListingFeePoints;
   return {
     minorPerPoint,
     commissionBps: bps,
     lowBalanceWarnMinor,
     rentalListingFeePoints,
+    serviceListingFeePoints,
   };
 }
 
@@ -631,11 +639,17 @@ export async function chargeListingFeeInsideTx(
     resultingVersion: number;
     operation: 'publish' | 'edit';
     description: string;
+    /** Which module's configured fee applies — rental and services fees are
+     *  independent config keys; defaults to rental for existing callers. */
+    feeModule?: 'rental' | 'service';
   },
   now: Date,
 ): Promise<{ entryId: string; feePoints: number; balanceAfterMinor: number } | null> {
   const config = await loadConfig(db, tx);
-  const feePoints = config.rentalListingFeePoints;
+  const feePoints =
+    input.feeModule === 'service'
+      ? config.serviceListingFeePoints
+      : config.rentalListingFeePoints;
   if (feePoints <= 0) return null; // Fee disabled — never block publishing.
   const feeMinor = feePoints * config.minorPerPoint;
 

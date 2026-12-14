@@ -1,4 +1,8 @@
+
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:image/image.dart' as img;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ora/app/app.dart';
@@ -11,6 +15,8 @@ import 'package:ora/features/auth/presentation/view_models/session_user_profile.
 import 'package:ora/features/driver/presentation/views/driver_shell_view.dart';
 import 'package:ora/features/logistics_vendor/presentation/views/logistics_shell_view.dart';
 import 'package:ora/features/rental_vendor/presentation/views/rental_vendor_home_view.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:ora/features/registration/data/registration_documents.dart';
 import 'package:ora/features/vendor/presentation/views/vendor_home_view.dart';
 
 /// End-to-end demo registration flows: the real forms, real validation,
@@ -52,13 +58,22 @@ Future<ProviderContainer> _pumpDemoApp(
 Future<void> _settle(WidgetTester tester) =>
     tester.pumpAndSettle(const Duration(milliseconds: 800));
 
+Future<void> _reveal(WidgetTester tester, Finder finder) async {
+  final scrollable = find.byType(Scrollable).first;
+  if (finder.evaluate().isNotEmpty) {
+    await tester.ensureVisible(finder);
+    return;
+  }
+  await tester.scrollUntilVisible(finder, 200, scrollable: scrollable);
+}
+
 Future<void> _enter(
   WidgetTester tester,
   String tileKey,
   String text,
 ) async {
   final tile = find.byKey(ValueKey(tileKey));
-  await tester.ensureVisible(tile);
+  await _reveal(tester, tile);
   await _settle(tester);
   await tester.enterText(tile, text);
 }
@@ -69,7 +84,7 @@ Future<void> _pick(
   String optionText,
 ) async {
   final tile = find.byKey(ValueKey(tileKey));
-  await tester.ensureVisible(tile);
+  await _reveal(tester, tile);
   await _settle(tester);
   await tester.tap(tile);
   await _settle(tester);
@@ -84,7 +99,7 @@ Future<void> _pick(
 
 Future<void> _tapKey(WidgetTester tester, String key) async {
   final finder = find.byKey(ValueKey(key));
-  await tester.ensureVisible(finder);
+  await _reveal(tester, finder);
   await _settle(tester);
   await tester.tap(finder);
   await _settle(tester);
@@ -92,13 +107,9 @@ Future<void> _tapKey(WidgetTester tester, String key) async {
 
 Future<void> _submit(WidgetTester tester) async {
   final button = find.text('Submit Registration');
-  // The footer lives inside the form's lazy ListView — it must be scrolled
-  // into the cache extent before it is built.
-  await tester.scrollUntilVisible(
-    button,
-    300,
-    scrollable: find.byType(Scrollable).first,
-  );
+  // The registration forms build their content lazily — the button may not
+  // exist in the tree until the list is scrolled to the end.
+  await _reveal(tester, button);
   await _settle(tester);
   await tester.tap(button);
   await _settle(tester);
@@ -152,6 +163,38 @@ void main() {
     );
   });
 
+  /// Installs a platform-channel stub for image_picker that returns a fixed
+  /// path, and substitutes the document encoder — real JPEG encoding does
+  /// file I/O, which cannot complete inside the fake-async test zone. The
+  /// codec itself is covered for real in listing_photo_codec_test.dart.
+  setUpAll(() async {
+    final jpeg = img.encodeJpg(img.Image(width: 24, height: 24));
+    await File('/tmp/reg_test_photo.jpg').writeAsBytes(jpeg, flush: true);
+  });
+
+  void mockImagePicker(WidgetTester tester) {
+    // The plugin registrant never runs inside widget tests, so FilePicker's
+    // platform instance is uninitialized — substitute a fake at the platform
+    // interface level rather than mocking the method channel.
+    FilePicker.platform = _FakeFilePicker();
+    final prior = encodeRegistrationDocument;
+    encodeRegistrationDocument = (_) async =>
+        'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
+    addTearDown(() {
+      encodeRegistrationDocument = prior;
+    });
+  }
+
+  Future<void> tapUpload(WidgetTester tester, String key) async {
+    final tile = find.byKey(Key(key));
+    await _reveal(tester, tile);
+    // Only the small gradient Upload/Change button inside the tile carries
+    // the gesture handler — tapping the tile center hits the preview area.
+    final button = find.descendant(of: tile, matching: find.text('Upload'));
+    await tester.tap(button.first);
+    await _settle(tester);
+  }
+
   testWidgets('service vendor form submit auto-approves and unlocks vendor', (
     tester,
   ) async {
@@ -164,14 +207,22 @@ void main() {
     );
     final router = container.read(appRouterProvider);
 
+    mockImagePicker(tester);
     router.go(AppRoutes.serviceVendorRegistration);
     await _settle(tester);
 
+    await _enter(tester, 'vendor-full-name', 'Ayesha Khan');
+    await _enter(tester, 'vendor-business-name', 'Ayesha Services');
+    await _enter(tester, 'vendor-cnic-number', '35202-1234567-1');
+    await _enter(tester, 'vendor-contact-number', '03001234567');
     await _enter(tester, 'vendor-business-address', 'DHA Phase 6, Karachi');
     await _pick(tester, 'vendor-business-type', 'Individual');
-    await _tapKey(tester, 'vendor-category-plumbing');
+    await _tapKey(tester, 'vendor-category-home_repair');
     await _pick(tester, 'vendor-service-area', 'Lahore');
     await _pick(tester, 'vendor-experience', '5+ Years');
+    await tapUpload(tester, 'vendor-upload-cnic-front');
+    await tapUpload(tester, 'vendor-upload-cnic-back');
+    await tapUpload(tester, 'vendor-upload-service-photos');
     await _submit(tester);
     await _dismissReceivedSheet(tester);
 
@@ -206,7 +257,7 @@ void main() {
     await _enter(tester, 'rental-address', 'Gulberg III, Lahore');
     await _pick(tester, 'rental-property-type', 'Guest House');
     await _enter(tester, 'rental-property-name', 'Grand View Stay');
-    await _pick(tester, 'rental-location', 'Gulberg, Lahore');
+    await _enter(tester, 'rental-location', 'Gulberg, Lahore');
     await _submit(tester);
     await _dismissReceivedSheet(tester);
 
@@ -254,4 +305,29 @@ void main() {
     await _settle(tester);
     expect(find.byType(LogisticsShellView), findsOneWidget);
   });
+}
+
+class _FakeFilePicker extends FilePicker {
+  @override
+  Future<FilePickerResult?> pickFiles({
+    FileType type = FileType.any,
+    List<String>? allowedExtensions,
+    bool allowMultiple = false,
+    bool withData = false,
+    bool withReadStream = false,
+    void Function(FilePickerStatus)? onFileLoading,
+    bool readSequential = false,
+    bool allowCompression = false,
+    int compressionQuality = 0,
+    bool lockParentWindow = false,
+    String? dialogTitle,
+    String? initialDirectory,
+  }) async =>
+      FilePickerResult([
+        PlatformFile(
+          path: '/tmp/reg_test_photo.jpg',
+          name: 'reg_test_photo.jpg',
+          size: 128,
+        ),
+      ]);
 }

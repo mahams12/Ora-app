@@ -259,6 +259,7 @@ class RegFieldTile extends StatelessWidget {
     this.fieldKey,
     this.onChanged,
     this.maxLines = 1,
+    this.trailing,
   });
 
   final IconData icon;
@@ -273,6 +274,10 @@ class RegFieldTile extends StatelessWidget {
   final Key? fieldKey;
   final ValueChanged<String>? onChanged;
   final int maxLines;
+
+  /// Optional trailing affordance inside the tile — the map-picker icon
+  /// on location fields uses this slot.
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -340,6 +345,7 @@ class RegFieldTile extends StatelessWidget {
                   color: OraColors.success,
                   size: 18,
                 ),
+              ?trailing,
             ],
           ),
         ),
@@ -684,6 +690,7 @@ class RegUploadTile extends StatelessWidget {
     required this.onPick,
     super.key,
     this.icon = Icons.upload_file_rounded,
+    this.onFile = false,
   });
 
   final String title;
@@ -692,15 +699,22 @@ class RegUploadTile extends StatelessWidget {
   final VoidCallback onPick;
   final IconData icon;
 
+  /// A previous version of this document is already stored with the
+  /// application server-side (resubmission flow) — the tile renders a
+  /// satisfied "on file" state and offers replacement rather than upload.
+  final bool onFile;
+
   @override
   Widget build(BuildContext context) {
     final picked = file != null;
+    final satisfied = picked || onFile;
+    final isPdf = file?.path.toLowerCase().endsWith('.pdf') ?? false;
     return Container(
       padding: const EdgeInsets.all(OraSpacing.sm),
       decoration: BoxDecoration(
         color: OraColors.surface,
         borderRadius: BorderRadius.circular(OraRadius.card),
-        border: picked
+        border: satisfied
             ? Border.all(color: OraColors.success.withValues(alpha: 0.5))
             : null,
         boxShadow: OraElevation.cardShadow,
@@ -714,8 +728,20 @@ class RegUploadTile extends StatelessWidget {
               height: 74,
               color: OraColors.primaryMuted.withValues(alpha: 0.3),
               child: picked
-                  ? Image.file(File(file!.path), fit: BoxFit.cover)
-                  : Icon(icon, size: 30, color: OraColors.goldSoft),
+                  ? (isPdf
+                      ? const Icon(
+                          Icons.picture_as_pdf_rounded,
+                          size: 30,
+                          color: OraColors.goldSoft,
+                        )
+                      : Image.file(File(file!.path), fit: BoxFit.cover))
+                  : onFile
+                      ? const Icon(
+                          Icons.cloud_done_rounded,
+                          size: 30,
+                          color: OraColors.success,
+                        )
+                      : Icon(icon, size: 30, color: OraColors.goldSoft),
             ),
           ),
           const SizedBox(height: OraSpacing.xs),
@@ -749,7 +775,7 @@ class RegUploadTile extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     Icon(
-                      picked
+                      satisfied
                           ? Icons.check_circle_rounded
                           : Icons.photo_camera_rounded,
                       size: 15,
@@ -757,7 +783,11 @@ class RegUploadTile extends StatelessWidget {
                     ),
                     const SizedBox(width: OraSpacing.xxs),
                     Text(
-                      picked ? 'Change' : 'Upload',
+                      picked
+                          ? 'Change'
+                          : onFile
+                              ? 'Replace'
+                              : 'Upload',
                       style: OraTypography.button(
                         OraColors.primaryForeground,
                       ).copyWith(fontSize: 12),

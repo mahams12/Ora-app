@@ -15,7 +15,7 @@ export interface AuditEntry {
     | 'driver'
     | 'ride'
     | 'vendor'
-    | 'rental_listing'
+    | 'rental_listing' | 'service_listing' | 'service_category_request'
     | 'rental_booking'
     | 'category'
     | 'dispute'

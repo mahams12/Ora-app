@@ -69,9 +69,10 @@ export class AdminReportsService {
   }
 
   /** Overview aggregates for the Reports screen. */
-  async overview() {
+  async overview(days = 30) {
+    const windowDays = Math.min(Math.max(Math.floor(days) || 30, 7), 365);
     const now = Date.now();
-    const windowMs = 30 * 86400_000;
+    const windowMs = windowDays * 86400_000;
     const curStart = now - windowMs;
 
     const [rows, activeUsers, totalUsers] = await Promise.all([
@@ -101,7 +102,7 @@ export class AdminReportsService {
           ) / 10
         : 0;
 
-    // Daily series (30d).
+    // Daily series (window).
     const bookingsByDay = new Map<string, number>();
     const revenueByDay = new Map<string, number>();
     for (const r of inWindow) {
@@ -114,7 +115,7 @@ export class AdminReportsService {
     }
     const bookingsSeries: { day: string; count: number }[] = [];
     const revenueSeries: { day: string; revenue: number }[] = [];
-    for (let i = 29; i >= 0; i--) {
+    for (let i = windowDays - 1; i >= 0; i--) {
       const day = new Date(now - i * 86400_000).toISOString().slice(0, 10);
       bookingsSeries.push({ day, count: bookingsByDay.get(day) ?? 0 });
       revenueSeries.push({ day, revenue: (revenueByDay.get(day) ?? 0) / 100 });
@@ -154,7 +155,7 @@ export class AdminReportsService {
         {
           tone: revenueDelta >= 0 ? 'up' : 'down',
           text: `Revenue ${revenueDelta >= 0 ? 'increased' : 'decreased'} by ${Math.abs(revenueDelta)}%`,
-          sub: 'vs. previous 30 days',
+          sub: `vs. previous ${windowDays} days`,
         },
         {
           tone: 'info',
@@ -179,7 +180,7 @@ export class AdminReportsService {
         'city-activity',
         'cancellation-analysis',
       ],
-      windowDays: 30,
+      windowDays,
     };
   }
 

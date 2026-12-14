@@ -492,7 +492,10 @@ describe('rental listing fee — idempotency failure recovery', () => {
       .set('Idempotency-Key', key)
       .send(body);
     expect(retry.status).toBe(200);
-    expect(retry.body.data.title).toBe('Retry after funding');
+    // Moderated edit: the fee is charged at submission while the proposed
+    // content waits in pendingEdit — the public title only changes once an
+    // admin approves.
+    expect(retry.body.data.pendingEdit.title).toBe('Retry after funding');
     expect(balanceOf(db)).toBe(0); // exactly one edit charge
     // publish fee + exactly one edit fee — the failed attempt charged nothing.
     expect(ledgerEntries(db)).toHaveLength(2);
@@ -705,7 +708,7 @@ describe('rental listing fee — wallet history + admin config', () => {
     // Audit log recorded the config change.
     const audit = auditEntries(db).find((a) => a.action === 'config.wallet.update');
     expect(audit).toBeTruthy();
-    expect(audit!.newState.rentalListingFeePoints).toBe(120);
+    expect((audit!.newState as Record<string, unknown>).rentalListingFeePoints).toBe(120);
   });
 
   it('rejects invalid fee values and non-privileged callers', async () => {

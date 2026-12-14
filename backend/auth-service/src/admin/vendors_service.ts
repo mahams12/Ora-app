@@ -1,6 +1,7 @@
 import type { Firestore } from 'firebase-admin/firestore';
 import { logSafe } from '../http/errors';
 import { cascadeVendorListingStatus } from '../marketplace/rental_listing_service';
+import { cascadeServiceVendorListingStatus } from '../marketplace/service_listing_service';
 import { OperatorError } from './operators_service';
 import {
   VendorLifecycleError,
@@ -17,6 +18,9 @@ const USERS = 'users';
 const NOTES = 'adminUserNotes';
 
 const VENDOR_LIST_LIMIT = 50;
+/** Bounded scan window for substring search — Firestore has no
+ *  case-insensitive contains operator. */
+const VENDOR_SEARCH_SCAN_CAP = 300;
 const APPLICATION_QUEUE_LIMIT = 50;
 const VENDOR_NOTES_LIMIT = 50;
 
@@ -125,22 +129,35 @@ export class AdminVendorsService {
       this.countWhere('status', 'rejected'),
     ]);
 
-    let snap: FirebaseFirestore.QuerySnapshot;
-    if (opts.q && opts.q.trim()) {
-      const q = opts.q.trim();
-      const byId = await this.db.collection(VENDORS).doc(q).get();
+    // kind/status always filter server-side — including when a search term
+    // is present. Firestore cannot substring-match, so q is applied as a
+    // case-insensitive in-memory filter over a bounded scan; the exact-id
+    // shortcut keeps deep-link lookups O(1).
+    const q = (opts.q ?? '').trim().toLowerCase();
+    let vendors: ReturnType<typeof directoryItem>[];
+    if (q) {
+      const byId = await this.db.collection(VENDORS).doc(opts.q!.trim()).get();
       if (byId.exists) {
-        snap = {
-          docs: [byId],
-          size: 1,
-        } as unknown as FirebaseFirestore.QuerySnapshot;
+        vendors = [directoryItem(byId as FirebaseFirestore.QueryDocumentSnapshot)];
+        if (!this.matchesFilters(vendors[0], opts)) vendors = [];
       } else {
-        snap = await this.db
-          .collection(VENDORS)
-          .where('displayName', '>=', q)
-          .where('displayName', '<=', q + '￯')
-          .limit(limit)
-          .get();
+        let query = this.db.collection(VENDORS) as FirebaseFirestore.Query;
+        if (opts.kind && opts.kind !== 'all') {
+          query = query.where('kind', '==', opts.kind);
+        }
+        if (opts.status && opts.status !== 'all') {
+          query = query.where('status', '==', opts.status);
+        }
+        const scan = await query.limit(VENDOR_SEARCH_SCAN_CAP).get();
+        vendors = scan.docs
+          .map(directoryItem)
+          .filter(
+            (v) =>
+              v.displayName.toLowerCase().includes(q) ||
+              v.vendorId.toLowerCase().includes(q) ||
+              (v.businessName ?? '').toLowerCase().includes(q),
+          )
+          .slice(0, limit);
       }
     } else {
       let query = this.db.collection(VENDORS) as FirebaseFirestore.Query;
@@ -150,14 +167,14 @@ export class AdminVendorsService {
       if (opts.status && opts.status !== 'all') {
         query = query.where('status', '==', opts.status);
       }
-      snap = await query.limit(limit).get();
+      const snap = await query.limit(limit).get();
+      vendors = snap.docs.map(directoryItem);
     }
 
-    let vendors = snap.docs.map(directoryItem);
     if (opts.city && opts.city.trim()) {
       const city = opts.city.trim().toLowerCase();
-      vendors = vendors.filter(
-        (v) => v.city.toLowerCase() === city,
+      vendors = vendors.filter((v) =>
+        v.city.toLowerCase().includes(city),
       );
     }
 
@@ -172,6 +189,17 @@ export class AdminVendorsService {
       },
       nextCursor: null,
     };
+  }
+
+  private matchesFilters(
+    v: ReturnType<typeof directoryItem>,
+    opts: { kind?: string; status?: string },
+  ): boolean {
+    if (opts.kind && opts.kind !== 'all' && v.kind !== opts.kind) return false;
+    if (opts.status && opts.status !== 'all' && v.status !== opts.status) {
+      return false;
+    }
+    return true;
   }
 
   private async countWhere(field: string, value: string): Promise<number> {
@@ -234,6 +262,19 @@ export class AdminVendorsService {
       businessName: v.businessName ?? null,
       city: v.city ?? null,
       serviceAreas: Array.isArray(v.serviceAreas) ? v.serviceAreas : [],
+      serviceCategories: Array.isArray(v.serviceCategories)
+        ? v.serviceCategories
+        : [],
+      approvedCategories: Array.isArray(v.approvedCategories)
+        ? v.approvedCategories
+        : [],
+      businessType: typeof v.businessType === 'string' ? v.businessType : null,
+      experience: typeof v.experience === 'string' ? v.experience : null,
+      businessAddress:
+        typeof v.businessAddress === 'string' ? v.businessAddress : null,
+      propertyType:
+        typeof v.propertyType === 'string' ? v.propertyType : null,
+      about: typeof v.about === 'string' ? v.about : null,
       publicContactConsent: v.publicContactConsent === true,
       accountPhone: maskPhone(u.phoneNumber, unmaskPii),
       private: {
@@ -247,6 +288,22 @@ export class AdminVendorsService {
             ? '•••••'
             : null,
       },
+      // KYC document images are PII-gated exactly like the CNIC number:
+      // full data URLs only with vendors.review.pii; otherwise presence only.
+      documents: (() => {
+        const docs =
+          p.documents != null && typeof p.documents === 'object'
+            ? (p.documents as Record<string, unknown>)
+            : {};
+        const keys = ['cnicFront', 'cnicBack', 'businessLicense', 'servicePhoto'];
+        const out: Record<string, unknown> = {};
+        for (const key of keys) {
+          const v2 = docs[key];
+          if (typeof v2 !== 'string' || !v2) continue;
+          out[key] = unmaskPii ? v2 : '•••••';
+        }
+        return Object.keys(out).length > 0 ? out : null;
+      })(),
       review: {
         submittedAt: v.onboardingSubmittedAt ?? null,
         approvedBy: v.approvedBy ?? null,
@@ -407,7 +464,10 @@ export class AdminVendorsService {
     await this.reviewMutation('suspend', actorUid, vendorId, body);
     // Best-effort cascade: pull the vendor's public listings off-market.
     try {
+      // Module-isolated cascades: each is a no-op for the other kind's
+      // vendor id, so a rental suspension never touches services listings.
       await cascadeVendorListingStatus(this.db, vendorId, 'suspended');
+      await cascadeServiceVendorListingStatus(this.db, vendorId, 'suspended');
     } catch (err) {
       logSafe('vendor_listing_cascade_failed', {
         vendorId,
@@ -426,6 +486,7 @@ export class AdminVendorsService {
     // Best-effort cascade: restore listings suspended only via vendor cascade.
     try {
       await cascadeVendorListingStatus(this.db, vendorId, 'approved');
+      await cascadeServiceVendorListingStatus(this.db, vendorId, 'approved');
     } catch (err) {
       logSafe('vendor_listing_cascade_failed', {
         vendorId,

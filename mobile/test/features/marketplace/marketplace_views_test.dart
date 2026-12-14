@@ -235,11 +235,13 @@ void main() {
     ]) {
       expect(find.text(name), findsOneWidget);
     }
+    // Provider search is live — with hermetic empty results the section
+    // collapses rather than showing the retired onboarding banner.
     expect(
       find.text(
         'Provider search will be available once providers are onboarded',
       ),
-      findsOneWidget,
+      findsNothing,
     );
     expect(find.byIcon(serviceSubcategoryIcon('makeup')), findsOneWidget);
     expect(find.byIcon(Icons.miscellaneous_services_outlined), findsNothing);
@@ -463,7 +465,7 @@ void main() {
       AppRoutes.servicesCategoryPath('home_repair'),
       AppRoutes.servicesSubcategoryPath('home_repair', 'plumbing'),
       AppRoutes.servicesSearchPath('wedding'),
-      AppRoutes.servicesBookings,
+      AppRoutes.myServiceInquiries,
       AppRoutes.servicesSaved,
       AppRoutes.rental,
       AppRoutes.rentalCategoryPath('residential'),

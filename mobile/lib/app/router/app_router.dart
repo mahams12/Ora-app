@@ -23,16 +23,20 @@ import '../../features/rental_vendor/presentation/views/rental_vendor_home_view.
 import '../../features/vendor/presentation/views/vendor_home_view.dart';
 import '../../features/vendor/presentation/views/vendor_post_service_view.dart';
 import '../../features/marketplace/data/marketplace_models.dart';
+import '../../features/marketplace/data/services_models.dart';
 import '../../features/marketplace/presentation/views/vendor_bookings_view.dart';
 import '../../features/marketplace/logistics/presentation/views/logistics_home_view.dart';
 import '../../features/marketplace/rental/presentation/views/rental_category_view.dart';
 import '../../features/marketplace/rental/presentation/views/rental_home_view.dart';
 import '../../features/marketplace/services/presentation/views/service_providers_view.dart';
+import '../../features/marketplace/services/presentation/views/service_detail_view.dart';
+import '../../features/marketplace/services/presentation/views/service_provider_profile_view.dart';
+import '../../features/marketplace/services/presentation/views/service_inquiry_thread_view.dart';
+import '../../features/marketplace/services/presentation/views/service_inquiries_view.dart';
 import '../../features/marketplace/services/presentation/views/services_category_view.dart';
 import '../../features/marketplace/services/presentation/views/services_empty_view.dart';
 import '../../features/marketplace/services/presentation/views/services_home_view.dart';
 import '../../features/marketplace/services/presentation/views/services_search_results_view.dart';
-import '../../features/marketplace/services/presentation/widgets/services_module_navigation.dart';
 import '../../features/super_app/presentation/views/rides_hub_view.dart';
 import '../../features/ride/presentation/views/active_ride_view.dart';
 import '../../features/ride/presentation/views/offers_inbox_view.dart';
@@ -117,12 +121,24 @@ GoRouter createAppRouter({
         path: AppRoutes.vendorPostService,
         name: 'vendor-post-service',
         builder: (context, state) =>
-            VendorPostServiceView(existing: state.extra as MarketplaceListing?),
+            VendorPostServiceView(existing: state.extra as ServiceListing?),
       ),
       GoRoute(
         path: AppRoutes.vendorHome,
         name: 'vendor-home',
         builder: (context, state) => const VendorHomeView(),
+      ),
+      GoRoute(
+        path: AppRoutes.vendorInquiriesService,
+        name: 'vendor-inquiries-service',
+        builder: (context, state) =>
+            const ServiceInquiriesView(role: 'vendor'),
+      ),
+      GoRoute(
+        path: AppRoutes.myServiceInquiries,
+        name: 'my-service-inquiries',
+        builder: (context, state) =>
+            const ServiceInquiriesView(role: 'customer'),
       ),
       GoRoute(
         path: AppRoutes.vendorBookingsService,
@@ -222,17 +238,29 @@ GoRouter createAppRouter({
         ),
       ),
       GoRoute(
-        path: AppRoutes.servicesBookings,
-        name: 'services-bookings',
-        builder: (context, state) => const ServicesEmptyView(
-          destination: ServicesNavigationDestination.bookings,
+        path: AppRoutes.servicesSaved,
+        name: 'services-saved',
+        builder: (context, state) => const ServicesEmptyView(),
+      ),
+      GoRoute(
+        path: AppRoutes.serviceListingDetail,
+        name: 'service-listing-detail',
+        builder: (context, state) => ServiceDetailView(
+          listingId: state.pathParameters['listingId'] ?? '',
         ),
       ),
       GoRoute(
-        path: AppRoutes.servicesSaved,
-        name: 'services-saved',
-        builder: (context, state) => const ServicesEmptyView(
-          destination: ServicesNavigationDestination.saved,
+        path: AppRoutes.serviceProviderProfile,
+        name: 'service-provider-profile',
+        builder: (context, state) => ServiceProviderProfileView(
+          vendorId: state.pathParameters['vendorId'] ?? '',
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.serviceInquiryThread,
+        name: 'service-inquiry-thread',
+        builder: (context, state) => ServiceInquiryThreadView(
+          threadId: state.pathParameters['threadId'] ?? '',
         ),
       ),
       GoRoute(

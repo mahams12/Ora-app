@@ -318,6 +318,25 @@ typedef ListingFeePreview = ({
   int balanceMinor,
 });
 
+/// Services analogue — reads the independent `serviceListingFeePoints`
+/// config key so services fee changes never affect rental and vice versa.
+final serviceListingFeePreviewProvider =
+    FutureProvider.autoDispose<ListingFeePreview>((ref) async {
+  final api = ref.watch(partnerWalletApiProvider);
+  final client = ref.watch(apiClientProvider);
+  final wallet = await api.wallet(context: client.newContext());
+  final config = (wallet['config'] as Map<String, dynamic>?) ?? const {};
+  final account = (wallet['account'] as Map<String, dynamic>?) ?? const {};
+  final minorPerPoint = (config['minorPerPoint'] as num? ?? 100).toInt();
+  final balanceMinor = (account['balanceMinor'] as num? ?? 0).toInt();
+  return (
+    feePoints: (config['serviceListingFeePoints'] as num? ?? 0).toInt(),
+    minorPerPoint: minorPerPoint,
+    balancePoints: (wallet['points'] as num? ?? 0).toInt(),
+    balanceMinor: balanceMinor,
+  );
+});
+
 /// Lightweight fee+balance preview — a single `/wallet` read without the
 /// transactions/top-ups payload the full wallet screen needs.
 final rentalListingFeePreviewProvider =

@@ -108,6 +108,10 @@ function vehicleLabel(d: FirebaseFirestore.DocumentData | undefined): string {
   return parts.length ? parts.join(' ') : '—';
 }
 
+/** Bounded scan window for substring search — Firestore has no
+ *  case-insensitive contains operator. */
+const DRIVER_SEARCH_SCAN_CAP = 300;
+
 export class AdminDriversService {
   constructor(
     private readonly db: Firestore,
@@ -182,18 +186,27 @@ export class AdminDriversService {
 
     let snap: FirebaseFirestore.QuerySnapshot;
     if (opts.q && opts.q.trim()) {
-      const q = opts.q.trim();
+      const q = opts.q.trim().toLowerCase();
       // exact uid match first
-      const byId = await this.db.collection(DRIVERS).doc(q).get();
+      const byId = await this.db.collection(DRIVERS).doc(opts.q!.trim()).get();
       if (byId.exists) {
         snap = { docs: [byId], size: 1 } as unknown as FirebaseFirestore.QuerySnapshot;
       } else {
-        snap = await this.db
+        // Firestore cannot substring-match — scan a bounded window and
+        // filter case-insensitively in memory so partial names/ids match
+        // no matter the casing. The status filter is applied post-mapping
+        // below (effectiveStatus needs the joined user docs).
+        const scan = await this.db
           .collection(DRIVERS)
-          .where('fullName', '>=', q)
-          .where('fullName', '<=', q + '')
-          .limit(limit)
+          .limit(DRIVER_SEARCH_SCAN_CAP)
           .get();
+        const docs = scan.docs.filter((d) => {
+          const name = typeof d.data().fullName === 'string'
+            ? (d.data().fullName as string).toLowerCase()
+            : '';
+          return name.includes(q) || d.id.toLowerCase().includes(q);
+        });
+        snap = { docs, size: docs.length } as unknown as FirebaseFirestore.QuerySnapshot;
       }
     } else if (opts.status && opts.status !== 'all') {
       // Prefer authoritative drivers.driverStatus; pending also matches
@@ -312,7 +325,14 @@ export class AdminDriversService {
     });
 
     return {
-      drivers: this.applyDirectoryFilters(drivers, opts, snap.docs),
+      drivers: (() => {
+        let filtered = this.applyDirectoryFilters(drivers, opts, snap.docs);
+        if (opts.q && opts.status && opts.status !== 'all') {
+          filtered = filtered.filter((d) => d.status === opts.status);
+        }
+        if (opts.q) filtered = filtered.slice(0, limit);
+        return filtered;
+      })(),
       stats: { total, approved, underReview: pending + infoReq, suspended },
       nextCursor: null,
     };

@@ -104,7 +104,14 @@ describe('vendor onboarding (D-02 vendors/{uid}_{kind})', () => {
       const res = await request(app)
         .post('/v1/vendors/onboarding')
         .set(AUTH)
-        .send({ ...VALID_APPLICATION, kind });
+        .send({
+          ...VALID_APPLICATION,
+          kind,
+          // Services registrations must select categories — spec change.
+          ...(kind === 'service'
+            ? { serviceCategories: ['home_repair', 'cleaning'] }
+            : {}),
+        });
       expect(res.status).toBe(200);
       expect(res.body.data.vendorId).toBe(`${UID}_${kind}`);
     }
@@ -247,7 +254,7 @@ describe('vendor onboarding (D-02 vendors/{uid}_{kind})', () => {
     await request(app)
       .post('/v1/vendors/onboarding')
       .set(AUTH)
-      .send({ ...VALID_APPLICATION, kind: 'service' });
+      .send({ ...VALID_APPLICATION, kind: 'service', serviceCategories: ['home_repair'] });
 
     const res = await request(app).get('/v1/vendors/status').set(AUTH);
     expect(res.status).toBe(200);

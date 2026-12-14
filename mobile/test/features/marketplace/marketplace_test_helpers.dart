@@ -11,6 +11,8 @@ import 'package:ora/features/marketplace/catalogue/catalogue_models.dart';
 import 'package:ora/features/marketplace/catalogue/catalogue_provider.dart';
 import 'package:ora/features/marketplace/data/marketplace_models.dart';
 import 'package:ora/features/marketplace/data/marketplace_providers.dart';
+import 'package:ora/features/marketplace/data/services_models.dart';
+import 'package:ora/features/marketplace/data/services_providers.dart';
 import 'package:ora/features/marketplace/shared/demo/demo_listings.dart';
 import 'package:ora/features/super_app/recent/recent_activity.dart';
 
@@ -31,6 +33,7 @@ Future<GoRouter> pumpMarketplaceRoute(
   double textScale = 1,
   bool demoListingsEnabled = false,
   List<MarketplaceListing> publishedListings = const [],
+  List<ServiceListing> serviceListings = const [],
 }) async {
   final router = createAppRouter(initialLocation: location);
   addTearDown(router.dispose);
@@ -56,6 +59,19 @@ Future<GoRouter> pumpMarketplaceRoute(
         recentActivityStorageProvider.overrideWithValue(
           InMemoryRecentActivityStorage(),
         ),
+        // Services module — hermetic defaults so no test hits the network.
+        serviceListingsProvider.overrideWith(
+          (ref, query) async => serviceListings
+              .where(
+                (listing) =>
+                    (query.categoryId == null ||
+                        listing.categoryId == query.categoryId) &&
+                    (query.subcategoryId == null ||
+                        listing.subcategoryId == query.subcategoryId),
+              )
+              .toList(),
+        ),
+        serviceInquiriesProvider.overrideWith((ref, role) async => const []),
       ],
       child: MaterialApp.router(
         theme: OraTheme.dark(),

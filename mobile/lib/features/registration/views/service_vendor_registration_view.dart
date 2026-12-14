@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../../marketplace/shared/widgets/ora_map_location_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
@@ -9,8 +11,19 @@ import '../../../app/theme/ora_colors.dart';
 import '../../../app/theme/ora_spacing.dart';
 import '../../../app/theme/ora_typography.dart';
 import '../../../app/theme/widgets/widgets.dart';
-import '../../auth/presentation/view_models/session_user_profile.dart';
+import '../data/registration_documents.dart';
 import '../widgets/registration_scaffold.dart';
+
+/// Normalises an E.164 Pakistani number to the local 11-digit form;
+/// anything else is passed through untouched so the user can correct it.
+String _toLocalContact(String? phone) {
+  if (phone == null) return '';
+  if (phone.startsWith('+92') && phone.length == 13) {
+    return '0${phone.substring(3)}';
+  }
+  return phone;
+}
+
 
 const _businessTypes = ['Individual', 'Company'];
 const _serviceAreas = [
@@ -31,17 +44,28 @@ const _experienceOptions = [
   '10+ Years',
 ];
 
+/// Canonical catalogue ids (assets/marketplace/catalogue_v1.json → services).
+/// The backend validates registration categories against these exact ids.
 const _categories = [
-  (label: 'Plumbing', icon: Icons.plumbing_rounded),
-  (label: 'Electrician', icon: Icons.bolt_rounded),
-  (label: 'Painter', icon: Icons.format_paint_rounded),
-  (label: 'AC Repair', icon: Icons.ac_unit_rounded),
-  (label: 'Home Services', icon: Icons.home_rounded),
-  (label: 'Computer & IT', icon: Icons.computer_rounded),
-  (label: 'Carpentry', icon: Icons.carpenter_rounded),
-  (label: 'Cleaning Services', icon: Icons.cleaning_services_rounded),
-  (label: 'Construction', icon: Icons.construction_rounded),
-  (label: 'Others (Specify)', icon: Icons.more_horiz_rounded),
+  (id: 'home_repair', label: 'Home Repair', icon: Icons.plumbing_rounded),
+  (id: 'cleaning', label: 'Cleaning', icon: Icons.cleaning_services_rounded),
+  (id: 'pest_control', label: 'Pest Control', icon: Icons.pest_control_rounded),
+  (id: 'beauty', label: 'Beauty & Care', icon: Icons.spa_rounded),
+  (
+    id: 'solar_garden_property',
+    label: 'Solar & Garden',
+    icon: Icons.yard_rounded,
+  ),
+  (
+    id: 'professional',
+    label: 'Professional',
+    icon: Icons.business_center_rounded,
+  ),
+  (id: 'education', label: 'Education', icon: Icons.school_rounded),
+  (id: 'health', label: 'Health', icon: Icons.favorite_outline_rounded),
+  (id: 'family_pet', label: 'Family & Pets', icon: Icons.pets_rounded),
+  (id: 'automobile', label: 'Automobile', icon: Icons.directions_car_rounded),
+  (id: 'daily_life', label: 'Daily Life', icon: Icons.home_rounded),
 ];
 
 /// Service-provider (vendor) registration — business details, selectable
@@ -60,7 +84,11 @@ class _ServiceVendorRegistrationViewState
     extends ConsumerState<ServiceVendorRegistrationView> {
   late final TextEditingController _businessNameController;
   late final TextEditingController _contactController;
+  late final TextEditingController _fullNameController;
+  final _cnicController = TextEditingController();
   final _addressController = TextEditingController();
+  double? _pickedLat;
+  double? _pickedLng;
   final _aboutController = TextEditingController();
   final Map<String, String> _errors = {};
 
@@ -68,30 +96,106 @@ class _ServiceVendorRegistrationViewState
   String? _serviceArea;
   String? _experience;
   final Set<String> _selectedCategories = {};
-  XFile? _cnicPhoto;
+  XFile? _cnicFront;
+  XFile? _cnicBack;
   XFile? _businessLicense;
   XFile? _servicePhotos;
   bool _submitting = false;
   String? _submitError;
 
+  /// Documents already stored with a previous submission of this
+  /// application (server-side) — the vendor may replace them but does not
+  /// have to re-upload them on every resubmission round.
+  final Set<String> _docsOnFile = {};
+
   @override
   void initState() {
     super.initState();
-    final profile = ref.read(sessionUserProfileProvider);
-    _businessNameController = TextEditingController(
-      text: profile?.displayName != null
-          ? '${profile!.displayName} Services'
-          : '',
-    );
-    _contactController = TextEditingController(
-      text: profile?.phoneNumber ?? '',
-    );
+    // No account-derived defaults: the form starts empty for a first-time
+    // application, and resubmissions are restored from the previously
+    // submitted application itself — never from the account profile.
+    _businessNameController = TextEditingController();
+    _contactController = TextEditingController();
+    _fullNameController = TextEditingController();
+    _loadPriorApplication();
+  }
+
+  /// GET /vendors/service/application-status → restore every field the
+  /// vendor submitted before, so review rounds (info_requested / rejected)
+  /// never force retyping. Silent no-op for first-time registrations.
+  Future<void> _loadPriorApplication() async {
+    try {
+      final apiClient = ref.read(apiClientProvider);
+      final response = await apiClient.get<Map<String, dynamic>>(
+        '/vendors/service/application-status',
+        context: apiClient.newContext(),
+      );
+      final data = (response.data?['data'] as Map<String, dynamic>?) ??
+          const <String, dynamic>{};
+      final app = (data['application'] as Map<String, dynamic>?) ??
+          const <String, dynamic>{};
+      if (app.isEmpty || !mounted) return;
+      setState(() {
+        String? str(String key) {
+          final v = app[key];
+          return v is String && v.isNotEmpty ? v : null;
+        }
+
+        // CNIC is stored digit-only server-side; restore the dashed form
+        // the field validates against.
+        final cnic = str('cnicNumber')?.replaceAll('-', '') ?? '';
+        if (cnic.length == 13) {
+          _cnicController.text =
+              '${cnic.substring(0, 5)}-${cnic.substring(5, 12)}-${cnic.substring(12)}';
+        }
+        _fullNameController.text = str('legalName') ?? str('displayName') ?? '';
+        _businessNameController.text = str('businessName') ?? '';
+        _contactController.text = _toLocalContact(str('phone'));
+        _addressController.text = str('businessAddress') ?? '';
+        _aboutController.text = str('about') ?? '';
+        final bt = str('businessType');
+        if (bt != null &&
+            _businessTypes.any((o) => o.toLowerCase() == bt.toLowerCase())) {
+          _businessType = _businessTypes.firstWhere(
+            (o) => o.toLowerCase() == bt.toLowerCase(),
+          );
+        }
+        final exp = str('experience');
+        if (exp != null && _experienceOptions.contains(exp)) {
+          _experience = exp;
+        }
+        final areas = app['serviceAreas'];
+        final city = str('city');
+        final areaCandidate =
+            city ?? (areas is List && areas.isNotEmpty ? '${areas.first}' : null);
+        if (areaCandidate != null && _serviceAreas.contains(areaCandidate)) {
+          _serviceArea = areaCandidate;
+        }
+        final cats = app['serviceCategories'];
+        if (cats is List) {
+          for (final c in cats) {
+            if (c is String && _categories.any((cat) => cat.id == c)) {
+              _selectedCategories.add(c);
+            }
+          }
+        }
+        final docs = app['documentsOnFile'];
+        if (docs is List) {
+          _docsOnFile.addAll(docs.whereType<String>());
+        }
+      });
+    } catch (_) {
+      // First-time registration or offline — the empty form is the correct
+      // fallback, so a failed prefill is intentionally silent.
+    }
   }
 
   @override
   void dispose() {
     _businessNameController.dispose();
     _contactController.dispose();
+    _fullNameController.dispose();
+    _cnicController.dispose();
     _addressController.dispose();
     _aboutController.dispose();
     super.dispose();
@@ -101,11 +205,19 @@ class _ServiceVendorRegistrationViewState
 
   bool _validate() {
     _errors.clear();
+    if (_fullNameController.text.trim().length < 2) {
+      _errors['fullName'] = 'Enter your full legal name.';
+    }
+    if (!RegExp(r'^\d{5}-?\d{7}-?\d$')
+        .hasMatch(_cnicController.text.trim())) {
+      _errors['cnicNumber'] = 'Enter CNIC as 35202-1234567-1.';
+    }
     if (_businessNameController.text.trim().length < 2) {
       _errors['businessName'] = 'Enter your business name.';
     }
-    if (_contactController.text.trim().length < 7) {
-      _errors['contactNumber'] = 'Enter a valid contact number.';
+    final contactDigits = _contactController.text.trim();
+    if (!RegExp(r'^\d{10,11}$').hasMatch(contactDigits)) {
+      _errors['contactNumber'] = 'Enter your 11-digit mobile number.';
     }
     if (_addressController.text.trim().length < 4) {
       _errors['businessAddress'] = 'Enter your business address.';
@@ -122,8 +234,34 @@ class _ServiceVendorRegistrationViewState
     if (_experience == null) {
       _errors['experience'] = 'Select your experience.';
     }
+    if (_cnicFront == null && !_docsOnFile.contains('cnicFront')) {
+      _errors['cnicFront'] = 'Upload the front of your CNIC.';
+    }
+    if (_cnicBack == null && !_docsOnFile.contains('cnicBack')) {
+      _errors['cnicBack'] = 'Upload the back of your CNIC.';
+    }
+    if (_servicePhotos == null && !_docsOnFile.contains('servicePhoto')) {
+      _errors['servicePhotos'] = 'Upload a photo of your shop or work.';
+    }
     setState(() {});
     return _errors.isEmpty;
+  }
+
+  Future<void> _pickAddressOnMap() async {
+    final picked = await showOraMapLocationPicker(
+      context,
+      initialLat: _pickedLat,
+      initialLng: _pickedLng,
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _pickedLat = picked.lat;
+      _pickedLng = picked.lng;
+      if (picked.label.isNotEmpty) {
+        _addressController.text = picked.label;
+      }
+      _errors.remove('businessAddress');
+    });
   }
 
   Future<void> _pick(
@@ -147,29 +285,86 @@ class _ServiceVendorRegistrationViewState
   }
 
   Future<void> _pickPhoto(void Function(XFile) apply) async {
-    final file = await pickRegPhoto();
+    final file = await pickRegDocument();
     if (file == null || !mounted) return;
     setState(() => apply(file));
   }
 
+  static const _fieldLabels = {
+    'fullName': 'full name',
+    'cnicNumber': 'CNIC number',
+    'businessName': 'business name',
+    'contactNumber': 'contact number',
+    'businessAddress': 'business address',
+    'businessType': 'business type',
+    'categories': 'service categories',
+    'serviceArea': 'service area',
+    'experience': 'experience',
+    'cnicFront': 'CNIC front photo',
+    'cnicBack': 'CNIC back photo',
+    'servicePhotos': 'service photo',
+  };
+
   Future<void> _submit() async {
-    if (_submitting || !_validate()) return;
+    if (_submitting) return;
+    final valid = _validate();
+    if (!valid) {
+      FocusScope.of(context).unfocus();
+      final missing = [
+        for (final entry in _fieldLabels.entries)
+          if (_errors.containsKey(entry.key)) entry.value,
+      ];
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text('Please complete: ${missing.join(', ')}'),
+            duration: const Duration(seconds: 3),
+          ),
+        );
+      return;
+    }
     setState(() {
       _submitting = true;
       _submitError = null;
     });
     try {
-      await ref.read(submitVendorApplicationUseCaseProvider).call(
-        type: 'service',
-        details: {
+      // D-02 vendor model: vendors/{uid}_service doc → pending until an
+      // admin approves the registration AND its categories together.
+      final cnicDigits = _cnicController.text.trim().replaceAll('-', '');
+      // Encode verification documents with the same bounded JPEG codec the
+      // listing photos use — backend validates type/size server-side too.
+      final documents = <String, String>{
+        if (_cnicFront != null)
+          'cnicFront': await encodeRegistrationDocument(_cnicFront!),
+        if (_cnicBack != null)
+          'cnicBack': await encodeRegistrationDocument(_cnicBack!),
+        if (_servicePhotos != null)
+          'servicePhoto': await encodeRegistrationDocument(_servicePhotos!),
+        if (_businessLicense != null)
+          'businessLicense': await encodeRegistrationDocument(_businessLicense!),
+      };
+      await ref.read(submitVendorOnboardingUseCaseProvider).call(
+        body: {
+          'kind': 'service',
+          'displayName': _fullNameController.text.trim(),
           'businessName': _businessNameController.text.trim(),
-          'contactNumber': _contactController.text.trim(),
+          'city': _serviceArea ?? 'Other',
+          'serviceAreas': [if (_serviceArea != null) _serviceArea!],
+          'serviceCategories': _selectedCategories.toList(),
+          'businessType': _businessType,
+          'experience': _experience,
           'businessAddress': _addressController.text.trim(),
-          'businessType': _businessType ?? '',
-          'categories': _selectedCategories.join(', '),
-          'serviceArea': _serviceArea ?? '',
-          'experience': _experience ?? '',
-          'about': _aboutController.text.trim(),
+          if (_aboutController.text.trim().isNotEmpty)
+            'about': _aboutController.text.trim(),
+          'publicContactConsent': true,
+          if (documents.isNotEmpty) 'documents': documents,
+          'private': {
+            'legalName': _fullNameController.text.trim(),
+            'cnicNumber':
+                '${cnicDigits.substring(0, 5)}-${cnicDigits.substring(5, 12)}-${cnicDigits.substring(12)}',
+            'phone': _contactController.text.trim(),
+          },
         },
       );
       await ref
@@ -221,8 +416,12 @@ class _ServiceVendorRegistrationViewState
     TextCapitalization capitalization = TextCapitalization.none,
     bool verified = false,
     int maxLines = 1,
+    List<TextInputFormatter>? inputFormatters,
+    Widget? trailing,
   }) {
     final errorField = switch (field) {
+      'full-name' => 'fullName',
+      'cnic-number' => 'cnicNumber',
       'business-name' => 'businessName',
       'contact-number' => 'contactNumber',
       'business-address' => 'businessAddress',
@@ -239,6 +438,8 @@ class _ServiceVendorRegistrationViewState
       verified: verified,
       errorText: _errors[errorField],
       maxLines: maxLines,
+      inputFormatters: inputFormatters,
+      trailing: trailing,
       onChanged: (_) => _changed(errorField),
     );
   }
@@ -278,6 +479,28 @@ class _ServiceVendorRegistrationViewState
         RegRow(
           children: [
             _field(
+              field: 'full-name',
+              icon: Icons.person_outline_rounded,
+              label: 'Full Name *',
+              controller: _fullNameController,
+              hint: 'Muhammad Ali',
+              capitalization: TextCapitalization.words,
+            ),
+            _field(
+              field: 'cnic-number',
+              icon: Icons.badge_outlined,
+              label: 'CNIC Number *',
+              controller: _cnicController,
+              hint: '35202-1234567-1',
+              keyboardType: TextInputType.number,
+              inputFormatters: [CnicInputFormatter()],
+            ),
+          ],
+        ),
+        const SizedBox(height: OraSpacing.sm),
+        RegRow(
+          children: [
+            _field(
               field: 'business-name',
               icon: Icons.storefront_rounded,
               label: 'Business Name *',
@@ -292,6 +515,10 @@ class _ServiceVendorRegistrationViewState
               controller: _contactController,
               hint: '0300 1234567',
               keyboardType: TextInputType.phone,
+              inputFormatters: [
+                FilteringTextInputFormatter.digitsOnly,
+                LengthLimitingTextInputFormatter(11),
+              ],
               verified: _contactController.text.trim().isNotEmpty,
             ),
           ],
@@ -306,6 +533,15 @@ class _ServiceVendorRegistrationViewState
               controller: _addressController,
               hint: 'DHA Phase 6, Karachi',
               capitalization: TextCapitalization.sentences,
+              trailing: IconButton(
+                icon: const Icon(
+                  Icons.my_location_rounded,
+                  size: 18,
+                  color: OraColors.gold,
+                ),
+                tooltip: 'Pick on map',
+                onPressed: _pickAddressOnMap,
+              ),
             ),
             RegDropdownTile(
               tileKey: const ValueKey('vendor-business-type'),
@@ -346,14 +582,14 @@ class _ServiceVendorRegistrationViewState
             for (final category in _categories)
               RegCategoryChip(
                 key: ValueKey(
-                  'vendor-category-${category.label.toLowerCase()}',
+                  'vendor-category-${category.id}',
                 ),
                 label: category.label,
                 icon: category.icon,
-                selected: _selectedCategories.contains(category.label),
+                selected: _selectedCategories.contains(category.id),
                 onTap: () => setState(() {
-                  if (!_selectedCategories.remove(category.label)) {
-                    _selectedCategories.add(category.label);
+                  if (!_selectedCategories.remove(category.id)) {
+                    _selectedCategories.add(category.id);
                   }
                   _errors.remove('categories');
                 }),
@@ -408,28 +644,67 @@ class _ServiceVendorRegistrationViewState
         ),
         const SizedBox(height: OraSpacing.lg),
         const RegSection(number: 4, title: 'Documents'),
+        if (_errors['cnicFront'] != null ||
+            _errors['cnicBack'] != null ||
+            _errors['servicePhotos'] != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: OraSpacing.xs),
+            child: Text(
+              'CNIC front, CNIC back and a service photo are required.',
+              style: OraTypography.caption(OraColors.danger),
+            ),
+          ),
         RegRow(
           children: [
             RegUploadTile(
-              title: 'CNIC',
-              subtitle: 'Front & Back',
+              onFile: _docsOnFile.contains('cnicFront'),
+              key: const Key('vendor-upload-cnic-front'),
+              title: 'CNIC Front *',
+              subtitle: 'Required',
               icon: Icons.badge_outlined,
-              file: _cnicPhoto,
-              onPick: () => _pickPhoto((f) => _cnicPhoto = f),
+              file: _cnicFront,
+              onPick: () => _pickPhoto((f) {
+                _cnicFront = f;
+                _errors.remove('cnicFront');
+              }),
             ),
             RegUploadTile(
-              title: 'Business License',
-              subtitle: 'if applicable',
-              icon: Icons.workspace_premium_outlined,
-              file: _businessLicense,
-              onPick: () => _pickPhoto((f) => _businessLicense = f),
+              onFile: _docsOnFile.contains('cnicBack'),
+              key: const Key('vendor-upload-cnic-back'),
+              title: 'CNIC Back *',
+              subtitle: 'Required',
+              icon: Icons.badge_rounded,
+              file: _cnicBack,
+              onPick: () => _pickPhoto((f) {
+                _cnicBack = f;
+                _errors.remove('cnicBack');
+              }),
             ),
             RegUploadTile(
-              title: 'Service Photos',
+              onFile: _docsOnFile.contains('servicePhoto'),
+              key: const Key('vendor-upload-service-photos'),
+              title: 'Service Photos *',
               subtitle: 'Shop / Work',
               icon: Icons.photo_library_outlined,
               file: _servicePhotos,
-              onPick: () => _pickPhoto((f) => _servicePhotos = f),
+              onPick: () => _pickPhoto((f) {
+                _servicePhotos = f;
+                _errors.remove('servicePhotos');
+              }),
+            ),
+          ],
+        ),
+        const SizedBox(height: OraSpacing.sm),
+        RegRow(
+          children: [
+            RegUploadTile(
+              onFile: _docsOnFile.contains('businessLicense'),
+              key: const Key('vendor-upload-license'),
+              title: 'Business License',
+              subtitle: 'Optional',
+              icon: Icons.workspace_premium_outlined,
+              file: _businessLicense,
+              onPick: () => _pickPhoto((f) => _businessLicense = f),
             ),
           ],
         ),

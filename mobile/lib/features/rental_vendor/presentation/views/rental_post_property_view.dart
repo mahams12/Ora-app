@@ -15,6 +15,7 @@ import '../../../../app/theme/widgets/widgets.dart';
 import '../../../../app/di/providers.dart';
 import '../../../marketplace/catalogue/catalogue_models.dart';
 import '../../../marketplace/catalogue/catalogue_provider.dart';
+import '../../../marketplace/shared/widgets/ora_map_location_picker.dart';
 import '../../../marketplace/data/listing_photo_codec.dart';
 import '../../../marketplace/data/marketplace_models.dart';
 import '../../../marketplace/data/marketplace_providers.dart';
@@ -61,6 +62,8 @@ class _RentalPostPropertyViewState
   final _descriptionController = TextEditingController();
   final _priceController = TextEditingController();
   final _locationController = TextEditingController();
+  double? _pickedLat;
+  double? _pickedLng;
   final _contactController = TextEditingController();
   final _emailController = TextEditingController();
   final Map<String, String> _errors = {};
@@ -109,9 +112,25 @@ class _RentalPostPropertyViewState
 
   bool get _isEdit => widget.existing != null;
 
+  /// Registration property-type string → catalogue subcategory id. The
+  /// host already answered this at registration; preselecting it means
+  /// the per-listing picker only needs attention when a listing differs
+  /// from the registered property kind.
+  static const _registrationTypeToSubcategory = {
+    'Hotel': 'hotel_stays',
+    'House': 'houses',
+    'Apartment / Flat': 'apartments_flats',
+    'Guest House': 'guest_houses',
+    'Farmhouse': 'farmhouses',
+    'Room / Shared Room': 'rooms_shared_rooms',
+    'Resort': 'resorts',
+    'Shop / Commercial': 'shops_retail_spaces',
+  };
+
   @override
   void initState() {
     super.initState();
+    if (widget.existing == null) _prefillPropertyTypeFromRegistration();
     final existing = widget.existing;
     if (existing == null) return;
     _titleController.text = existing.title;
@@ -133,6 +152,40 @@ class _RentalPostPropertyViewState
       for (final sub in _category!.subcategories) {
         if (sub.id == existing.subcategoryId) _subcategory = sub;
       }
+    }
+  }
+
+  Future<void> _prefillPropertyTypeFromRegistration() async {
+    try {
+      final apiClient = ref.read(apiClientProvider);
+      final response = await apiClient.get<Map<String, dynamic>>(
+        '/vendors/rental/application-status',
+        context: apiClient.newContext(),
+      );
+      final data = (response.data?['data'] as Map<String, dynamic>?) ??
+          const <String, dynamic>{};
+      final app = (data['application'] as Map<String, dynamic>?) ??
+          const <String, dynamic>{};
+      final registered = app['propertyType'];
+      if (registered is! String || registered.isEmpty || !mounted) return;
+      final subId = _registrationTypeToSubcategory[registered];
+      if (subId == null) return;
+      final catalogue = ref.read(catalogueProvider).value;
+      if (catalogue == null) return;
+      for (final c in catalogue.rental) {
+        for (final sub in c.subcategories) {
+          if (sub.id == subId) {
+            setState(() {
+              _category = c;
+              _subcategory = sub;
+            });
+            return;
+          }
+        }
+      }
+    } catch (_) {
+      // Prefill is a convenience — a failure leaves the empty picker,
+      // which the validation already covers honestly.
     }
   }
 
@@ -189,6 +242,25 @@ class _RentalPostPropertyViewState
     }
     setState(() {});
     return _errors.isEmpty;
+  }
+
+  Future<void> _pickLocationOnMap() async {
+    final picked = await showOraMapLocationPicker(
+      context,
+      initialLat: _pickedLat,
+      initialLng: _pickedLng,
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _pickedLat = picked.lat;
+      _pickedLng = picked.lng;
+      // Reverse-geocoded label prefilles the text field — the vendor can
+      // still edit it freely; coordinates stay authoritative underneath.
+      if (picked.label.isNotEmpty) {
+        _locationController.text = picked.label;
+      }
+      _errors.remove('location');
+    });
   }
 
   Future<void> _pickPropertyType() async {
@@ -458,6 +530,10 @@ class _RentalPostPropertyViewState
         'price': int.parse(_priceController.text.replaceAll(',', '')),
         'priceUnit': _priceUnit,
         'location': _locationController.text.trim(),
+        if (_pickedLat != null && _pickedLng != null) ...{
+          'lat': _pickedLat,
+          'lng': _pickedLng,
+        },
         'contactNumber': _contactController.text
             .trim()
             .replaceAll(RegExp(r'[\s-]'), ''),
@@ -470,7 +546,11 @@ class _RentalPostPropertyViewState
       if (existing != null) {
         await mutations.update(existing, body..remove('type'));
       } else {
-        await mutations.create(body);
+        final created = await mutations.create(body);
+        // Rental lifecycle is two-step like services: creation stores a
+        // draft and drafts never appear on customer Rental pages — the
+        // submit call is what publishes (and charges the listing fee).
+        await mutations.update(created, {'status': 'published'});
       }
       // The publish/edit deducted the listing fee — refresh wallet surfaces
       // so balance and history are current when the vendor opens them.
@@ -700,10 +780,14 @@ class _RentalPostPropertyViewState
                                   key: _fieldKeys['location'],
                                   controller: _locationController,
                                   hint: 'Enter address',
-                                  suffixIcon: const Icon(
-                                    Icons.my_location_rounded,
-                                    size: 18,
-                                    color: OraColors.gold,
+                                  suffixIcon: IconButton(
+                                    icon: const Icon(
+                                      Icons.my_location_rounded,
+                                      size: 18,
+                                      color: OraColors.gold,
+                                    ),
+                                    tooltip: 'Pick on map',
+                                    onPressed: _pickLocationOnMap,
                                   ),
                                   textCapitalization:
                                       TextCapitalization.sentences,
@@ -857,9 +941,8 @@ class _RentalPostPropertyViewState
                                   hint: '0300 1234567',
                                   keyboardType: TextInputType.phone,
                                   inputFormatters: [
-                                    FilteringTextInputFormatter.allow(
-                                      RegExp(r'[0-9+\s-]'),
-                                    ),
+                                    FilteringTextInputFormatter.digitsOnly,
+                                    LengthLimitingTextInputFormatter(11),
                                   ],
                                   error: _errors['contact'] != null,
                                   onChanged: (_) => _clearError('contact'),

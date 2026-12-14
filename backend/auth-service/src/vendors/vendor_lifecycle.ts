@@ -218,16 +218,39 @@ export async function applyVendorReviewTransition(
   const review = { reviewedBy: actorUid, reviewedAt: nowIso };
   let patch: Record<string, unknown>;
   switch (action) {
-    case 'approve':
+    case 'approve': {
+      // Services module: approving the registration approves the categories
+      // the provider selected with it — they become the listing-creation
+      // permission set. Kind-agnostic: only service vendors carry the field.
+      const requested = Array.isArray(doc.serviceCategories)
+        ? (doc.serviceCategories as unknown[]).filter(
+            (c): c is string => typeof c === 'string',
+          )
+        : [];
       patch = {
         status: 'approved',
         approvedBy: actorUid,
         approvedAt: nowIso,
         ...review,
         ...(args.note ? { reviewNote: args.note.slice(0, 500) } : {}),
+        ...(requested.length > 0
+          ? {
+              approvedCategories: [
+                ...new Set([
+                  ...(Array.isArray(doc.approvedCategories)
+                    ? (doc.approvedCategories as unknown[]).filter(
+                        (c): c is string => typeof c === 'string',
+                      )
+                    : []),
+                  ...requested,
+                ]),
+              ],
+            }
+          : {}),
         updatedAt: nowIso,
       };
       break;
+    }
     case 'reject':
       patch = {
         status: 'rejected',

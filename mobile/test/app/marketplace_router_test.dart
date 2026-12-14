@@ -16,7 +16,10 @@ void main() {
           AppRoutes.logisticsVendorWalletAddPoints,
       AppRoutes.services: AppRoutes.services,
       AppRoutes.servicesSearchPath('wedding'): AppRoutes.servicesSearch,
-      AppRoutes.servicesBookings: AppRoutes.servicesBookings,
+      AppRoutes.myServiceInquiries: AppRoutes.myServiceInquiries,
+      '/services/listing/abc': AppRoutes.serviceListingDetail,
+      '/services/provider/v1': AppRoutes.serviceProviderProfile,
+      '/services/inquiries/t1': AppRoutes.serviceInquiryThread,
       AppRoutes.servicesSaved: AppRoutes.servicesSaved,
       AppRoutes.servicesCategoryPath('home_repair'): AppRoutes.servicesCategory,
       AppRoutes.servicesSubcategoryPath('home_repair', 'plumbing'):

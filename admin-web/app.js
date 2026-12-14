@@ -59,31 +59,6 @@ const I = {
   doc2: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2h9l5 5v15H6z"/><path d="M14 2v6h6"/><path d="M9 13h6M9 17h4"/></svg>',
 };
 
-/* ---------- Demo data ---------- */
-const DRIVERS = [
-  { id: 'D88421', name: 'Usman Ali', phone: '+92 300 1234567', email: 'usman.ali@gmail.com', city: 'Lahore, PK', submitted: 'Today, 10:24 AM', status: 'pending', ver: 'v2', avatar: 11, make: 'Toyota Corolla', year: 2022, plate: 'LEA-1234', color: 'White', cnic: '35202-1234567-8', lic: 'L-1234567', dob: 'Mar 14, 1996', addr: 'Gulberg III, Lahore' },
-  { id: 'D88419', name: 'Ayesha Khan', phone: '+92 301 9876543', email: 'ayesha.k@gmail.com', city: 'Lahore, PK', submitted: 'Today, 09:11 AM', status: 'info', ver: 'v1', avatar: 47, make: 'Honda City', year: 2021, plate: 'LEB-9876', color: 'Black', cnic: '35202-7654321-2', lic: 'L-7654321', dob: 'Jun 02, 1998', addr: 'DHA Phase 5, Lahore' },
-  { id: 'D88416', name: 'Bilal Ahmed', phone: '+92 301 9876543', email: 'bilal.a@gmail.com', city: 'Karachi, PK', submitted: 'Yesterday, 06:40 PM', status: 'pending', ver: 'v1', avatar: 53, make: 'Suzuki Cultus', year: 2020, plate: 'KHI-2211', color: 'Silver', cnic: '42101-3344556-1', lic: 'K-334455', dob: 'Aug 21, 1994', addr: 'Clifton, Karachi' },
-  { id: 'D77320', name: 'Ali Raza', phone: '+92 302 4567890', email: 'ali.raza@gmail.com', city: 'Lahore, PK', submitted: 'Yesterday, 04:18 PM', status: 'pending', ver: 'v1', avatar: 12, make: 'Honda Civic', year: 2023, plate: 'LEA-5566', color: 'Grey', cnic: '35202-9988776-3', lic: 'L-998877', dob: 'Dec 10, 1992', addr: 'Model Town, Lahore' },
-  { id: 'D77102', name: 'Hamza Tariq', phone: '+92 300 7654321', email: 'hamza.t@gmail.com', city: 'Islamabad, PK', submitted: 'Jan 20, 2026, 11:03 AM', status: 'info', ver: 'v2', avatar: 59, make: 'Toyota Yaris', year: 2022, plate: 'ISB-8890', color: 'Red', cnic: '61101-1122334-5', lic: 'I-112233', dob: 'Feb 14, 1997', addr: 'F-11, Islamabad' },
-];
-
-const USERS = [
-  { id: 'U28491', name: 'Ali Raza', role: 'Customer', joined: 'Jan 12, 2026', status: 'active', avatar: 12, phone: '+92 300 1234567', email: 'ali.raza@gmail.com', city: 'Lahore, PK' },
-  { id: 'U28472', name: 'Fatima Noor', role: 'Vendor', joined: 'Jan 10, 2026', status: 'active', avatar: 45, phone: '+92 321 9988776', email: 'fatima.n@gmail.com', city: 'Karachi, PK' },
-  { id: 'U28463', name: 'Omer Sheikh', role: 'Customer', joined: 'Jan 08, 2026', status: 'restricted', avatar: 33, phone: '+92 333 1122334', email: 'omer.s@gmail.com', city: 'Lahore, PK' },
-  { id: 'U28450', name: 'Sara Malik', role: 'Vendor', joined: 'Jan 07, 2026', status: 'active', avatar: 20, phone: '+92 342 6655443', email: 'sara.m@gmail.com', city: 'Islamabad, PK' },
-  { id: 'U28398', name: 'Hamza Tariq', role: 'Customer', joined: 'Jan 05, 2026', status: 'active', avatar: 59, phone: '+92 300 7654321', email: 'hamza.t@gmail.com', city: 'Islamabad, PK' },
-];
-
-const RIDES = [
-  { id: '#R90231', user: { name: 'Ali Raza', avatar: 12 }, driver: { name: 'Usman Ali', avatar: 11 }, type: 'Ride', fare: 'Rs 540', status: 'in-progress', pickup: 'Gulberg III, Lahore', dropoff: 'DHA Phase 6, Lahore', dist: '12.4 KM', req: 'Today, 04:18 PM' },
-  { id: '#R90230', user: { name: 'Sara Khan', avatar: 20 }, driver: { name: 'Bilal Ahmed', avatar: 53 }, type: 'Courier', fare: 'Rs 320', status: 'completed', pickup: 'Model Town, Lahore', dropoff: 'Johar Town, Lahore', dist: '8.1 KM', req: 'Today, 02:44 PM' },
-  { id: '#R90229', user: { name: 'Hamza Tariq', avatar: 59 }, driver: null, type: 'Logistics', fare: 'Rs 1,800', status: 'cancelled', pickup: 'F-11, Islamabad', dropoff: 'Blue Area, Islamabad', dist: '9.6 KM', req: 'Today, 01:12 PM' },
-  { id: '#R90228', user: { name: 'Aiman Ali', avatar: 47 }, driver: { name: 'Asad Khan', avatar: 33 }, type: 'Ride', fare: 'Rs 620', status: 'completed', pickup: 'Cantt, Lahore', dropoff: 'Allama Iqbal Town', dist: '14.2 KM', req: 'Today, 11:36 AM' },
-  { id: '#R90227', user: { name: 'Fatima Noor', avatar: 45 }, driver: { name: 'Usman Ali', avatar: 11 }, type: 'Ride', fare: 'Rs 540', status: 'completed', pickup: 'Gulberg III, Lahore', dropoff: 'DHA Phase 6, Lahore', dist: '12.4 KM', req: 'Today, 09:52 AM' },
-];
-
 const STATUS_LABEL = { pending: 'Pending', info: 'Info Requested', approved: 'Approved', rejected: 'Rejected', suspended: 'Suspended', active: 'Active', restricted: 'Restricted', 'in-progress': 'In Progress', 'in-transit': 'In Transit', delivered: 'Delivered', completed: 'Completed', cancelled: 'Cancelled', inactive: 'Inactive', open: 'Open', resolved: 'Resolved', refunded: 'Refunded' };
 const AVATAR_COLORS = ['#f97316', '#e07b39', '#c96a4b', '#b98a5e', '#8f6f52', '#d97706'];
 
@@ -94,12 +69,21 @@ function avatar(person, cls = 'avatar') {
   const color = AVATAR_COLORS[(person.id || 'x').charCodeAt(1) % AVATAR_COLORS.length];
   const initials = (person.name || '?').split(' ').map(w => w[0]).slice(0, 2).join('').toUpperCase();
   const n = (person.avatar || 3) % 70;
-  return `<div class="${cls}-wrap" style="position:relative;display:inline-flex">
-    <img class="${cls}" src="https://i.pravatar.cc/72?img=${n}" alt="" onerror="this.style.display='none';this.nextElementSibling.style.display='grid'">
-    <div class="${cls} avatar-fallback" style="display:none;background:${color}">${initials}</div>
+  return `<div class="${esc(cls)}-wrap" style="position:relative;display:inline-flex">
+    <img class="av-img ${esc(cls)}" src="https://i.pravatar.cc/72?img=${n}" alt="">
+    <div class="${esc(cls)} avatar-fallback" style="display:none;background:${esc(color)}">${esc(initials)}</div>
   </div>`;
 }
-function pill(status, text) { return `<span class="pill ${status}">${text || STATUS_LABEL[status] || status}</span>`; }
+/* Avatar fallback without inline handlers (CSP-safe): error events don't
+ * bubble, so a single capture-phase listener swaps in the initials tile. */
+document.addEventListener('error', (e) => {
+  const t = e.target;
+  if (t && t.classList && t.classList.contains('av-img')) {
+    t.style.display = 'none';
+    if (t.nextElementSibling) t.nextElementSibling.style.display = 'grid';
+  }
+}, true);
+function pill(status, text) { return `<span class="pill ${esc(status)}">${esc(text || STATUS_LABEL[status] || status)}</span>`; }
 function chev() { return `<svg viewBox="0 0 24 24" class="chev-right" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg>`; }
 
 /* Real-data helpers — everything from the API is escaped before innerHTML. */
@@ -151,15 +135,11 @@ const NAV = [
   { id: 'rides', label: 'Rides', icon: I.car },
   { id: 'drivers', label: 'Drivers', icon: I.user },
   { id: 'vendors', label: 'Vendors', icon: I.box },
-  { id: 'users', label: 'Users', icon: I.users },
   { id: 'logistics', label: 'Logistics', icon: I.truck },
   { id: 'rental', label: 'Rental', icon: I.building },
   { id: 'services', label: 'Services', icon: I.wrench },
-  { id: 'categories', label: 'Categories', icon: I.grid },
   { id: 'pricing', label: 'Pricing & Fees', icon: I.tag },
-  { id: 'finance', label: 'Finance', icon: I.chart },
-  { id: 'disputes', label: 'Disputes', icon: I.shield },
-  { id: 'reports', label: 'Reports', icon: I.flag },
+  { id: 'revenue', label: 'Revenue', icon: I.chart },
   { id: 'settings', label: 'Settings', icon: I.gear },
 ];
 
@@ -180,45 +160,145 @@ function shell(pageTitle, subtitle, activeId, bodyHtml) {
       <div class="topbar">
         <div class="topbar-left">${pageTitle}</div>
         <div class="topbar-right">
-          <button class="bell-btn">${I.bell}<span class="bell-badge">5</span></button>
+          <button class="bell-btn">${I.bell}<span class="bell-badge" style="display:none">0</span></button>
           <button class="profile-chip"><div class="profile-avatar">${esc((opName || 'A')[0].toUpperCase())}</div><div><div class="profile-name">${esc(opName)}</div><div class="profile-role">${esc(opRole)}</div></div>${I.chevD.replace('<svg', '<svg class="chev"')}</button>
         </div>
       </div>
       ${bodyHtml}
     </main>`;
   window.scrollTo(0, 0);
+  refreshNotifBadge();
+}
+
+/* ---------- ADMIN NOTIFICATIONS ---------- */
+let NOTIF_OPEN = false;
+
+function closeNotifPanel() {
+  NOTIF_OPEN = false;
+  document.getElementById('notif-panel')?.remove();
+}
+
+/** Canonical notification deep-link mapping — shared by the bell panel and
+ * the Settings → Notifications stream. */
+function notifNavFor(n) {
+  if (!n || !n.targetId) return '';
+  if (n.module === 'services') {
+    if (n.type === 'service_category_access_requested') return 'services';
+    if (n.type === 'provider_registration_submitted') return 'vendors/' + n.targetId;
+    return 'services/' + n.targetId;
+  }
+  if (n.type === 'provider_registration_submitted') return 'vendors/' + n.targetId;
+  return 'rental/' + n.targetId;
+}
+
+async function refreshNotifBadge() {
+  try {
+    const res = await OraApi.apiFetch('/v1/admin/notifications?limit=1');
+    const badge = document.querySelector('.bell-badge');
+    if (badge) {
+      const n = res.data?.unreadCount ?? 0;
+      badge.textContent = n > 99 ? '99+' : String(n);
+      badge.style.display = n > 0 ? '' : 'none';
+    }
+  } catch { /* badge stays stale — never block the shell */ }
+}
+
+async function toggleNotifPanel() {
+  if (NOTIF_OPEN) { closeNotifPanel(); return; }
+  NOTIF_OPEN = true;
+  const existing = document.getElementById('notif-panel');
+  if (existing) existing.remove();
+  const panel = document.createElement('div');
+  panel.id = 'notif-panel';
+  panel.style.cssText = 'position:absolute;top:56px;right:24px;width:380px;max-height:480px;overflow-y:auto;background:#fffdf9;border:1.5px solid #f0dcc8;border-radius:14px;box-shadow:0 12px 40px rgba(90,60,20,.18);z-index:60;padding:10px';
+  panel.innerHTML = '<div class="page-load" style="min-height:80px"><div class="spinner"></div></div>';
+  document.querySelector('.topbar-right')?.appendChild(panel);
+  try {
+    const res = await OraApi.apiFetch('/v1/admin/notifications?limit=50');
+    const items = res.data?.items ?? [];
+    panel.innerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between;padding:4px 8px 10px">
+        <b style="font-size:13.5px">Notifications</b>
+        <span class="muted" style="font-size:11.5px">${res.data?.unreadCount ?? 0} unread</span>
+      </div>
+      ${items.length === 0 ? '<div class="muted" style="padding:18px 10px;font-size:13px">No notifications yet — new listings, pending edits and registrations appear here.</div>' : ''}
+      ${items.map(n => `
+        <div data-notif-nav="${esc(navFor(n))}" style="cursor:pointer;padding:10px;border-radius:10px;margin-bottom:4px;background:${n.read ? 'transparent' : '#fff7ed'};border:1px solid ${n.read ? '#f6ece1' : '#f0dcc8'}">
+          <div style="font-size:12.8px;font-weight:${n.read ? '500' : '700'};color:#3d2c1e">${esc(n.title)}</div>
+          <div class="muted" style="font-size:11px;margin-top:3px">${esc(n.module)} · ${timeAgo(n.createdAt)}${n.read ? '' : ' · <span style="color:#f97316;font-weight:700">new</span>'}</div>
+        </div>`).join('')}`;
+    // Mark everything read once seen — the badge clears on next render.
+    OraApi.apiFetch('/v1/admin/notifications/read', { method: 'POST', body: '{}' })
+      .then(() => refreshNotifBadge())
+      .catch(() => {});
+  } catch (err) {
+    panel.innerHTML = `<div class="muted" style="padding:18px 10px;font-size:13px">${esc(err?.message || 'Could not load notifications.')}</div>`;
+  }
 }
 
 /* ---------- VIEWS ---------- */
-function vDashboard(data) {
+/** Daily series → SVG points + axis labels (560-wide canvas). */
+function mkChartPts(series, key, h = 140) {
+  const maxV = Math.max(...series.map(p => p[key]), 1);
+  return {
+    pts: series.map((p, i) => [42 + i * ((560 - 60) / Math.max(series.length - 1, 1)), Math.round(h - (p[key] / maxV) * (h - 30))]),
+    yLabels: [maxV, Math.ceil(maxV * 0.75), Math.ceil(maxV / 2), Math.ceil(maxV * 0.25), 0].map(v => v >= 1000 ? `${(v / 1000).toFixed(1)}K` : String(v)),
+    labels: series.filter((_, i) => i % Math.max(1, Math.floor(series.length / 8)) === 0).map(p => p.day.slice(5)),
+  };
+}
+
+function vDashboard(data, fin, rep, days = 30) {
   const s = data.summary;
+  const cur = fin?.currency || 'Rs';
+  const money = v => `${cur} ${fmtNum(Math.round(v))}`;
+  const pr = data.pendingReviews || {};
+  const rs = rep?.stats;
+
   const stats = `
-    <div class="stats">
-      ${statCard(I.car, 'iw-orange', 'Total Rides', fmtNum(s.totalRides))}
-      ${statCard(I.user, 'iw-orange', 'Active Drivers', fmtNum(s.activeDrivers))}
+    <div class="stats s6">
+      ${statCard(I.coins, 'iw-orange', 'Total Revenue', fin ? money(fin.stats.totalRevenue) : '—')}
       ${statCard(I.users, 'iw-orange', 'Total Users', fmtNum(s.totalUsers))}
-      ${statCard(I.note, 'iw-orange', 'Open Reviews', fmtNum(s.openReviews))}
+      ${statCard(I.car, 'iw-orange', 'Total Bookings', rs ? fmtNum(rs.totalBookings) : fmtNum(s.totalRides))}
+      ${statCard(I.user, 'iw-orange', 'Active Drivers', fmtNum(s.activeDrivers))}
+      ${statCard(I.check, 'iw-green', 'Completion', rs ? `${rs.completionRate}%` : '—')}
+      ${statCard(I.note, 'iw-orange', 'Pending Reviews', fmtNum(pr.total ?? s.openReviews))}
     </div>
     <div class="muted" style="font-size:12px;margin:-6px 0 16px">${fmtNum(s.onlineDrivers)} drivers online · ${fmtNum(s.ridesToday)} rides today · outbox backlog ${fmtNum(s.outboxBacklog)} · updated ${timeAgo(data.computedAt)}</div>`;
 
-  const dayMax = Math.max(1, ...data.ridesPerDay.map(p => p.count));
-  const chartPts = data.ridesPerDay.map((p, i) => [40 + i * 70, 170 - (p.count / dayMax) * 140]);
-  const line = chartPts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p[0]},${p[1]}`).join(' ');
-  const area = line + ` L${chartPts[chartPts.length - 1][0]},170 L40,170 Z`;
-  const yTicks = [4, 3, 2, 1, 0].map(i => Math.round((dayMax * i) / 4));
-  const chart = `
+  const periodTabs = `<div class="tabs" style="margin-bottom:0">${[[7, '7 Days'], [30, '30 Days'], [90, '90 Days']].map(([v, l]) => `<button class="tab ${days === v ? 'active' : ''}" data-dash-days="${v}">${l}</button>`).join('')}</div>`;
+
+  const revSeries = fin?.revenueSeries || [];
+  const bkSeries = rep?.bookingsSeries || [];
+  const rv = mkChartPts(revSeries, 'revenue');
+  const bk = mkChartPts(bkSeries, 'count');
+  const charts = `
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;gap:10px;flex-wrap:wrap">
+      <div class="act-title" style="font-size:15px">Platform Activity — last ${days} days</div>${periodTabs}
+    </div>
+    <div class="grid-2-equal">
+      <div class="card">
+        <div class="card-head"><h3>Revenue Trend</h3>${fin ? `<span class="stat-delta ${fin.stats.revenueDeltaPct >= 0 ? 'up' : 'down'}">${fin.stats.revenueDeltaPct >= 0 ? '▲' : '▼'} ${Math.abs(fin.stats.revenueDeltaPct)}%</span>` : ''}</div>
+        <div class="chart-body">${revSeries.length ? areaChart({ id: 'drev', pts: rv.pts, labels: rv.labels, yLabels: rv.yLabels, width: 560, height: 180 }) : '<div class="muted" style="padding:20px">No revenue data yet</div>'}</div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h3>Bookings Trend</h3>${rs ? `<span class="muted" style="font-size:12px">${fmtNum(rs.totalBookings)} in window</span>` : ''}</div>
+        <div class="chart-body">${bkSeries.length ? areaChart({ id: 'dbk', pts: bk.pts, labels: bk.labels, yLabels: bk.yLabels, width: 560, height: 180, color: '#16a34a' }) : '<div class="muted" style="padding:20px">No bookings data yet</div>'}</div>
+      </div>
+    </div>`;
+
+  const PENDING_ROWS = [
+    ['Driver applications', I.user, pr.drivers ?? 0, 'drivers'],
+    ['Vendor applications', I.box, pr.vendors ?? 0, 'vendors'],
+    ['Service listings & edits', I.wrench, pr.serviceListings ?? 0, 'services'],
+    ['Rental listings & edits', I.building, pr.rentalListings ?? 0, 'rental'],
+    ['Category access requests', I.layers, pr.categoryRequests ?? 0, 'services'],
+  ];
+  const pending = `
     <div class="card">
-      <div class="card-head"><h3>Rides Overview</h3><span class="muted" style="font-size:12px">Last 7 days</span></div>
-      <div class="chart-body">
-        <svg class="chart-svg" viewBox="0 0 500 180" preserveAspectRatio="none">
-          <defs><linearGradient id="af" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f97316" stop-opacity=".22"/><stop offset="1" stop-color="#f97316" stop-opacity="0"/></linearGradient></defs>
-          ${[30, 65, 100, 135, 170].map(y => `<line x1="40" y1="${y}" x2="500" y2="${y}" stroke="#f3e6d8" stroke-width="1"/>`).join('')}
-          ${yTicks.map((t, i) => `<text x="8" y="${33 + i * 35}" font-size="9" fill="#b3a596">${fmtNum(t)}</text>`).join('')}
-          <path d="${area}" fill="url(#af)"/>
-          <path d="${line}" fill="none" stroke="#f97316" stroke-width="2.5" stroke-linecap="round"/>
-          ${chartPts.map(p => `<circle cx="${p[0]}" cy="${p[1]}" r="4.5" fill="#fff" stroke="#f97316" stroke-width="2.5"/>`).join('')}
-          ${data.ridesPerDay.map((p, i) => `<text x="${chartPts[i][0] - 10}" y="180" font-size="9" fill="#b3a596">${esc(p.label)}</text>`).join('')}
-        </svg>
+      <div class="card-head"><h3>Pending Reviews</h3><span class="muted" style="font-size:12px">${fmtNum(pr.total ?? 0)} waiting</span></div>
+      <div class="qa-list">
+        ${PENDING_ROWS.map(([l, ic, n, nav]) => `
+          <div class="qa-row" data-nav="${nav}" style="cursor:pointer"><div class="qr-ic">${ic}</div><div style="flex:1"><div class="cell-name" style="font-size:12.5px">${l}</div></div><span class="pill ${n > 0 ? 'pending' : 'approved'}" style="margin-right:6px">${n}</span>${I.chevR.replace('<svg', '<svg class="chev-right"')}</div>`).join('')}
       </div>
     </div>`;
 
@@ -226,7 +306,7 @@ function vDashboard(data) {
     <div class="card">
       <div class="card-head"><h3>Quick Actions</h3></div>
       <div class="qa-grid">
-        ${[['Review Drivers', I.user, 'drivers'], ['Update Pricing', I.tag, 'pricing'], ['Manage Categories', I.layers, 'categories']].map(([l, ic, nav]) => `
+        ${[['Review Drivers', I.user, 'drivers'], ['Update Pricing', I.tag, 'pricing']].map(([l, ic, nav]) => `
           <div class="qa-card" data-nav="${nav}"><div class="qa-icon">${ic}</div><div class="qa-label">${l}</div><div class="qa-go">${I.chevR}</div></div>`).join('')}
       </div>
     </div>`;
@@ -245,7 +325,7 @@ function vDashboard(data) {
       </div>
     </div>`;
 
-  const pending = `
+  const pendingDrivers = `
     <div class="card">
       <div class="card-head"><h3>Pending Driver Reviews</h3><button class="view-all" data-nav="drivers">View All</button></div>
       ${data.pendingDriverReviews.length === 0
@@ -266,8 +346,9 @@ function vDashboard(data) {
   shell('<h1>Dashboard</h1><p>Live platform overview</p>', '', 'dashboard',
     heroPhoto('hero.png') +
     stats +
-    `<div class="grid-2">${chart}${quick}</div>` +
-    `<div class="grid-2-equal">${activity}${pending}</div>`);
+    charts +
+    `<div class="grid-2-equal">${activity}${pending}</div>` +
+    `<div class="grid-2" style="margin-top:16px">${pendingDrivers}${quick}</div>`);
 }
 
 const DRIVER_TABS = [['all', 'All Drivers'], ['pending', 'Pending Review'], ['approved', 'Approved'], ['rejected', 'Rejected'], ['suspended', 'Suspended']];
@@ -301,17 +382,16 @@ function vDrivers(data) {
   const search = `
     <form class="search-row" id="driver-search">
       <div class="search-box">${I.search}<input id="driver-q" placeholder="Search driver by name or ID..." value="${esc(data.q || '')}"></div>
-      <select id="driver-avail" class="filter-btn" style="padding:10px 12px">
+      <select id="driver-avail" class="filter-btn" style="padding:10px 12px;min-width:140px">
         <option value="">Any availability</option>
         <option value="online" ${data.avail === 'online' ? 'selected' : ''}>Online</option>
         <option value="offline" ${data.avail === 'offline' ? 'selected' : ''}>Offline</option>
       </select>
-      <select id="driver-cat" class="filter-btn" style="padding:10px 12px">
+      <select id="driver-cat" class="filter-btn" style="padding:10px 12px;min-width:130px">
         <option value="">Any category</option>
         ${DRIVER_CATEGORIES.map(c => `<option value="${c}" ${data.cat === c ? 'selected' : ''}>${c}</option>`).join('')}
       </select>
       <input id="driver-city" class="filter-btn" style="padding:10px 12px;min-width:110px" placeholder="City" value="${esc(data.city || '')}">
-      <button class="filter-btn" type="submit">${I.search}</button>
     </form>`;
 
   const rows = data.drivers.map(d => {
@@ -356,7 +436,7 @@ function vDriverReview(id, d) {
         ${d.email ? `<div class="p-line">${I.mail}<span>${esc(d.email)}</span></div>` : ''}
         <div class="p-line">${I.pin}<span>${esc(d.homeCity)}</span></div>
         <div class="p-line">${I.cal}<span>Applied: ${d.review?.submittedAt ? timeAgo(d.review.submittedAt) : '—'}</span></div>
-        <div class="p-line">${I.layers}<span>Application Version: ${d.applicationVersion}</span></div>
+        <div class="p-line">${I.layers}<span>Application Version: ${esc(d.applicationVersion)}</span></div>
         <div class="p-line">${I.activity}<span>Availability: ${esc(d.availabilityState)}${d.activeRideId ? ' · active ride' : ''}</span></div>
         ${d.activeRideId ? `<div class="p-line">${I.car}<span>Active Ride: ${esc(d.activeRideId.slice(0, 8))}…</span></div>` : ''}
         ${(d.preferredCategories || []).length ? `<div class="p-line">${I.layers}<span>Categories: ${esc(d.preferredCategories.join(', '))}</span></div>` : ''}
@@ -485,7 +565,6 @@ function vUsers(data) {
   const search = `
     <form class="search-row" id="user-search">
       <div class="search-box">${I.search}<input id="user-q" placeholder="Search by name, phone or user ID..." value="${esc(data.q || '')}"></div>
-      <button class="filter-btn" type="submit">${I.search}</button>
     </form>`;
 
   const rows = data.items.map(u => {
@@ -546,7 +625,7 @@ function userDetailPanel(d) {
       <div class="dp-line">${I.mail}<span>${esc(d.email || '—')}</span></div>
       <div class="dp-line">${I.cal}<span>Joined: ${d.joinedAt ? esc(d.joinedAt.slice(0, 10)) : '—'}</span></div>
       <div class="dp-line">${I.user}<span>Role: ${esc(d.role)}${d.activeMode ? ' · mode: ' + esc(d.activeMode) : ''}</span></div>
-      <div class="dp-line">${I.doc2}<span>Rides taken: ${d.counts.ridesAsPassenger}</span></div>
+      <div class="dp-line">${I.doc2}<span>Rides taken: ${esc(d.counts.ridesAsPassenger)}</span></div>
       ${driverLine}${flagLines}
     </div>
     <div class="act-title" style="margin-bottom:10px">Quick Actions</div>
@@ -555,13 +634,7 @@ function userDetailPanel(d) {
     </div>
     <div class="act-title" style="margin:14px 0 8px">Recent Rides</div>
     <div id="user-rides"><div class="muted" style="font-size:12px">Loading…</div></div>
-    <div class="act-title" style="margin:14px 0 8px">Internal Notes</div>
-    ${(d.notes || []).length === 0 ? '<div class="muted" style="font-size:12px">No notes yet.</div>' : ''}
-    ${(d.notes || []).map(n => `<div class="note-box" style="margin-bottom:6px"><div class="note-head"><div class="nh-left">${I.note} ${esc((n.createdBy || '').slice(0, 8))}…</div><div class="nh-time">${n.createdAt ? timeAgo(n.createdAt) : ''}</div></div><div class="note-text">${esc(n.body)}</div></div>`).join('')}
-    <form id="user-note-form" data-uid="${esc(d.uid)}" style="margin-top:8px;display:flex;gap:6px">
-      <input id="user-note-text" placeholder="Add note…" maxlength="2000" required style="flex:1;font:inherit;font-size:12px;padding:7px 10px;border:1.5px solid #f0dcc8;border-radius:8px;background:#fffdf9">
-      <button class="btn btn-primary" type="submit" style="padding:7px 12px;font-size:12px">Add</button>
-    </form>`;
+    `;
 }
 
 /** User panel extras — ride history (spec §users /:uid/rides). */
@@ -580,7 +653,7 @@ const VENDOR_TABS = [['all', 'All Vendors'], ['pending', 'Pending Review'], ['ap
 const VENDOR_KINDS = ['rental', 'service', 'logistics'];
 const VENDOR_KIND_LABEL = { rental: 'Rental Host', service: 'Service Provider', logistics: 'Logistics Vendor' };
 function vendorPill(s) { return driverPill(s); }
-function kindLabel(k) { return VENDOR_KIND_LABEL[k] || k || '—'; }
+function kindLabel(k) { return esc(VENDOR_KIND_LABEL[k] || k || '—'); }
 
 function vVendors(data) {
   const s = data.stats;
@@ -597,12 +670,11 @@ function vVendors(data) {
   const search = `
     <form class="search-row" id="vendor-search">
       <div class="search-box">${I.search}<input id="vendor-q" placeholder="Search vendor by name or ID..." value="${esc(data.q || '')}"></div>
-      <select id="vendor-kind" class="filter-btn" style="padding:10px 12px">
+      <select id="vendor-kind" class="filter-btn" style="padding:10px 12px;min-width:130px">
         <option value="">Any kind</option>
         ${VENDOR_KINDS.map(k => `<option value="${k}" ${data.kind === k ? 'selected' : ''}>${kindLabel(k)}</option>`).join('')}
       </select>
       <input id="vendor-city" class="filter-btn" style="padding:10px 12px;min-width:110px" placeholder="City" value="${esc(data.city || '')}">
-      <button class="filter-btn" type="submit">${I.search}</button>
     </form>`;
 
   const rows = data.vendors.map(v => {
@@ -648,7 +720,7 @@ function vVendorDetail(id, d) {
         ${d.businessName ? `<div class="p-line">${I.building}<span>${esc(d.businessName)}</span></div>` : ''}
         <div class="p-line">${I.pin}<span>${esc(d.city)}</span></div>
         <div class="p-line">${I.cal}<span>Applied: ${rev.submittedAt ? timeAgo(rev.submittedAt) : '—'}</span></div>
-        <div class="p-line">${I.layers}<span>Application Version: ${d.applicationVersion}</span></div>
+        <div class="p-line">${I.layers}<span>Application Version: ${esc(d.applicationVersion)}</span></div>
         ${(d.serviceAreas || []).length ? `<div class="p-line">${I.pin}<span>Areas: ${esc(d.serviceAreas.join(', '))}</span></div>` : ''}
         ${d.accountPhone ? `<div class="p-line">${I.phone}<span>Account phone: ${esc(d.accountPhone)}</span></div>` : ''}
       </div>
@@ -669,19 +741,65 @@ function vVendorDetail(id, d) {
         ${infoItem(I.building, 'Business Name', esc(d.businessName || '—'))}
         ${infoItem(I.pin, 'City', esc(d.city || '—'))}
         ${infoItem(I.layers, 'Service Areas', esc((d.serviceAreas || []).join(', ') || '—'))}
+        ${infoItem(I.briefcase || I.building, 'Business Type', esc(d.businessType || '—'))}
+        ${infoItem(I.star || I.check, 'Experience', esc(d.experience || '—'))}
+        ${infoItem(I.pin, 'Business Address', esc(d.businessAddress || '—'))}
+        ${d.propertyType ? infoItem(I.building, 'Property Type', esc(d.propertyType)) : ''}
+        ${d.about ? infoItem(I.info, d.kind === 'rental' ? 'Property Details' : 'About', esc(d.about)) : ''}
         ${infoItem(I.check, 'Public Contact Consent', d.publicContactConsent ? 'Yes' : 'No')}
       </div>
     </div>`;
 
+  // Services module: one registration carries multiple requested categories;
+  // approvedCategories is the operative permission set — it grows only via
+  // admin-approved category-access requests, never by vendor edit.
+  const categories = (d.kind === 'service' || (d.serviceCategories || []).length || (d.approvedCategories || []).length) ? `
+    <div class="card section-card"><h4>Service Categories</h4>
+      <div style="padding:4px 4px 10px">
+        <div class="ii-label" style="margin-bottom:6px">Requested in registration</div>
+        ${(d.serviceCategories || []).length
+          ? d.serviceCategories.map(c => `<span class="pill info" style="margin:0 6px 6px 0">${esc(svcCatLabel(c))}</span>`).join('')
+          : '<span class="muted" style="font-size:12.5px">—</span>'}
+        <div class="ii-label" style="margin:10px 0 6px">Approved (listing permission)</div>
+        ${(d.approvedCategories || []).length
+          ? d.approvedCategories.map(c => `<span class="pill approved" style="margin:0 6px 6px 0">${esc(svcCatLabel(c))}</span>`).join('')
+          : '<span class="muted" style="font-size:12.5px">None approved — provider cannot publish listings</span>'}
+        ${(d.approvedCategories || []).length && (d.serviceCategories || []).some(c => !(d.approvedCategories || []).includes(c))
+          ? '<div class="muted" style="font-size:12px;margin-top:4px">Some requested categories are not approved — the provider can only publish in the approved set.</div>'
+          : ''}
+      </div>
+    </div>` : '';
+
+  const docLabels = { cnicFront: 'CNIC Front', cnicBack: 'CNIC Back', servicePhoto: 'Service Photo', businessLicense: 'Business License', ownershipDocument: 'Ownership Document', propertyPhoto: 'Property Photo', hostPhoto: 'Host Photo' };
+  const docKeys = Object.keys(docLabels).filter(k => d.documents && d.documents[k]);
+  const docsHtml = docKeys.length
+    ? `<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px">
+        ${docKeys.map(k => {
+          const val = d.documents[k];
+          const isImage = typeof val === 'string' && val.startsWith('data:image');
+          const isPdf = typeof val === 'string' && val.startsWith('data:application/pdf');
+          return `<div style="text-align:center">
+            ${isImage
+              ? `<img src="${val}" alt="${docLabels[k]}" data-docimg="${k}" style="width:150px;height:100px;object-fit:cover;border-radius:10px;border:1.5px solid #f0dcc8;cursor:zoom-in">`
+              : isPdf
+                ? `<div data-docpdf="${k}" data-pdfsrc="${val}" style="width:150px;height:100px;border-radius:10px;border:1.5px solid #f0dcc8;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#f97316;font-size:11px;cursor:pointer;background:#fff7ed"><span style="font-size:24px;font-weight:700">PDF</span><span style="color:#b3a596">tap to open</span></div>`
+                : `<div style="width:150px;height:100px;border-radius:10px;border:1.5px dashed #e6d5c3;display:flex;align-items:center;justify-content:center;color:#b3a596;font-size:11px;padding:8px">Submitted — masked without vendors.review.pii</div>`}
+            <div class="muted" style="font-size:11px;margin-top:4px">${docLabels[k]}</div>
+          </div>`;
+        }).join('')}
+      </div>`
+    : '<div class="muted" style="font-size:12.5px;margin-top:10px">No documents submitted with this application.</div>';
   const kyc = `
     <div class="card section-card"><h4>Private / KYC <span class="muted" style="font-weight:400;font-size:11px">— masked without vendors.review.pii</span></h4>
       <div class="info-grid">
         ${infoItem(I.user, 'Legal Name', esc(priv.legalName || '—'))}
         ${infoItem(I.idcard, 'CNIC Number', esc(priv.cnicNumber || '—'))}
         ${infoItem(I.phone, 'Contact Phone', esc(priv.phone || '—'))}
-        ${infoItem(I.mail, 'Email', esc(priv.email || '—'))}
-        ${infoItem(I.idcard, 'Business Reg. No', esc(priv.businessRegNo || '—'))}
+        ${priv.email ? infoItem(I.mail, 'Email', esc(priv.email)) : ''}
+        ${priv.businessRegNo ? infoItem(I.idcard, 'Business Reg. No', esc(priv.businessRegNo)) : ''}
       </div>
+      <h4 style="margin-top:14px">Documents</h4>
+      ${docsHtml}
     </div>`;
 
   const note = (rev.infoRequestNote || rev.rejectionReason || d.suspension?.suspensionReason) ? `
@@ -692,15 +810,7 @@ function vVendorDetail(id, d) {
       </div>
     </div>` : '';
 
-  const extras = `
-    <div class="card section-card"><h4>Internal Notes</h4>
-      ${(d.notes || []).length === 0 ? '<div class="muted" style="padding:10px 0">No notes yet.</div>' : ''}
-      ${(d.notes || []).map(n => `<div class="note-box" style="margin-bottom:8px"><div class="note-head"><div class="nh-left">${I.note} ${esc((n.createdBy || '').slice(0, 8))}…</div><div class="nh-time">${n.createdAt ? timeAgo(n.createdAt) : ''}</div></div><div class="note-text">${esc(n.body)}</div></div>`).join('')}
-      <form id="vendor-note-form" data-vid="${esc(id)}" style="margin-top:10px;display:flex;gap:8px">
-        <input id="vendor-note-text" placeholder="Add an internal note…" maxlength="2000" required style="flex:1;font:inherit;font-size:13px;padding:9px 12px;border:1.5px solid #f0dcc8;border-radius:10px;background:#fffdf9">
-        <button class="btn btn-primary" type="submit">Add Note</button>
-      </form>
-    </div>`;
+  const extras = '';
 
   let actions = '';
   if (d.status === 'pending' || d.status === 'under_review' || d.status === 'info_requested') {
@@ -731,7 +841,7 @@ function vVendorDetail(id, d) {
   shell(
     `<div style="display:flex;align-items:center"><button class="back-btn" data-nav="vendors">${I.back}</button><div><h1>Vendor Review</h1><p>Review application, verify details and take action</p></div></div>`, '',
     'vendors',
-    `<div class="review-grid">${profile}<div>${application}${kyc}${note}${extras}${actions}</div></div>`);
+    `<div class="review-grid">${profile}<div>${application}${categories}${kyc}${note}${extras}${actions}</div></div>`);
 }
 
 const VACTION_META = {
@@ -747,14 +857,14 @@ function vActionModal(id, action, errMsg) {
   const m = VACTION_META[action];
   const ver = CURRENT_VENDOR?.applicationVersion ?? 1;
   return `
-    <div class="modal-head"><h3>${m.title}</h3><button class="modal-x" data-modal-close>${I.x}</button></div>
+    <div class="modal-head"><h3>${esc(m.title)}</h3><button class="modal-x" data-modal-close>${I.x}</button></div>
     <p style="font-size:13.5px;margin-bottom:14px">${esc(m.text)}</p>
     ${errMsg ? `<div class="login-error">${esc(errMsg)}</div>` : ''}
-    <form id="vaction-form" data-vid="${esc(id)}" data-action="${esc(action)}" data-ver="${ver}">
+    <form id="vaction-form" data-vid="${esc(id)}" data-action="${esc(action)}" data-ver="${esc(ver)}">
       ${m.needsText ? `<div class="form-field" style="margin-bottom:14px"><label>${esc(m.needsText)} <span class="req">*</span></label><textarea id="vaction-text" rows="3" required style="width:100%;font:inherit;font-size:13px;padding:9px 12px;border:1.5px solid #f0dcc8;border-radius:10px;background:#fffdf9"></textarea></div>` : ''}
       <div style="display:flex;gap:10px;justify-content:flex-end">
         <button type="button" class="btn" data-modal-close>Cancel</button>
-        <button type="submit" class="btn ${m.cls}">${m.verb}</button>
+        <button type="submit" class="btn ${esc(m.cls)}">${esc(m.verb)}</button>
       </div>
     </form>`;
 }
@@ -789,7 +899,7 @@ function ridePill(bucket, state) {
 }
 function fareText(amount, currency) {
   if (amount == null) return '—';
-  return `${currency || 'Rs'} ${fmtNum(amount)}`;
+  return `${esc(currency || 'Rs')} ${fmtNum(amount)}`;
 }
 
 function vRides(data) {
@@ -806,7 +916,6 @@ function vRides(data) {
   const search = `
     <form class="search-row" id="ride-search">
       <div class="search-box">${I.search}<input id="ride-q" placeholder="Search by ride ID, passenger or driver ID..." value="${esc(data.q || '')}"></div>
-      <button class="filter-btn" type="submit">${I.search}</button>
     </form>`;
 
   const rows = data.items.map(r => `
@@ -861,7 +970,7 @@ function rideDetailPanel(d) {
       <div class="dp-line">${I.pin}<span class="lbl">Distance</span><span>${d.distanceKm != null ? esc(String(d.distanceKm.toFixed(1))) + ' km' : '—'}</span></div>
       ${d.cancelledBy ? `<div class="dp-line">${I.x}<span>Cancelled by: ${esc(d.cancelledBy)}${d.cancellationReason ? ' — ' + esc(d.cancellationReason) : ''}</span></div>` : ''}
       <div class="dp-line">${I.pin}<span class="lbl">City</span><span>${esc(d.city || '—')}</span></div>
-      ${(d.offers || []).length ? `<div class="dp-line">${I.layers}<span class="lbl">Offers</span><span>${d.offers.length} (${[...new Set(d.offers.map(o => o.status))].join(', ')})</span></div>` : ''}
+      ${(d.offers || []).length ? `<div class="dp-line">${I.layers}<span class="lbl">Offers</span><span>${d.offers.length} (${esc([...new Set(d.offers.map(o => o.status))].join(', '))})</span></div>` : ''}
       ${(d.dispatchWaves || []).length ? `<div class="dp-line">${I.activity}<span class="lbl">Dispatch</span><span>${d.dispatchWaves.length} wave(s), ${d.dispatchWaves.reduce((s, w) => s + (w.driverCount || 0), 0)} drivers</span></div>` : ''}
       ${(d.disputes || []).length ? `<div class="dp-line">${I.ban}<span class="lbl">Disputes</span><span>${d.disputes.map(x => esc(x.status || '?')).join(', ')}</span></div>` : ''}
     </div>
@@ -892,20 +1001,20 @@ function vLogistics() {
 
   const detailPanel = b => `
     <button class="dp-close" data-nav-hide="dp">${I.x}</button>
-    <div class="act-title" style="font-size:16px;margin-bottom:8px">Booking ${b.id}</div>
+    <div class="act-title" style="font-size:16px;margin-bottom:8px">Booking ${esc(b.id)}</div>
     ${pill(b.status)}
     <div style="height:14px"></div>
     <div class="dp-route">
-      <div class="route-pt"><div class="rl">Pickup</div><div class="rv">${b.pickup}</div></div>
-      <div class="route-pt drop"><div class="rl">Delivery</div><div class="rv">${b.drop}</div></div>
+      <div class="route-pt"><div class="rl">Pickup</div><div class="rv">${esc(b.pickup)}</div></div>
+      <div class="route-pt drop"><div class="rl">Delivery</div><div class="rv">${esc(b.drop)}</div></div>
     </div>
     <div class="dp-lines">
-      <div class="dp-line dp-pair"><span style="display:flex;align-items:center;gap:11px">${I.user}<span class="lbl" style="width:auto">Customer</span></span><span class="pair-person">${avatar(b.user)}<b>${b.user.name}</b></span></div>
-      <div class="dp-line dp-pair"><span style="display:flex;align-items:center;gap:11px">${I.bike}<span class="lbl" style="width:auto">Courier</span></span><span class="pair-person">${b.courier ? `${avatar(b.courier)}<b>${b.courier.name}</b>` : '<span class="muted">Unassigned</span>'}</span></div>
-      <div class="dp-line">${I.box}<span class="lbl">Type</span><span>${b.btype}</span></div>
-      <div class="dp-line">${I.tag}<span class="lbl">Fare</span><span><b>${b.fare}</b></span></div>
-      <div class="dp-line">${I.cal}<span class="lbl">Booked</span><span>${b.booked}</span></div>
-      <div class="dp-line">${I.clock}<span class="lbl">Est. Delivery</span><span>${b.eta}</span></div>
+      <div class="dp-line dp-pair"><span style="display:flex;align-items:center;gap:11px">${I.user}<span class="lbl" style="width:auto">Customer</span></span><span class="pair-person">${avatar(b.user)}<b>${esc(b.user.name)}</b></span></div>
+      <div class="dp-line dp-pair"><span style="display:flex;align-items:center;gap:11px">${I.bike}<span class="lbl" style="width:auto">Courier</span></span><span class="pair-person">${b.courier ? `${avatar(b.courier)}<b>${esc(b.courier.name)}</b>` : '<span class="muted">Unassigned</span>'}</span></div>
+      <div class="dp-line">${I.box}<span class="lbl">Type</span><span>${esc(b.btype)}</span></div>
+      <div class="dp-line">${I.tag}<span class="lbl">Fare</span><span><b>${esc(b.fare)}</b></span></div>
+      <div class="dp-line">${I.cal}<span class="lbl">Booked</span><span>${esc(b.booked)}</span></div>
+      <div class="dp-line">${I.clock}<span class="lbl">Est. Delivery</span><span>${esc(b.eta)}</span></div>
     </div>
     <div class="dp-actions">
       <button class="btn btn-outline-danger">${I.x} Cancel Booking</button>
@@ -926,12 +1035,12 @@ function vLogistics() {
       ${BOOKINGS.length ? `<table>
         <thead><tr><th>Booking ID</th><th>Type</th><th>User</th><th>Courier</th><th>Fare</th><th>Status</th><th></th></tr></thead>
         <tbody>
-          ${BOOKINGS.map(x => `<tr data-detail="${x.id}">
-            <td><b>${x.id}</b></td>
-            <td><span class="type-cell">${x.type === 'Cargo' ? I.truck : I.box}${x.type}</span></td>
-            <td><div class="user-cell">${avatar(x.user)}<span class="cell-name" style="font-size:12.5px">${x.user.name}</span></div></td>
-            <td>${x.courier ? `<div class="user-cell">${avatar(x.courier)}<span class="cell-name" style="font-size:12.5px">${x.courier.name}</span></div>` : '<span class="muted">—</span>'}</td>
-            <td><b>${x.fare}</b></td>
+          ${BOOKINGS.map(x => `<tr data-detail="${esc(x.id)}">
+            <td><b>${esc(x.id)}</b></td>
+            <td><span class="type-cell">${x.type === 'Cargo' ? I.truck : I.box}${esc(x.type)}</span></td>
+            <td><div class="user-cell">${avatar(x.user)}<span class="cell-name" style="font-size:12.5px">${esc(x.user.name)}</span></div></td>
+            <td>${x.courier ? `<div class="user-cell">${avatar(x.courier)}<span class="cell-name" style="font-size:12.5px">${esc(x.courier.name)}</span></div>` : '<span class="muted">—</span>'}</td>
+            <td><b>${esc(x.fare)}</b></td>
             <td>${pill(x.status, STATUS_LABEL[x.status] || x.status)}</td>
             <td style="color:#cbb8a5">${chev()}</td>
           </tr>`).join('')}
@@ -946,7 +1055,7 @@ function vLogistics() {
 }
 
 /* ---------- RENTAL ---------- */
-const RENTAL_TABS = [['all', 'All'], ['pending_review', 'Pending Review'], ['active', 'Live'], ['paused', 'Paused'], ['draft', 'Draft'], ['rejected', 'Rejected'], ['suspended', 'Suspended']];
+const RENTAL_TABS = [['all', 'All'], ['pending_edit', 'Pending Edits'], ['active', 'Live'], ['paused', 'Paused'], ['draft', 'Draft'], ['rejected', 'Rejected'], ['suspended', 'Suspended']];
 const RENTAL_PILL = {
   pending_review: ['pending', 'Pending Review'],
   active: ['approved', 'Live'],
@@ -957,7 +1066,7 @@ const RENTAL_PILL = {
 };
 function rentalPill(s) { const m = RENTAL_PILL[s] || ['pending', s]; return pill(m[0], m[1]); }
 function rentalPrice(l) {
-  return `${l.currency || 'Rs'} ${fmtNum(Math.round((l.priceMinor || 0) / 100))} / ${l.priceUnit || '—'}`;
+  return `${esc(l.currency || 'Rs')} ${fmtNum(Math.round((l.priceMinor || 0) / 100))} / ${esc(l.priceUnit || '—')}`;
 }
 
 function vRentalListings(data) {
@@ -977,12 +1086,11 @@ function vRentalListings(data) {
     <form class="search-row" id="rental-search">
       <div class="search-box">${I.search}<input id="rental-q" placeholder="Search by title or listing ID..." value="${esc(data.q || '')}"></div>
       <input id="rental-city" class="filter-btn" style="padding:10px 12px;min-width:110px" placeholder="City" value="${esc(data.city || '')}">
-      <button class="filter-btn" type="submit">${I.search}</button>
     </form>`;
 
   const rows = data.items.map(l => `
     <tr data-rlisting="${esc(l.listingId)}" style="cursor:pointer">
-      <td><div><div class="cell-name">${esc(l.title)}</div><div class="cell-id">${esc(l.listingId.slice(0, 16))}…</div></div></td>
+      <td><div><div class="cell-name">${esc(l.title)}${l.pendingEdit ? ' <span class="pill pending" style="font-size:10.5px">edit pending</span>' : ''}</div><div class="cell-id">${esc(l.listingId.slice(0, 16))}…</div></div></td>
       <td class="muted">${esc(l.vendorDisplayName || (l.vendorId || '').slice(0, 14) + '…')}</td>
       <td class="muted">${esc(l.propertyType || '—')}</td>
       <td class="muted">${esc([l.area, l.city].filter(Boolean).join(', ') || '—')}</td>
@@ -1019,7 +1127,7 @@ function vRentalListingDetail(id, d) {
         <div class="p-line">${I.pin}<span>${esc(loc || '—')}</span></div>
         <div class="p-line">${I.layers}<span>${esc(d.categoryId || '—')} · ${esc(d.propertyType || '—')}</span></div>
         <div class="p-line">${I.cal}<span>Submitted: ${d.submittedAt ? timeAgo(d.submittedAt) : '—'}</span></div>
-        <div class="p-line">${I.note}<span>Version: ${d.version}</span></div>
+        <div class="p-line">${I.note}<span>Version: ${esc(d.version)}</span></div>
         ${d.vendorId ? `<div class="p-line" style="cursor:pointer" data-nav="vendors/${esc(d.vendorId)}">${I.user}<span style="color:#f97316">Vendor: ${esc(d.vendorDisplayName || d.vendorId)} →</span></div>` : ''}
       </div>
       <div class="profile-metrics">
@@ -1066,9 +1174,30 @@ function vRentalListingDetail(id, d) {
     if (k === 'priceMinor') return 'Rs ' + fmtNum(Math.round(v / 100));
     return String(v);
   };
-  const snap = d.preEditSnapshot;
+  // Moderated-edit diff (current model): the proposed content waits in
+  // pendingEdit while customers keep seeing the live version — the reviewer
+  // compares exactly these two columns.
   let editDiff = '';
-  if (snap && typeof snap === 'object') {
+  if (d.pendingEdit && typeof d.pendingEdit === 'object') {
+    const pe = d.pendingEdit;
+    const rows = DIFF_FIELDS.map(([k, label]) => {
+      const before = diffVal(k, d[k]);
+      const after = diffVal(k, pe[k]);
+      const changed = before !== after;
+      return `<tr${changed ? ' style="background:#fff7ed"' : ''}>
+        <td style="font-weight:600">${esc(label)}</td>
+        <td style="${changed ? 'color:#b91c1c;text-decoration:line-through' : ''}">${esc(before)}</td>
+        <td style="${changed ? 'color:#15803d;font-weight:700' : ''}">${esc(after)}</td>
+      </tr>`;
+    }).join('');
+    editDiff = `
+    <div class="card section-card"><h4>Pending Edit — Live Version → Proposed</h4>
+      <div class="muted" style="font-size:12.5px;padding:0 4px 8px">Customers still see the live version. Approving replaces it with the proposal; rejecting discards it. Submitted ${d.pendingEditAt ? timeAgo(d.pendingEditAt) : '—'}.</div>
+      <table class="data-table"><thead><tr><th>Field</th><th>Live now</th><th>Proposed</th></tr></thead><tbody>${rows}</tbody></table>
+    </div>`;
+  }
+  const snap = d.preEditSnapshot;
+  if (!editDiff && snap && typeof snap === 'object') {
     const rows = DIFF_FIELDS.map(([k, label]) => {
       const before = diffVal(k, snap[k]);
       const after = diffVal(k, d[k]);
@@ -1087,16 +1216,23 @@ function vRentalListingDetail(id, d) {
     </div>`;
   }
 
-  const note = (d.rejectionReason || d.suspensionReason) ? `
+  const note = (d.rejectionReason || d.suspensionReason || d.editRejectionReason) ? `
     <div class="card section-card"><h4>Moderation Note</h4>
       <div class="note-box">
         <div class="note-head"><div class="nh-left">${I.note} ${d.suspensionReason ? 'Suspension Reason' : 'Rejection Reason'}</div><div class="nh-time">${d.updatedAt ? timeAgo(d.updatedAt) : ''}</div></div>
-        <div class="note-text">${esc(d.suspensionReason || d.rejectionReason)}</div>
+        <div class="note-text">${esc(d.suspensionReason || d.editRejectionReason || d.rejectionReason)}</div>
       </div>
     </div>` : '';
 
   let actions = '';
-  if (d.status === 'pending_review') {
+  if (d.pendingEdit) {
+    actions = `
+      <div class="review-actions">
+        <button class="btn btn-outline-danger" data-rlaction="reject" data-lid="${esc(id)}">${I.x} Reject Edit</button>
+        <button class="btn btn-primary" data-rlaction="approve" data-lid="${esc(id)}">${I.check} Approve Edit</button>
+      </div>
+      ${d.status === 'active' || d.status === 'paused' ? `<div class="review-actions" style="margin-top:8px"><button class="btn btn-outline-danger" data-rlaction="suspend" data-lid="${esc(id)}">${I.ban} Suspend Listing</button></div>` : ''}`;
+  } else if (d.status === 'pending_review') {
     actions = `
       <div class="review-actions">
         <button class="btn btn-outline-danger" data-rlaction="reject" data-lid="${esc(id)}">${I.x} Reject</button>
@@ -1123,8 +1259,8 @@ function vRentalListingDetail(id, d) {
 }
 
 const RLACTION_META = {
-  approve: { title: 'Approve Listing', verb: 'Approve', cls: 'btn-primary', text: 'Approve this listing? It goes live on the rental marketplace immediately.', needsText: false },
-  reject: { title: 'Reject Listing', verb: 'Reject', cls: 'btn-danger', text: 'Rejecting returns the listing to the vendor with your reason — they can edit and resubmit.', needsText: 'Rejection reason (shown to vendor)' },
+  approve: { title: 'Approve', verb: 'Approve', cls: 'btn-primary', text: 'For a pending edit the proposed content replaces the live version customers see; for a listing in review it goes live immediately.', needsText: false },
+  reject: { title: 'Reject', verb: 'Reject', cls: 'btn-danger', text: 'For a pending edit the proposal is discarded and customers keep the current live version — your reason is shown to the vendor.', needsText: 'Rejection reason (shown to vendor)' },
   suspend: { title: 'Suspend Listing', verb: 'Suspend', cls: 'btn-danger', text: 'The listing is pulled from public browse immediately.', needsText: 'Suspension reason (required)' },
   reactivate: { title: 'Reactivate Listing', verb: 'Reactivate', cls: 'btn-primary', text: 'Restore the listing to its pre-suspension status.', needsText: false },
 };
@@ -1166,7 +1302,6 @@ function vRentalBookings(data) {
     <form class="search-row" id="rbooking-search">
       <div class="search-box">${I.search}<input id="rbooking-q" placeholder="Search by listing title or booking ID..." value="${esc(data.q || '')}"></div>
       <input id="rbooking-city" class="filter-btn" style="padding:10px 12px;min-width:110px" placeholder="City" value="${esc(data.city || '')}">
-      <button class="filter-btn" type="submit">${I.search}</button>
       <button class="filter-btn" type="button" data-nav="rental">Listings →</button>
     </form>`;
 
@@ -1175,7 +1310,7 @@ function vRentalBookings(data) {
       <td><div><div class="cell-name">${esc(b.listingTitle || '—')}</div><div class="cell-id">${esc(b.bookingId.slice(0, 18))}…</div></div></td>
       <td class="muted">${esc(b.guestName || '—')}</td>
       <td class="muted">${esc((b.vendorId || '').slice(0, 16))}${(b.vendorId || '').length > 16 ? '…' : ''}</td>
-      <td class="muted">${esc(b.checkIn)} → ${esc(b.checkOut)}<div class="cell-id">${b.nights}n · ${b.guests}g</div></td>
+      <td class="muted">${esc(b.checkIn)} → ${esc(b.checkOut)}<div class="cell-id">${esc(b.nights)}n · ${esc(b.guests)}g</div></td>
       <td><b>${rbookingTotal(b)}</b><div class="cell-id">${esc((b.priceSnapshot || {}).priceUnit || '')}</div></td>
       <td>${rbookingPill(b.status)}</td>
       <td><button class="btn btn-review" data-rbooking="${esc(b.bookingId)}">View ${I.chevR.replace('<svg', '<svg style="width:12px;height:12px"')}</button></td>
@@ -1206,11 +1341,11 @@ function vRentalBookingDetail(id, d) {
       ${rbookingPill(d.status)}
       <div class="profile-lines">
         <div class="p-line">${I.cal}<span>${esc(d.checkIn)} → ${esc(d.checkOut)} · ${d.nights} nights</span></div>
-        <div class="p-line">${I.users}<span>${d.guests} guest${d.guests === 1 ? '' : 's'}</span></div>
+        <div class="p-line">${I.users}<span>${esc(d.guests)} guest${d.guests === 1 ? '' : 's'}</span></div>
         <div class="p-line">${I.coins}<span>${esc(rbookingTotal(d))} (${esc(rbookingRate(d))})</span></div>
         <div class="p-line">${I.pin}<span>${esc(d.city || '—')} · ${esc(d.propertyType || '—')}</span></div>
         <div class="p-line">${I.clock}<span>Expires: ${d.expiresAt ? timeAgo(d.expiresAt) : '—'}</span></div>
-        <div class="p-line">${I.note}<span>Version: ${d.version}</span></div>
+        <div class="p-line">${I.note}<span>Version: ${esc(d.version)}</span></div>
       </div>
     </div>`;
 
@@ -1245,99 +1380,319 @@ function rlActionModal(id, action, errMsg) {
   const m = RLACTION_META[action];
   const ver = CURRENT_RENTAL?.version ?? 1;
   return `
-    <div class="modal-head"><h3>${m.title}</h3><button class="modal-x" data-modal-close>${I.x}</button></div>
+    <div class="modal-head"><h3>${esc(m.title)}</h3><button class="modal-x" data-modal-close>${I.x}</button></div>
     <p style="font-size:13.5px;margin-bottom:14px">${esc(m.text)}</p>
     ${errMsg ? `<div class="login-error">${esc(errMsg)}</div>` : ''}
     <form id="rlaction-form" data-lid="${esc(id)}" data-action="${esc(action)}" data-ver="${ver}">
       ${m.needsText ? `<div class="form-field" style="margin-bottom:14px"><label>${esc(m.needsText)} <span class="req">*</span></label><textarea id="rlaction-text" rows="3" required style="width:100%;font:inherit;font-size:13px;padding:9px 12px;border:1.5px solid #f0dcc8;border-radius:10px;background:#fffdf9"></textarea></div>` : ''}
       <div style="display:flex;gap:10px;justify-content:flex-end">
         <button type="button" class="btn" data-modal-close>Cancel</button>
-        <button type="submit" class="btn ${m.cls}">${m.verb}</button>
+        <button type="submit" class="btn ${esc(m.cls)}">${esc(m.verb)}</button>
       </div>
     </form>`;
 }
 
 /* ---------- SERVICES ---------- */
-function vServices() {
+const SERVICE_TABS = [['all', 'All'], ['pending_edit', 'Pending Edits'], ['active', 'Live'], ['paused', 'Paused'], ['draft', 'Draft'], ['rejected', 'Rejected'], ['suspended', 'Suspended']];
+const SERVICE_PILL = {
+  pending_review: ['pending', 'Pending Review'],
+  active: ['approved', 'Live'],
+  paused: ['info', 'Paused'],
+  draft: ['pending', 'Draft'],
+  rejected: ['rejected', 'Rejected'],
+  suspended: ['rejected', 'Suspended'],
+};
+function servicePill(s) { const m = SERVICE_PILL[s] || ['pending', s]; return pill(m[0], m[1]); }
+function servicePrice(l) {
+  return `${esc(l.currency || 'Rs')} ${fmtNum(Math.round((l.priceMinor || 0) / 100))} / ${esc(l.priceUnit || '—')}`;
+}
+
+function vServices(data, catRequests, catalogue, pendingProviders) {
   DETAIL = null;
-  shell('<h1>Services</h1><p>Service providers, listings and category management</p>', '', 'services',
-    heroPhoto('hero-services.png') +
-    `<div class="card"><div class="state-block" style="padding:60px 24px">
-      <div class="sb-icon">${I.wrench}</div>
-      <h3>Coming soon</h3>
-      <p class="muted" style="max-width:440px;margin:8px auto 0">The services marketplace backend isn't built yet — there are no service providers, listings or bookings in the app to manage. This page will go live once the marketplace spec lands and real vendor data exists.</p>
-    </div></div>`);
-}
+  const st = data.stats || {};
+  const total = Object.values(st).reduce((a, b) => a + b, 0);
+  const pendingEdits = data.items.filter(l => l.pendingEdit).length;
 
-/* ---------- CATEGORIES ---------- */
-const CATEGORIES = [
-  { name: 'Ride (City)', desc: 'On-demand city rides', type: 'Rides', tClass: 't-rides', icon: I.car, items: 3, status: 'active', created: 'Jan 10, 2026', updated: 'Nov 20, 2026' },
-  { name: 'Parcel Delivery', desc: 'Small packages & parcels', type: 'Logistics', tClass: 't-logistics', icon: I.box, items: 2, status: 'active', created: 'Jan 10, 2026', updated: 'Nov 18, 2026' },
-  { name: 'Apartments', desc: 'Residential rental listings', type: 'Rental', tClass: 't-rental', icon: I.home2, items: 5, status: 'active', created: 'Jan 10, 2026', updated: 'Nov 15, 2026' },
-  { name: 'Home Repair', desc: 'Plumbing, electrical, general repair', type: 'Services', tClass: 't-services', icon: I.wrench, items: 8, status: 'active', created: 'Jan 10, 2026', updated: 'Nov 12, 2026' },
-  { name: 'Ride (Premium)', desc: 'Comfort & premium vehicles', type: 'Rides', tClass: 't-rides', icon: I.car, items: 2, status: 'inactive', created: 'Jan 10, 2026', updated: 'Nov 08, 2026' },
-  { name: 'Cleaning', desc: 'Home & office cleaning services', type: 'Services', tClass: 't-services', icon: I.wrench, items: 4, status: 'active', created: 'Jan 10, 2026', updated: 'Nov 05, 2026' },
-];
-
-function vCategories() {
-  const stats = `<div class="stats">
-    ${statCard(I.layers, 'iw-orange', 'Total Categories', '24')}
-    ${statCard(I.check, 'iw-green', 'Active', '20')}
-    ${statCard(I.clock, 'iw-clock', 'Inactive', '3')}
-    ${statCard(I.x, 'iw-red', 'Archived', '1')}
-  </div>`;
-
-  const detailPanel = c => `
-    <button class="dp-close" data-nav-hide="dp">${I.x}</button>
-    <div class="act-title" style="font-size:15px;margin-bottom:10px">Category Details</div>
-    <div style="display:flex;gap:12px;align-items:center;margin-bottom:8px">
-      <div class="cat-icon">${c.icon}</div>
-      <div><div class="cell-name">${c.name}</div></div>
-    </div>
-    ${pill(c.status)}
-    <div style="height:12px"></div>
-    <div class="dp-lines">
-      <div class="dp-line">${I.user}<span class="lbl">Type</span><span>${c.type}</span></div>
-      <div class="dp-line">${I.grid}<span class="lbl">Total Items</span><span>${c.items}</span></div>
-      <div class="dp-line" style="align-items:flex-start"><span class="lbl" style="display:flex;align-items:center;gap:0">${I.layers}</span><span class="desc-block" style="flex:1">${c.desc} within supported locations.</span></div>
-      <div class="dp-line">${I.cal}<span class="lbl">Created</span><span>${c.created}</span></div>
-      <div class="dp-line">${I.clock}<span class="lbl">Last Updated</span><span>${c.updated}</span></div>
-    </div>
-    <div class="dp-actions">
-      <button class="btn btn-outline-danger">${I.trash} Deactivate</button>
-      <button class="btn btn-primary">${I.edit} Edit Category</button>
+  // Service-provider registrations surface here too (they natively live on
+  // the Vendors page) — operators moderating services should not miss them.
+  const regs = (pendingProviders || []);
+  const regBanner = regs.length === 0 ? '' : `
+    <div class="card" data-nav="vendors/pending" style="border-left:4px solid #f59e0b;margin-bottom:16px;cursor:pointer;padding:14px 18px">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px">
+        <div style="font-size:13.5px"><b>${regs.length} provider registration${regs.length === 1 ? '' : 's'} awaiting review</b> <span class="muted">— newest: ${esc(regs[0].displayName || regs[0].businessName || '')}, ${regs[0].submittedAt ? timeAgo(regs[0].submittedAt) : ''}</span></div>
+        <span style="color:#f97316;font-size:13px;font-weight:600;white-space:nowrap">Review on Vendors page →</span>
+      </div>
     </div>`;
-  DETAIL = { find: id => CATEGORIES[+id], build: detailPanel };
 
-  const table = `<div>
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;gap:10px;flex-wrap:wrap">
-      <div class="tabs" style="margin-bottom:0">${['All Categories','Rides','Logistics','Rental','Services'].map((t,i)=>`<button class="tab ${i===0?'active':''}">${t}</button>`).join('')}</div>
-      <button class="btn btn-add">${I.plus} Add Category</button>
-    </div>
-    <div class="search-row">
-      <div class="search-box">${I.search}<input placeholder="Search by category name..."></div>
-      <button class="filter-btn">${I.filter}</button>
-    </div>
+  const stats = `
+    <div class="stats">
+      ${statCard(I.building, 'iw-orange', 'Total Listings', fmtNum(total))}
+      ${statCard(I.clock, 'iw-clock', 'Pending Edits', fmtNum(pendingEdits))}
+      ${statCard(I.check, 'iw-green', 'Live', fmtNum(st.active))}
+      ${statCard(I.ban, 'iw-red', 'Suspended', fmtNum(st.suspended))}
+    </div>`;
+
+  const tabs = `<div class="tabs">${SERVICE_TABS.map(([v, l]) => `<button class="tab ${data.filter === v ? 'active' : ''}" data-service-filter="${v}">${l}</button>`).join('')}</div>`;
+
+  const cats = Array.isArray(catalogue) ? catalogue : [];
+  const selCat = cats.find(c => c.id === data.cat);
+  const subcats = selCat?.types || selCat?.subcategories || [];
+  const catSelect = `
+      <select id="service-cat" class="filter-btn" style="padding:10px 12px">
+        <option value="">All categories</option>
+        ${cats.map(c => `<option value="${esc(c.id)}" ${data.cat === c.id ? 'selected' : ''}>${esc(c.name || c.id)}</option>`).join('')}
+      </select>
+      <select id="service-subcat" class="filter-btn" style="padding:10px 12px">
+        <option value="">All subcategories</option>
+        ${subcats.map(t => `<option value="${esc(t.id)}" ${data.subcat === t.id ? 'selected' : ''}>${esc((t.name || t.id).length > 42 ? (t.name || t.id).slice(0, 42) + '…' : (t.name || t.id))}</option>`).join('')}
+      </select>`;
+  const search = `
+    <form class="search-row" id="service-search">
+      <div class="search-box">${I.search}<input id="service-q" placeholder="Search by title or listing ID..." value="${esc(data.q || '')}"></div>
+      ${catSelect}
+      <input id="service-city" class="filter-btn" style="padding:10px 12px;min-width:110px" placeholder="City" value="${esc(data.city || '')}">
+    </form>`;
+
+  const rows = data.items.map(l => `
+    <tr data-slisting="${esc(l.listingId)}" style="cursor:pointer">
+      <td><div><div class="cell-name">${esc(l.title)}${l.pendingEdit ? ' <span class="pill pending" style="font-size:10.5px">edit pending</span>' : ''}</div><div class="cell-id">${esc(l.listingId.slice(0, 16))}…</div></div></td>
+      <td class="muted">${esc(l.vendorDisplayName || (l.vendorId || '').slice(0, 14) + '…')}</td>
+      <td class="muted">${esc(svcCatLabel(l.categoryId))}${l.subcategoryId ? ' · ' + esc(svcSubcatLabel(l.categoryId, l.subcategoryId)) : ''}</td>
+      <td class="muted">${esc([l.area, l.city].filter(Boolean).join(', ') || '—')}</td>
+      <td><b>${servicePrice(l)}</b></td>
+      <td>${servicePill(l.status)}</td>
+      <td><button class="btn btn-review" data-slisting="${esc(l.listingId)}">Review ${I.chevR.replace('<svg', '<svg style="width:12px;height:12px"')}</button></td>
+    </tr>`).join('');
+
+  const table = `
     <div class="card">
-      ${CATEGORIES.length ? `<table>
-        <thead><tr><th>Category</th><th>Type</th><th>Items</th><th>Status</th><th>Action</th></tr></thead>
-        <tbody>
-          ${CATEGORIES.map((x,i) => `<tr data-detail="${i}">
-            <td><div class="svc-cell"><div class="cat-icon" style="width:36px;height:36px;border-radius:9px">${x.icon}</div><div><div class="cell-name">${x.name}</div><div class="cell-id">${x.desc}</div></div></div></td>
-            <td>${pill(x.tClass, x.type)}</td>
-            <td>${x.items}</td>
-            <td>${pill(x.status)}</td>
-            <td><button class="icon-btn edit">${I.edit}</button><button class="icon-btn danger">${I.trash}</button></td>
-          </tr>`).join('')}
-        </tbody>
-      </table>` : emptyBlock('No categories found')}
-    </div>
-  </div>`;
+      ${data.items.length === 0
+        ? emptyBlock(data.filter === 'pending_edit' ? 'No edits awaiting review' : 'No listings found', data.filter === 'pending_edit' ? 'Edits to live services listings appear here for approval.' : 'Try a different filter or search.')
+        : `<table>
+        <thead><tr><th>Listing</th><th>Provider</th><th>Category</th><th>Location</th><th>Price</th><th>Status</th><th>Action</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>`}
+    </div>`;
 
-  shell('<h1>Categories</h1><p>Create, manage and organize all platform categories</p>', '', 'categories',
-    heroPhoto('hero-categories.png') + stats +
-    `<div class="list-detail">${table}<div class="card detail-panel">${detailPanel(CATEGORIES[0])}</div></div>`);
+  // Category access requests — providers asking to expand into new categories.
+  const catRows = (catRequests || []).map(r => `
+    <tr>
+      <td><div class="cell-name" style="cursor:pointer" data-nav="vendors/${esc(r.vendorId)}">${esc(r.vendorDisplayName || r.vendorBusinessName || 'Unknown provider')}</div><div class="cell-id">${esc(r.vendorId.slice(0, 16))}…</div></td>
+      <td>${r.categoryIds.map(c => `<span class="pill info" style="margin:0 4px 4px 0">${esc(svcCatLabel(c))}</span>`).join('')}</td>
+      <td>${pill(r.status === 'approved' ? 'approved' : r.status === 'rejected' ? 'rejected' : 'pending', r.status)}</td>
+      <td class="muted">${r.createdAt ? timeAgo(r.createdAt) : '—'}</td>
+      <td>${r.status === 'pending'
+        ? `<div style="display:flex;gap:6px">
+            <button class="btn btn-primary" style="padding:7px 12px;font-size:12px" data-catreq-approve="${esc(r.requestId)}" data-ver="${r.version}">${I.check} Approve</button>
+            <button class="btn btn-outline-danger" style="padding:7px 12px;font-size:12px" data-catreq-reject="${esc(r.requestId)}" data-ver="${r.version}">${I.x} Reject</button>
+          </div>`
+        : `<span class="muted" style="font-size:12px">${esc(r.rejectionReason || '—')}</span>`}</td>
+    </tr>`).join('');
+  const catCard = `
+    <div class="card" style="margin-top:18px">
+      <div class="card-head"><h3>Category Access Requests</h3><span class="muted" style="font-size:12px">${(catRequests || []).filter(r => r.status === 'pending').length} pending</span></div>
+      ${(catRequests || []).length === 0
+        ? '<div class="muted" style="padding:18px 4px;font-size:13px">No category access requests.</div>'
+        : `<table><thead><tr><th>Provider</th><th>Categories</th><th>Status</th><th>Filed</th><th>Action</th></tr></thead><tbody>${catRows}</tbody></table>`}
+    </div>`;
+
+  shell('<h1>Services</h1><p>Moderate service listings, pending edits and provider category access</p>', '', 'services',
+    heroPhoto('hero-services.png') +
+    regBanner + stats + tabs + search + table + catCard);
 }
+
+function vServiceListingDetail(id, d, auditItems) {
+  const loc = [d.area, d.city].filter(Boolean).join(', ');
+  // Photo evidence — services listings carry images[] exactly like rental;
+  // the reviewer inspects what customers will see.
+  const imgs = Array.isArray(d.images) ? d.images.filter(x => typeof x === 'string' && x.length) : [];
+  const gallery = imgs.length ? `
+    <div class="card section-card"><h4>Photos <span class="muted" style="font-weight:400;font-size:11px">${imgs.length} image${imgs.length === 1 ? '' : 's'}</span></h4>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;padding:4px">
+        ${imgs.map(src => `<a href="${esc(src)}" target="_blank" rel="noopener" style="display:block;width:150px;height:110px;border-radius:10px;overflow:hidden;border:1.5px solid #f0dcc8;background:#faf3ea"><img src="${esc(src)}" alt="listing photo" style="width:100%;height:100%;object-fit:cover" loading="lazy"></a>`).join('')}
+      </div>
+    </div>` : '';
+  const profile = `
+    <div class="card profile-card">
+      <div class="big-avatar" style="background:linear-gradient(135deg,#fb8c3c,#f97316);color:#fff;display:grid;place-items:center">${I.wrench.replace('<svg', '<svg style="width:34px;height:34px"')}</div>
+      <h3>${esc(d.title)}</h3>
+      <div class="pid">ID: ${esc(id.slice(0, 20))}${id.length > 20 ? '…' : ''}</div>
+      ${servicePill(d.status)}${d.pendingEdit ? ' <span class="pill pending">edit pending review</span>' : ''}
+      <div class="profile-lines">
+        <div class="p-line">${I.coins}<span>${esc(servicePrice(d))}</span></div>
+        <div class="p-line">${I.pin}<span>${esc(loc || '—')}</span></div>
+        <div class="p-line">${I.layers}<span>${esc(svcCatLabel(d.categoryId))}${d.subcategoryId ? ' · ' + esc(svcSubcatLabel(d.categoryId, d.subcategoryId)) : ''}</span></div>
+        <div class="p-line">${I.cal}<span>Published: ${d.submittedAt ? timeAgo(d.submittedAt) : '—'}</span></div>
+        <div class="p-line">${I.note}<span>Version: ${esc(d.version)}</span></div>
+        ${d.vendorId ? `<div class="p-line" style="cursor:pointer" data-nav="vendors/${esc(d.vendorId)}">${I.user}<span style="color:#f97316">Provider: ${esc(d.vendorDisplayName || d.vendorId)} →</span></div>` : ''}
+      </div>
+      <div class="profile-metrics">
+        <div class="pm">${I.star}<div class="pmv">${d.ratingAvg ? d.ratingAvg.toFixed(1) : '—'}</div><div class="pml">Rating</div></div>
+        <div class="pm">${I.note}<div class="pmv">${fmtNum(d.ratingCount ?? 0)}</div><div class="pml">Reviews</div></div>
+      </div>
+    </div>`;
+
+  const infoItem = (icon, label, value) => `
+    <div class="info-item"><div class="ii-ic">${icon}</div><div><div class="ii-label">${label}</div><div class="ii-value">${value}</div></div></div>`;
+
+  const details = `
+    <div class="card section-card"><h4>Listing</h4>
+      <div class="info-grid">
+        ${infoItem(I.layers, 'Category', esc(d.categoryId || '—'))}
+        ${infoItem(I.wrench, 'Subcategory', esc(d.subcategoryId || '—'))}
+        ${infoItem(I.pin, 'Area', esc(d.area || '—'))}
+        ${infoItem(I.pin, 'City', esc(d.city || '—'))}
+        ${infoItem(I.pin, 'Address', esc(d.address || '—'))}
+        ${infoItem(I.clock, 'Timing', esc(d.timing || '—'))}
+        ${infoItem(I.cal, 'Created', d.createdAt ? timeAgo(d.createdAt) : '—')}
+      </div>
+      <div style="padding:6px 4px 0;font-size:13.5px;color:#5c4a38;line-height:1.55">${esc(d.description || '—')}</div>
+      ${(d.features || []).length ? `<div style="padding:10px 4px 0"><div class="ii-label" style="margin-bottom:6px">Features</div>${d.features.map(a => `<span class="pill info" style="margin:0 6px 6px 0">${esc(a)}</span>`).join('')}</div>` : ''}
+    </div>`;
+
+  // Moderated-edit diff: the proposed content in pendingEdit vs the live
+  // public version — the reviewer approves or discards exactly this delta.
+  const DIFF_FIELDS = [
+    ['title', 'Title'], ['subcategoryId', 'Subcategory'],
+    ['priceMinor', 'Price'], ['priceUnit', 'Price Unit'],
+    ['city', 'City'], ['area', 'Area'], ['address', 'Address'],
+    ['timing', 'Timing'], ['features', 'Features'],
+    ['description', 'Description'],
+  ];
+  const diffVal = (k, v) => {
+    if (v == null || v === '') return '—';
+    if (Array.isArray(v)) return v.length ? v.join(', ') : '—';
+    if (k === 'priceMinor') return 'Rs ' + fmtNum(Math.round(v / 100));
+    return String(v);
+  };
+  let editDiff = '';
+  if (d.pendingEdit && typeof d.pendingEdit === 'object') {
+    const pe = d.pendingEdit;
+    const rows = DIFF_FIELDS.map(([k, label]) => {
+      const before = diffVal(k, d[k]);
+      const after = diffVal(k, pe[k]);
+      const changed = before !== after;
+      return `<tr${changed ? ' style="background:#fff7ed"' : ''}>
+        <td style="font-weight:600">${esc(label)}</td>
+        <td style="${changed ? 'color:#b91c1c;text-decoration:line-through' : ''}">${esc(before)}</td>
+        <td style="${changed ? 'color:#15803d;font-weight:700' : ''}">${esc(after)}</td>
+      </tr>`;
+    }).join('');
+    editDiff = `
+    <div class="card section-card"><h4>Pending Edit — Live Version → Proposed</h4>
+      <div class="muted" style="font-size:12.5px;padding:0 4px 8px">Customers still see the live version. Approving replaces it with the proposed content; rejecting discards the proposal. Submitted ${d.pendingEditAt ? timeAgo(d.pendingEditAt) : '—'}.</div>
+      <table class="data-table"><thead><tr><th>Field</th><th>Live now</th><th>Proposed</th></tr></thead><tbody>${rows}</tbody></table>
+    </div>`;
+  }
+
+  const note = (d.rejectionReason || d.suspensionReason || d.editRejectionReason) ? `
+    <div class="card section-card"><h4>Moderation Note</h4>
+      <div class="note-box">
+        <div class="note-head"><div class="nh-left">${I.note} ${d.suspensionReason ? 'Suspension Reason' : d.editRejectionReason ? 'Edit Rejection Reason' : 'Rejection Reason'}</div><div class="nh-time">${d.updatedAt ? timeAgo(d.updatedAt) : ''}</div></div>
+        <div class="note-text">${esc(d.suspensionReason || d.editRejectionReason || d.rejectionReason)}</div>
+      </div>
+    </div>` : '';
+
+  // Ratings split — Daraz-style: listing-level reviews never merge into the
+  // provider-level record. Both are shown as separate moderation evidence.
+  const rv = d.reviews || { listing: [], provider: [] };
+  const starRow = n => {
+    const full = Math.round(Number(n) || 0);
+    return `<span style="color:#f59e0b;letter-spacing:1px">${'★'.repeat(full)}${'☆'.repeat(Math.max(0, 5 - full))}</span>`;
+  };
+  const reviewCard = (r, scope) => `
+    <div class="note-box" style="margin-bottom:8px">
+      <div class="note-head"><div class="nh-left">${starRow(r.rating)} <b style="margin-left:6px">${esc(r.customerName || 'Customer')}</b> <span class="pill ${scope === 'listing' ? 'info' : 'approved'}" style="font-size:10px;margin-left:6px">${scope === 'listing' ? 'listing' : 'provider'}</span></div><div class="nh-time">${r.createdAt ? timeAgo(r.createdAt) : ''}</div></div>
+      <div class="note-text">${esc(r.text || '—')}</div>
+    </div>`;
+  const reviewsCard = `
+    <div class="card section-card"><h4>Ratings &amp; Reviews</h4>
+      <div class="muted" style="font-size:12px;padding:0 4px 8px">Listing-level reviews apply only to this listing; provider-level reviews apply to the seller profile — the two never transfer.</div>
+      <div class="ii-label" style="padding:0 4px 6px">This listing (${rv.listing.length})</div>
+      ${rv.listing.length ? rv.listing.map(r => reviewCard(r, 'listing')).join('') : '<div class="muted" style="padding:0 4px 10px;font-size:12.5px">No listing reviews yet.</div>'}
+      <div class="ii-label" style="padding:8px 4px 6px">Provider overall (${rv.provider.length})</div>
+      ${rv.provider.length ? rv.provider.map(r => reviewCard(r, 'provider')).join('') : '<div class="muted" style="padding:0 4px 10px;font-size:12.5px">No provider reviews yet.</div>'}
+    </div>`;
+
+  // Moderation history — append-only admin audit entries for exactly this
+  // listing (approve/reject/suspend/reactivate), newest first.
+  const auditRows = (auditItems || []).map(a => `
+    <div class="note-box" style="margin-bottom:8px">
+      <div class="note-head"><div class="nh-left">${I.note} <b>${esc(a.action || '')}</b> <span class="muted" style="font-size:11px">by ${esc((a.adminUid || '').slice(0, 10))}…</span></div><div class="nh-time">${a.createdAt ? timeAgo(a.createdAt) : ''}</div></div>
+      ${a.reason ? `<div class="note-text">${esc(a.reason)}</div>` : ''}
+    </div>`).join('');
+  const historyCard = `
+    <div class="card section-card"><h4>Moderation History</h4>
+      ${(auditItems || []).length === 0
+        ? '<div class="muted" style="padding:10px 4px;font-size:12.5px">No admin actions recorded for this listing yet.</div>'
+        : auditRows}
+    </div>`;
+
+  let actions = '';
+  if (d.pendingEdit) {
+    actions = `
+      <div class="review-actions">
+        <button class="btn btn-outline-danger" data-slaction="reject" data-lid="${esc(id)}">${I.x} Reject Edit</button>
+        <button class="btn btn-primary" data-slaction="approve" data-lid="${esc(id)}">${I.check} Approve Edit</button>
+      </div>
+      ${d.status === 'active' || d.status === 'paused' ? `<div class="review-actions" style="margin-top:8px"><button class="btn btn-outline-danger" data-slaction="suspend" data-lid="${esc(id)}">${I.ban} Suspend Listing</button></div>` : ''}`;
+  } else if (d.status === 'active' || d.status === 'paused') {
+    actions = `
+      <div class="review-actions">
+        <button class="btn btn-outline-danger" data-slaction="suspend" data-lid="${esc(id)}">${I.ban} Suspend Listing</button>
+      </div>`;
+  } else if (d.status === 'suspended') {
+    actions = `
+      <div class="review-actions">
+        <button class="btn btn-primary" data-slaction="reactivate" data-lid="${esc(id)}">${I.check} Restore Listing</button>
+      </div>`;
+  } else {
+    actions = `<div class="muted" style="padding:10px 4px;font-size:13px">${d.status === 'draft' ? 'Provider hasn’t published this listing yet — it goes live directly on publish.' : 'No moderation actions available for this status.'}</div>`;
+  }
+
+  shell(
+    `<div style="display:flex;align-items:center"><button class="back-btn" data-nav="services">${I.back}</button><div><h1>Service Listing Review</h1><p>Inspect the listing and take moderation action</p></div></div>`, '',
+    'services',
+    `<div class="review-grid">${profile}<div>${editDiff}${gallery}${details}${reviewsCard}${note}${historyCard}${actions}</div></div>`);
+}
+
+const SLACTION_META = {
+  approve: { title: 'Approve Edit', verb: 'Approve', cls: 'btn-primary', text: 'The proposed content replaces the live version customers see.', needsText: false },
+  reject: { title: 'Reject Edit', verb: 'Reject', cls: 'btn-danger', text: 'The proposed edit is discarded — customers keep seeing the current live version. Your reason is shown to the provider.', needsText: 'Rejection reason (shown to provider)' },
+  suspend: { title: 'Suspend Listing', verb: 'Suspend', cls: 'btn-danger', text: 'The listing is pulled from public browse immediately.', needsText: 'Suspension reason (required)' },
+  reactivate: { title: 'Restore Listing', verb: 'Restore', cls: 'btn-primary', text: 'Restore the listing to its pre-suspension status.', needsText: false },
+};
+
+function slActionModal(id, action, errMsg) {
+  const m = SLACTION_META[action];
+  const ver = (typeof CURRENT_SERVICE_LISTING !== 'undefined' && CURRENT_SERVICE_LISTING?.version) || 0;
+  return `
+    <div class="modal-head"><h3>${esc(m.title)}</h3><button class="modal-x" data-modal-close>${I.x}</button></div>
+    <p style="font-size:13.5px;margin-bottom:14px">${esc(m.text)}</p>
+    ${errMsg ? `<div class="form-err" style="margin-bottom:12px">${esc(errMsg)}</div>` : ''}
+    <form id="slaction-form" data-lid="${esc(id)}" data-action="${esc(action)}" data-ver="${ver}">
+      ${m.needsText ? `<div class="form-field" style="margin-bottom:14px"><label>${esc(m.needsText)} <span class="req">*</span></label><textarea id="slaction-text" rows="3" required style="width:100%;font:inherit;font-size:13px;padding:9px 12px;border:1.5px solid #f0dcc8;border-radius:10px;background:#fffdf9"></textarea></div>` : ''}
+      <div style="display:flex;gap:10px;justify-content:flex-end">
+        <button type="button" class="btn" data-modal-close>Cancel</button>
+        <button type="submit" class="btn ${esc(m.cls)}">${esc(m.verb)}</button>
+      </div>
+    </form>`;
+}
+
+function catReqRejectModal(requestId, version, errMsg) {
+  return `
+    <div class="modal-head"><h3>Reject Category Request</h3><button class="modal-x" data-modal-close>${I.x}</button></div>
+    <p style="font-size:13.5px;margin-bottom:14px">The provider is informed of your reason; their approved categories stay unchanged.</p>
+    ${errMsg ? `<div class="form-err" style="margin-bottom:12px">${esc(errMsg)}</div>` : ''}
+    <form id="catreq-reject-form" data-rid="${esc(requestId)}" data-ver="${version}">
+      <div class="form-field" style="margin-bottom:14px"><label>Rejection reason <span class="req">*</span></label><textarea id="catreq-reject-text" rows="3" required style="width:100%;font:inherit;font-size:13px;padding:9px 12px;border:1.5px solid #f0dcc8;border-radius:10px;background:#fffdf9"></textarea></div>
+      <div style="display:flex;gap:10px;justify-content:flex-end">
+        <button type="button" class="btn" data-modal-close>Cancel</button>
+        <button type="submit" class="btn btn-danger">Reject</button>
+      </div>
+    </form>`;
+}
+
 
 /* ---------- PRICING & FEES ---------- */
 function vPricing(data) {
@@ -1398,8 +1753,8 @@ function vPricing(data) {
           ${rules.map(x => `<tr data-detail="${esc(x.ruleId)}" style="cursor:pointer">
             <td><div class="svc-cell"><div class="cat-icon" style="width:34px;height:34px;border-radius:9px">${I.car}</div><div><div class="cell-name">${esc(x.city)} · ${esc(x.category)}</div><div class="cell-id">${esc(x.ruleId)}</div></div></div></td>
             <td><span class="vtype">${esc(x.category)}</span></td>
-            <td><b>${x.baseFare ?? '—'}</b></td><td><b>${x.ratePerKm ?? '—'}</b></td><td><b>${x.ratePerMin ?? '—'}</b></td>
-            <td class="muted">${x.offerMinRatio ?? '—'}x – ${x.offerMaxRatio ?? '—'}x</td>
+            <td><b>${esc(x.baseFare ?? '—')}</b></td><td><b>${esc(x.ratePerKm ?? '—')}</b></td><td><b>${esc(x.ratePerMin ?? '—')}</b></td>
+            <td class="muted">${esc(x.offerMinRatio ?? '—')}x – ${esc(x.offerMaxRatio ?? '—')}x</td>
             <td>${pill(x.active ? 'active' : 'inactive')}</td>
             <td class="more-dots">⋮</td>
           </tr>`).join('')}
@@ -1437,6 +1792,9 @@ function vPricing(data) {
 
 /* ---------- Chart helpers ---------- */
 function areaChart({ id, pts, labels, yLabels, color = '#f97316', width = 560, height = 180 }) {
+  if (!pts.length) {
+    return `<svg class="chart-svg" viewBox="0 0 ${width} ${height}" style="height:${height}px"><text x="${width / 2}" y="${height / 2}" font-size="12" fill="#b3a596" text-anchor="middle">No data in this window</text></svg>`;
+  }
   const ys = pts.map(p => p[1]);
   const line = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p[0]},${p[1]}`).join(' ');
   const area = line + ` L${pts[pts.length-1][0]},${height-14} L${pts[0][0]},${height-14} Z`;
@@ -1477,9 +1835,9 @@ const BREAKDOWN = [
   { name: 'Services', pct: 8.6, color: '#ffedd5' },
 ];
 
-/* ---------- FINANCE ---------- */
-function vFinance(data) {
-  const cur = data.currency || 'Rs';
+/* ---------- REVENUE (merged Finance + Reports) ---------- */
+function vRevenue(fin, rep) {
+  const cur = fin.currency || 'Rs';
   const money = v => `${cur} ${fmtNum(Math.round(v))}`;
   const moneyCard = (icon, ic, value, label, delta) => `
     <div class="stat-card money">
@@ -1490,59 +1848,54 @@ function vFinance(data) {
       </div>
     </div>`;
 
-  const s = data.stats;
-  const stats = `<div class="stats">
+  const s = fin.stats;
+  const rs = rep?.stats;
+  const stats = `<div class="stats s6">
     ${moneyCard(I.coins, 'iw-orange', money(s.totalRevenue), 'Total Revenue', s.revenueDeltaPct)}
-    ${moneyCard(I.percent, 'iw-orange', money(s.platformCommission), 'Platform Commission', null)}
+    ${moneyCard(I.percent, 'iw-orange', money(s.platformCommission), 'Commission', null)}
     ${moneyCard(I.bike, 'iw-orange', money(s.driverPayouts), 'Driver Payouts', null)}
     ${moneyCard(I.file, 'iw-orange', money(s.netEarnings), 'Net Earnings', null)}
+    ${statCard(I.car, 'iw-orange', 'Total Bookings', rs ? fmtNum(rs.totalBookings) : '—')}
+    ${statCard(I.check, 'iw-green', 'Completion', rs ? `${rs.completionRate}%` : '—')}
   </div>`;
 
-  // 30-day revenue series → SVG points
-  const series = data.revenueSeries || [];
-  const maxV = Math.max(...series.map(p => p.revenue), 1);
-  const pts = series.map((p, i) => {
-    const x = 42 + i * ((560 - 60) / Math.max(series.length - 1, 1));
-    const y = 140 - (p.revenue / maxV) * 110;
-    return [x, Math.round(y)];
-  });
-  const step = Math.max(1, Math.floor(series.length / 8));
-  const labels = series.filter((_, i) => i % step === 0).map(p => p.day.slice(5));
-  const yMax = maxV >= 1000 ? `${(maxV / 1000).toFixed(1)}K` : String(Math.ceil(maxV));
-  const yLabels = [yMax, Math.ceil(maxV * 0.75), Math.ceil(maxV / 2), Math.ceil(maxV * 0.25), '0'].map(String);
+  const rv = mkChartPts(fin.revenueSeries || [], 'revenue', 140);
   const revenueChart = `
     <div class="card">
       <div class="card-head"><h3>Revenue Overview</h3></div>
       <div style="padding:0 20px"><span style="font-size:22px;font-weight:800">${money(s.totalRevenue)}</span>
-        <span class="stat-delta ${s.revenueDeltaPct >= 0 ? 'up' : 'down'}" style="margin-left:10px">${s.revenueDeltaPct >= 0 ? '▲' : '▼'} ${Math.abs(s.revenueDeltaPct)}% <span class="muted" style="font-weight:500">vs. previous ${data.windowDays} days</span></span></div>
-      <div class="chart-body">${areaChart({ id: 'rev', pts, labels, yLabels })}</div>
-      <div style="padding:0 20px 14px"><span class="muted" style="font-size:11.5px">${data.ridesInWindow} completed rides in dataset</span></div>
+        <span class="stat-delta ${s.revenueDeltaPct >= 0 ? 'up' : 'down'}" style="margin-left:10px">${s.revenueDeltaPct >= 0 ? '▲' : '▼'} ${Math.abs(s.revenueDeltaPct)}% <span class="muted" style="font-weight:500">vs. previous ${fin.windowDays} days</span></span></div>
+      <div class="chart-body">${areaChart({ id: 'rev', pts: rv.pts, labels: rv.labels, yLabels: rv.yLabels })}</div>
+      <div style="padding:0 20px 14px"><span class="muted" style="font-size:11.5px">${fin.ridesInWindow} completed rides in dataset</span></div>
     </div>`;
 
+  const bk = rep ? mkChartPts(rep.bookingsSeries || [], 'count', 140) : null;
+  const bookingsChart = bk ? `
+    <div class="card" style="margin-top:16px">
+      <div class="card-head"><h3>Bookings Trend</h3></div>
+      <div class="chart-body">${areaChart({ id: 'bk', pts: bk.pts, labels: bk.labels, yLabels: bk.yLabels, width: 560, height: 180, color: '#16a34a' })}</div>
+    </div>` : '';
+
   const DONUT_COLORS = ['#f97316', '#fb923c', '#fdba74', '#ffedd5', '#9a8f82'];
-  const bSegs = (data.breakdown || []).map((b, i) => ({ name: b.name, pct: b.pct, color: DONUT_COLORS[i % DONUT_COLORS.length] }));
-  const breakdown = `
+  const bSegs = (fin.breakdown || []).map((b, i) => ({ name: b.name, pct: b.pct, color: DONUT_COLORS[i % DONUT_COLORS.length] }));
+  const side = `
     <div class="card mb">
-      <div class="card-head"><h3>Revenue Breakdown</h3></div>
+      <div class="card-head"><h3>Revenue by Vertical</h3></div>
       <div class="donut-wrap">
         ${bSegs.length ? donut(bSegs, money(s.totalRevenue), 'Total') : '<div class="muted" style="padding:20px">No revenue yet</div>'}
-        <div class="legend">${bSegs.map(x => `<div class="legend-item"><span class="legend-dot" style="background:${x.color}"></span>${esc(x.name)}<span class="lv">${x.pct}%</span></div>`).join('')}</div>
-      </div>
-    </div>
-    <div class="card mb">
-      <div class="card-head"><h3>Driver Payouts</h3></div>
-      <div class="payout-list">
-        ${data.driverPayouts.length ? data.driverPayouts.map(p => `
-          <div class="qa-row"><div class="qr-ic">${I.bike}</div><div style="flex:1"><div class="cell-name" style="font-size:12.5px">${esc(p.name)}</div><div class="cell-id">${esc(p.driverId.slice(0, 12))}…</div></div><b style="font-size:12.5px">${money(p.amount)}</b></div>`).join('')
-        : '<div class="muted" style="padding:12px">No payouts recorded yet</div>'}
+        <div class="legend">${bSegs.map(x => `<div class="legend-item"><span class="legend-dot" style="background:${x.color}"></span>${esc(x.name)}<span class="lv">${x.pct}%</span></div>`).join('')}
       </div>
     </div>
     <div class="card">
-      <div class="card-head"><h3>Note</h3></div>
-      <div class="desc-block" style="margin:0 20px 16px">Financial metrics are read-only (D-20) and computed live from completed ride snapshots. Marketplace revenue lines appear once those services launch.</div>
+      <div class="card-head"><h3>Driver Payouts</h3></div>
+      <div class="payout-list">
+        ${fin.driverPayouts.length ? fin.driverPayouts.map(p => `
+          <div class="qa-row"><div class="qr-ic">${I.bike}</div><div style="flex:1"><div class="cell-name" style="font-size:12.5px">${esc(p.name)}</div><div class="cell-id">${esc(p.driverId.slice(0, 12))}…</div></div><b style="font-size:12.5px">${money(p.amount)}</b></div>`).join('')
+        : '<div class="muted" style="padding:12px">No payouts recorded yet</div>'}
+      </div>
     </div>`;
 
-  const txnRows = data.transactions.map(t => `
+  const txnRows = fin.transactions.map(t => `
     <tr>
       <td><b title="${esc(t.rideId)}">${esc(t.rideId.slice(0, 8))}…</b></td>
       <td><span class="type-cell">${t.serviceType === 'courier' ? I.box : I.car}${esc(t.serviceType)}</span></td>
@@ -1553,168 +1906,18 @@ function vFinance(data) {
     </tr>`).join('');
 
   const txnTable = `
-    <div class="card">
+    <div class="card" style="margin-top:16px">
       <div class="card-head"><h3>Recent Transactions</h3><span class="muted" style="font-size:11.5px">completed rides</span></div>
-      ${data.transactions.length ? `<table>
+      ${fin.transactions.length ? `<table>
         <thead><tr><th>Ride ID</th><th>Type</th><th>Passenger</th><th>Driver</th><th>Amount</th><th>Fee</th><th>Payout</th><th>Method</th><th>Date</th></tr></thead>
         <tbody>${txnRows}</tbody>
       </table>` : emptyBlock('No transactions yet', 'Completed rides with fares will appear here.')}
     </div>`;
 
-  shell('<h1>Finance Management</h1><p>Track revenue, commissions, transactions and payouts</p>', '', 'finance',
+  shell('<h1>Revenue</h1><p>Revenue across all verticals — rides, logistics, rentals and services</p>', '', 'revenue',
     heroPhoto('hero-finance.png') + stats +
-    `<div class="grid-2" style="grid-template-columns:1.7fr 1fr"><div>${revenueChart}${txnTable}</div><div>${breakdown}</div></div>`);
+    `<div class="grid-2" style="grid-template-columns:1.7fr 1fr"><div>${revenueChart}${bookingsChart}${txnTable}</div><div>${side}</div></div>`);
 }
-
-/* ---------- DISPUTES ---------- */
-const DISPUTE_TABS = [['all', 'All'], ['OPEN', 'Open'], ['RESOLVED', 'Resolved'], ['DISMISSED', 'Dismissed']];
-const DISPUTE_PILL = { OPEN: 'open', RESOLVED: 'resolved', DISMISSED: 'inactive' };
-
-function vDisputes(data) {
-  const s = data.stats;
-  const stats = `<div class="stats">
-    ${statCard(I.headset, 'iw-orange', 'Total Disputes', fmtNum(s.total))}
-    ${statCard(I.flag, 'iw-orange', 'Open', fmtNum(s.open))}
-    ${statCard(I.check, 'iw-green', 'Resolved', fmtNum(s.resolved))}
-    ${statCard(I.x, 'iw-red', 'Dismissed', fmtNum(s.dismissed))}
-  </div>`;
-
-  const tabs = `<div class="tabs" style="margin-bottom:0">${DISPUTE_TABS.map(([v, l]) => `<button class="tab ${data.tab === v ? 'active' : ''}" data-dispute-tab="${v}">${l}</button>`).join('')}</div>`;
-  const search = `
-    <form class="search-row" id="dispute-search">
-      <div class="search-box">${I.search}<input id="dispute-q" placeholder="Search by dispute ID, ride ID or reporter..." value="${esc(data.q || '')}"></div>
-      <button class="filter-btn" type="submit">${I.search}</button>
-    </form>`;
-
-  const rows = data.items.map(d => `
-    <tr data-disp="${esc(d.disputeId)}" style="cursor:pointer">
-      <td><b title="${esc(d.disputeId)}">${esc(d.disputeId.slice(0, 12))}${d.disputeId.length > 12 ? '…' : ''}</b></td>
-      <td><div class="cell-name" style="font-size:12.5px;max-width:220px">${esc(d.subject || '—')}</div></td>
-      <td><span class="cell-name" style="font-size:12.5px">${esc(d.reporter)}</span></td>
-      <td class="muted">${esc(d.category || '—')}</td>
-      <td class="muted" style="font-size:12px">${d.rideId ? esc(d.rideId.slice(0, 8)) + '…' : '—'}</td>
-      <td>${pill(DISPUTE_PILL[d.status] || 'open', d.status)}</td>
-      <td class="muted" style="font-size:11.5px">${d.createdAt ? timeAgo(d.createdAt) : '—'}</td>
-    </tr>`).join('');
-
-  const table = `<div>
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;gap:10px;flex-wrap:wrap">${tabs}</div>
-    ${search}
-    <div class="card">
-      ${data.items.length ? `<table>
-        <thead><tr><th>Dispute ID</th><th>Subject</th><th>Reporter</th><th>Category</th><th>Ride</th><th>Status</th><th>Filed</th></tr></thead>
-        <tbody>${rows}</tbody>
-      </table>` : emptyBlock('No disputes found', data.tab === 'OPEN' || data.tab === 'all' ? 'The open queue is empty — new disputes filed from the app will appear here.' : 'Try a different filter.')}
-    </div>
-  </div>`;
-
-  shell('<h1>Disputes & Support Management</h1><p>Handle user disputes, complaints and support requests</p>', '', 'disputes',
-    heroPhoto('hero-disputes.png') + stats +
-    `<div class="list-detail">${table}<div class="card detail-panel" id="dispute-detail"><div class="muted" style="padding:20px;text-align:center">Select a dispute to review</div></div></div>`);
-}
-
-function disputeDetailPanel(d) {
-  const p = (x, label, icon) => x
-    ? `<div class="tmeta-row">${icon}<span>${label}: <b>${esc(x.name)}</b> <span class="cell-id">${esc(x.uid.slice(0, 10))}…</span></span></div>`
-    : '';
-  return `
-    <button class="dp-close" data-nav-hide="dp">${I.x}</button>
-    <div class="act-title" style="font-size:15px;margin-bottom:8px">Dispute Details</div>
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
-      <b>${esc(d.disputeId.slice(0, 14))}${d.disputeId.length > 14 ? '…' : ''}</b>${pill(DISPUTE_PILL[d.status] || 'open', d.status)}
-    </div>
-    <div class="tmeta">
-      ${p(d.reporter, 'Reporter', I.user)}
-      ${p(d.against, 'Against', I.car)}
-      <div class="tmeta-row">${I.flag}<span>Category: <b>${esc(d.category || '—')}</b></span></div>
-      ${d.ride ? `<div class="tmeta-row">${I.car}<span>Ride: <b>${esc(String(d.ride.rideId).slice(0, 8))}…</b> (${esc(String(d.ride.state))})</span></div>` : ''}
-      <div class="tmeta-row">${I.cal}<span>Filed: <b>${d.createdAt ? timeAgo(d.createdAt) : '—'}</b></span></div>
-    </div>
-    <div class="ii-label" style="margin-bottom:4px">Subject</div>
-    <div style="font-size:13px;font-weight:700;margin-bottom:10px">${esc(d.subject || '—')}</div>
-    <div class="ii-label" style="margin-bottom:4px">Description</div>
-    <div class="desc-block" style="margin-bottom:12px">${esc(d.description || 'No description provided.')}</div>
-    ${d.resolution ? `
-      <div class="ii-label" style="margin-bottom:4px">Resolution</div>
-      <div class="desc-block" style="margin-bottom:12px">${esc(d.resolutionNote || '')}<div class="cell-id" style="margin-top:6px">${esc(d.resolution)} · ${d.resolvedAt ? timeAgo(d.resolvedAt) : ''}</div></div>` : ''}
-    <div style="height:14px"></div>
-    ${d.status === 'OPEN' ? `
-    <div class="dp-actions">
-      <button class="btn btn-outline" data-dresolve="${esc(d.disputeId)}" data-res="dismissed">Dismiss</button>
-      <button class="btn btn-primary" data-dresolve="${esc(d.disputeId)}" data-res="resolved">${I.check} Resolve</button>
-    </div>` : ''}`;
-}
-
-/* ---------- REPORTS ---------- */
-function vReports(data) {
-  const s = data.stats;
-  const stats = `<div class="stats s5">
-    ${statCard(I.car, 'iw-orange', 'Total Bookings', fmtNum(s.totalBookings), `${s.revenueDeltaPct >= 0 ? '+' : ''}${s.revenueDeltaPct}%`)}
-    ${statCard(I.user, 'iw-orange', 'Active Users', fmtNum(s.activeUsers))}
-    ${statCard(I.coins, 'iw-orange', 'Total Revenue', `Rs ${fmtNum(Math.round(s.totalRevenue))}`)}
-    ${statCard(I.percent, 'iw-orange', 'Platform Commission', `Rs ${fmtNum(Math.round(s.platformCommission))}`)}
-    ${statCard(I.check, 'iw-green', 'Completion Rate', `${s.completionRate}%`)}
-  </div>`;
-
-  const mkPts = (series, key) => {
-    const maxV = Math.max(...series.map(p => p[key]), 1);
-    return {
-      pts: series.map((p, i) => [42 + i * ((560 - 60) / Math.max(series.length - 1, 1)), Math.round(140 - (p[key] / maxV) * 110)]),
-      yLabels: [maxV, Math.ceil(maxV * 0.75), Math.ceil(maxV / 2), Math.ceil(maxV * 0.25), 0].map(v => v >= 1000 ? `${(v / 1000).toFixed(1)}K` : String(v)),
-      labels: series.filter((_, i) => i % 4 === 0).map(p => p.day.slice(5)),
-    };
-  };
-  const bk = mkPts(data.bookingsSeries, 'count');
-  const rv = mkPts(data.revenueSeries, 'revenue');
-
-  const left = `
-    <div class="card mb">
-      <div class="card-head"><h3>Bookings Trend</h3></div>
-      <div class="chart-body">${areaChart({ id: 'bk', pts: bk.pts, labels: bk.labels, yLabels: bk.yLabels, width: 560, height: 170 })}</div>
-    </div>
-    <div class="card">
-      <div class="card-head"><h3>Revenue Trend</h3></div>
-      <div class="chart-body">${areaChart({ id: 'rv', pts: rv.pts, labels: rv.labels, yLabels: rv.yLabels, width: 560, height: 170, color: '#16a34a' })}</div>
-    </div>`;
-
-  const DONUT_COLORS = ['#f97316', '#fb923c', '#fdba74', '#ffedd5', '#9a8f82'];
-  const bSegs = (data.serviceBreakdown || []).map((b, i) => ({ name: b.name, pct: b.pct, color: DONUT_COLORS[i % DONUT_COLORS.length] }));
-  const mid = `
-    <div class="card mb">
-      <div class="card-head"><h3>Bookings by Service</h3></div>
-      <div class="donut-wrap">
-        ${bSegs.length ? donut(bSegs, fmtNum(s.totalBookings), 'Total') : '<div class="muted" style="padding:20px">No bookings in window</div>'}
-        <div class="legend">${bSegs.map(x => `<div class="legend-item"><span class="legend-dot" style="background:${x.color}"></span>${esc(x.name)}<span class="lv">${x.pct}%</span></div>`).join('')}</div>
-      </div>
-    </div>
-    <div class="card">
-      <div class="card-head"><h3>Key Insights</h3></div>
-      <div style="padding:4px 20px 18px">
-        ${(data.insights || []).map(x => `
-          <div class="insight-row"><div class="insight-ic" style="background:var(--orange-light);color:var(--orange)">${x.tone === 'down' ? I.x : I.trend}</div><div><div class="insight-txt">${esc(x.text)}</div><div class="insight-sub">${esc(x.sub || '')}</div></div></div>`).join('')}
-      </div>
-    </div>`;
-
-  const REPORT_LABELS = {
-    'driver-performance': 'Driver Performance',
-    'city-activity': 'City Activity',
-    'cancellation-analysis': 'Cancellation Report',
-  };
-  const right = `
-    <div class="card">
-      <div class="card-head"><h3>Quick Reports</h3></div>
-      <div class="qa-list">
-        ${(data.reports || []).map(r => `
-          <div class="qa-row" data-report="${esc(r)}" style="cursor:pointer"><div class="qr-ic">${I.doc2}</div>${REPORT_LABELS[r] || esc(r)}${I.download.replace('<svg', '<svg class="chev-right"')}</div>`).join('')}
-      </div>
-      <div class="desc-block" style="margin:0 20px 16px">Downloads the report as JSON for the last 30 days.</div>
-    </div>`;
-
-  shell('<h1>Reports & Analytics</h1><p>Business insights, performance reports and platform analytics</p>', '', 'reports',
-    heroPhoto('hero-reports.png') + stats +
-    `<div style="display:grid;grid-template-columns:1.5fr 1fr 0.9fr;gap:16px;align-items:start"><div>${left}</div><div>${mid}</div><div>${right}</div></div>`);
-}
-
 /* ---------- SETTINGS ---------- */
 const ROLE_LABEL = {
   super_admin: ['Super Admin', 'role-super'],
@@ -1777,8 +1980,44 @@ function opModal(op, errMsg, notice) {
     </form>`;
 }
 
-function vSettings(ops) {
+function vSettings(ops, tab = 'general', data = {}) {
   const me = OraApi.operator();
+  const TABS = [
+    ['general', 'General'],
+    ['admins', 'Admins & Roles'],
+    ['permissions', 'Permissions'],
+    ['logs', 'Access Logs'],
+    ['security', 'Security'],
+    ['notifications', 'Notifications'],
+  ];
+  const tabs = `<div class="stab-bar">${TABS.map(([v, l]) => `<button class="tab ${tab === v ? 'active' : ''}" data-nav="settings/${v}">${l}</button>`).join('')}</div>`;
+
+  /* ---- General: real platform configuration, honestly sourced. ---- */
+  const wc = data.walletConfig || null;
+  const feeRow = (label, pts) => `
+    <div class="p-line">${I.coins}<span class="lbl" style="min-width:170px">${esc(label)}</span><span><b>${pts == null ? '—' : esc(pts) + ' pts'}</b></span></div>`;
+  const general = `
+    <div class="card mb">
+      <div class="card-head"><div><h3>Platform Configuration</h3><div class="small muted" style="margin-top:4px">Live values loaded from the backend — edit fees in Pricing &amp; Fees</div></div></div>
+      <div class="info-grid" style="padding:10px 20px 4px">
+        <div class="info-item"><div class="ii-ic">${I.gear}</div><div><div class="ii-label">Backend</div><div class="ii-value">${esc((window.ORA_ADMIN_CONFIG && window.ORA_ADMIN_CONFIG.apiBase) || 'http://127.0.0.1:8080')}</div></div></div>
+        <div class="info-item"><div class="ii-ic">${I.shield}</div><div><div class="ii-label">Auth mode</div><div class="ii-value">Firebase (local emulator suite)</div></div></div>
+        <div class="info-item"><div class="ii-ic">${I.users}</div><div><div class="ii-label">Signed in as</div><div class="ii-value">${esc(me?.email || me?.uid || '—')} (${esc(me?.role || '—')})</div></div></div>
+      </div>
+    </div>
+    <div class="card mb">
+      <div class="card-head"><div><h3>Marketplace Fees</h3><div class="small muted" style="margin-top:4px">Current wallet fee configuration — charged on listing publish and edit</div></div><button class="view-all" data-nav="pricing">Edit in Pricing &amp; Fees</button></div>
+      <div class="profile-lines" style="padding:6px 20px 16px">
+        ${wc == null
+          ? '<div class="muted" style="padding:8px 0;font-size:13px">Wallet configuration could not be loaded.</div>'
+          : feeRow('Rental listing publish/edit fee', wc.rentalListingFeePoints) +
+            feeRow('Services listing publish/edit fee', wc.serviceListingFeePoints) +
+            `<div class="p-line">${I.coins}<span class="lbl" style="min-width:170px">Point value</span><span><b>${wc.minorPerPoint == null ? '—' : 'Rs ' + (wc.minorPerPoint / 100)}</b></span></div>` +
+            `<div class="muted" style="font-size:12px;padding-top:6px">Rental and Services fees are independent module configuration — changing one never affects the other.</div>`}
+      </div>
+    </div>`;
+
+  /* ---- Admins & Roles: the real operators management (unchanged behavior). ---- */
   const opRows = (ops || []).map(o => {
     const isSelf = me && o.uid === me.uid;
     const ini = (o.displayName || o.email || 'A').trim()[0].toUpperCase();
@@ -1791,24 +2030,9 @@ function vSettings(ops) {
       <td>${isSelf ? '<span class="muted" style="font-size:11px">—</span>' : `<button class="icon-btn edit" data-op-edit="${esc(o.uid)}">${I.edit}</button><button class="icon-btn danger" data-op-disable="${esc(o.uid)}">${I.trash}</button>`}</td>
     </tr>`;
   }).join('');
-  const left = `
-    <div class="card mb">
-      <div class="card-head"><div><h3>General Settings</h3><div class="small muted" style="margin-top:4px">Basic platform configuration and information</div></div><button class="btn btn-primary">${I.check} Save Changes</button></div>
-      <div class="form-grid" style="padding:6px 20px 20px">
-        <div class="form-row" style="grid-template-columns:1fr 1fr 1fr">
-          <div class="form-field"><label>Platform Name <span class="req">*</span></label><input value="ORA"></div>
-          <div class="form-field"><label>Support Email <span class="req">*</span></label><input value="support@ora.com"></div>
-          <div class="form-field"><label>Support Phone</label><input value="+92 300 1234567"></div>
-        </div>
-        <div class="form-row" style="grid-template-columns:1fr 1fr 1fr">
-          <div class="form-field"><label>Default Currency</label><div class="select-wrap"><select><option>PKR (Rs)</option></select></div></div>
-          <div class="form-field"><label>Timezone</label><div class="select-wrap"><select><option>Asia/Karachi (GMT+5)</option></select></div></div>
-          <div class="form-field"><label>Platform Status</label><div class="toggle-row" style="padding-top:8px"><div class="toggle"></div><span class="toggle-label" style="color:var(--green)">Live</span></div></div>
-        </div>
-      </div>
-    </div>
+  const admins = `
     <div class="card">
-      <div class="card-head"><div><h3>Admin Users</h3><div class="small muted" style="margin-top:4px">Manage admin operators and their roles</div></div><button class="btn btn-add" data-op-add style="background:transparent;color:var(--orange);border:1.5px solid #f0c9a6;box-shadow:none">${I.plus} Add Admin</button></div>
+      <div class="card-head"><div><h3>Admin Users</h3><div class="small muted" style="margin-top:4px">Manage admin operators and their roles — every mutation is audited</div></div><button class="btn btn-add" data-op-add style="background:transparent;color:var(--orange);border:1.5px solid #f0c9a6;box-shadow:none">${I.plus} Add Admin</button></div>
       ${(ops || []).length === 0
         ? emptyBlock('No admin operators', 'Add the first operator to grant admin access.')
         : `<table>
@@ -1817,36 +2041,97 @@ function vSettings(ops) {
       </table>`}
     </div>`;
 
-  const right = `
+  /* ---- Permissions: real RBAC matrix from /v1/admin/meta. ---- */
+  const rolesMeta = data.rolesMeta || [];
+  const allPerms = [...new Set(rolesMeta.flatMap(r => r.defaultPermissions))].sort();
+  const myPerms = new Set(me?.permissions || []);
+  const permMatrix = rolesMeta.length === 0
+    ? '<div class="muted" style="padding:14px 4px;font-size:13px">Role metadata could not be loaded.</div>'
+    : `<div style="overflow-x:auto"><table>
+        <thead><tr><th>Permission</th>${rolesMeta.map(r => `<th style="text-align:center">${esc(r.role)}</th>`).join('')}<th style="text-align:center">You</th></tr></thead>
+        <tbody>${allPerms.map(perm => `<tr>
+          <td style="font-size:12.5px"><code>${esc(perm)}</code></td>
+          ${rolesMeta.map(r => `<td style="text-align:center">${r.defaultPermissions.includes(perm) ? '<span style="color:#15803d">✓</span>' : '<span class="muted">—</span>'}</td>`).join('')}
+          <td style="text-align:center">${myPerms.has(perm) ? '<span style="color:#15803d;font-weight:700">✓</span>' : '<span class="muted">—</span>'}</td>
+        </tr>`).join('')}</tbody>
+      </table></div>`;
+  const permissions = `
+    <div class="card">
+      <div class="card-head"><div><h3>Roles &amp; Permissions</h3><div class="small muted" style="margin-top:4px">Enforced server-side on every admin endpoint — read-only reference</div></div></div>
+      ${permMatrix}
+    </div>`;
+
+  /* ---- Access Logs: the real audit trail. ---- */
+  const auditItems = data.auditItems;
+  const logsInner = auditItems == null
+    ? `<form class="search-row" id="audit-filter" style="padding:0 20px 12px">
+        <div class="search-box">${I.search}<input id="audit-target" placeholder="Filter by target ID (listing, vendor, user…)"></div>
+          <button class="filter-btn" type="button" data-audit-load>${I.refresh || ''} Load recent</button>
+      </form>
+      <div class="muted" style="padding:6px 20px 16px;font-size:13px">Load the append-only admin action log — every approval, suspension, config change and operator mutation, with actor and reason.</div>`
+    : auditItems.length === 0
+      ? `<form class="search-row" id="audit-filter" style="padding:0 20px 12px">
+        <div class="search-box">${I.search}<input id="audit-target" placeholder="Filter by target ID (listing, vendor, user…)" value="${esc(data.auditTarget || '')}"></div>
+        </form>` + emptyBlock('No audit entries', 'Admin actions appear here as they happen.')
+      : `<form class="search-row" id="audit-filter" style="padding:0 20px 12px">
+        <div class="search-box">${I.search}<input id="audit-target" placeholder="Filter by target ID (listing, vendor, user…)" value="${esc(data.auditTarget || '')}"></div>
+        </form>
+      <table><thead><tr><th>Action</th><th>Target</th><th>Actor</th><th>Reason</th><th>When</th></tr></thead>
+      <tbody>${auditItems.map(a => `<tr>
+        <td style="font-size:12.5px"><code>${esc(a.action || '')}</code></td>
+        <td class="muted" style="font-size:12px">${esc(a.targetType || '')}<br><span style="font-size:11px">${esc((a.targetId || '').slice(0, 20))}${(a.targetId || '').length > 20 ? '…' : ''}</span></td>
+        <td class="muted" style="font-size:12px">${esc((a.adminUid || '').slice(0, 10))}…<br><span style="font-size:11px">${esc(a.adminRole || '')}</span></td>
+        <td class="muted" style="font-size:12px;max-width:220px">${esc(a.reason || '—')}</td>
+        <td class="muted" style="font-size:12px">${a.createdAt ? timeAgo(a.createdAt) : '—'}</td>
+      </tr>`).join('')}</tbody></table>`;
+  const logs = `
+    <div class="card">
+      <div class="card-head"><div><h3>Access Logs</h3><div class="small muted" style="margin-top:4px">Append-only audit trail — entries cannot be edited or deleted</div></div></div>
+      ${logsInner}
+    </div>`;
+
+  /* ---- Security: real password change + session info. ---- */
+  const security = `
     <div class="card mb">
-      <div class="card-head"><div><h3>Platform Status</h3><div class="small muted" style="margin-top:4px">Control overall platform availability</div></div></div>
-      <div style="display:flex;align-items:center;gap:12px;padding:6px 20px 18px;flex-wrap:wrap">
-        <span class="live-pill">${I.check} Platform is Live<br><span style="font-size:10.5px;font-weight:500">All services are operational</span></span>
-        <button class="maint-btn">${I.pause} Maintenance Mode</button>
-      </div>
-    </div>
-    <div class="card mb">
-      <div class="card-head"><h3>Quick Configuration</h3></div>
-      <div style="padding:4px 20px 14px">
-        ${[[I.car,'Rides',true],[I.box,'Logistics',true],[I.home2,'Rental',true],[I.wrench,'Services',true],[I.coins,'Payments (V1: Read-Only)',false]].map(([ic,n,on]) => `
-          <div class="feature-row"><span class="fl-name">${ic}${n}</span><div class="toggle ${on?'':'off'}"></div><span class="feature-state ${on?'':'off'}">${on?'Enabled':'Disabled'}</span>${!on ? I.info.replace('<svg','<svg style="width:13px;height:13px;color:#b3a596"') : ''}</div>`).join('')}
-      </div>
+      <div class="card-head"><div><h3>Change Password</h3><div class="small muted" style="margin-top:4px">Updates your Firebase admin credential immediately</div></div></div>
+      <form id="pw-change-form" style="padding:8px 20px 18px;max-width:420px">
+        <div class="form-field" style="margin-bottom:12px"><label>New password <span class="req">*</span></label><input id="pw-new" type="password" minlength="8" required autocomplete="new-password" placeholder="At least 8 characters"></div>
+        <div class="form-field" style="margin-bottom:14px"><label>Confirm new password <span class="req">*</span></label><input id="pw-confirm" type="password" minlength="8" required autocomplete="new-password"></div>
+        <div id="pw-msg"></div>
+        <button class="btn btn-primary" type="submit">${I.check} Update Password</button>
+      </form>
     </div>
     <div class="card">
-      <div class="card-head"><h3>Security & Access</h3></div>
-      <div class="qa-list">
-        <div class="qa-row"><div class="qr-ic">${I.lock}</div>Change Password${I.chevR.replace('<svg','<svg class="chev-right"')}</div>
-        <div class="qa-row"><div class="qr-ic">${I.shield}</div>Two-Factor Authentication (2FA)<span class="feature-state" style="margin-left:auto">${pill('active','Enabled')}</span></div>
-        <div class="qa-row"><div class="qr-ic">${I.users}</div>Login Activity & Sessions${I.chevR.replace('<svg','<svg class="chev-right"')}</div>
-        <div class="qa-row"><div class="qr-ic">${I.activity}</div>Access Logs (Admin Actions)${I.chevR.replace('<svg','<svg class="chev-right"')}</div>
+      <div class="card-head"><h3>Session</h3></div>
+      <div class="profile-lines" style="padding:6px 20px 16px">
+        <div class="p-line">${I.user}<span>${esc(me?.email || '—')}</span></div>
+        <div class="p-line">${I.shield}<span>${esc(me?.role || '—')} — ${(me?.permissions || []).length} permissions</span></div>
+        <div class="p-line">${I.clock}<span>Session tokens expire hourly and refresh automatically while signed in</span></div>
       </div>
     </div>`;
 
-  const tabs = `<div class="stab-bar">${['General','Admins & Roles','Permissions','Platform Config','Notifications','Security','Integrations'].map((t,i)=>`<button class="tab ${i===0?'active':''}">${t}</button>`).join('')}</div>`;
+  /* ---- Notifications: full-page real notification stream. ---- */
+  const notifs = data.notifications;
+  const notifRows = (notifs || []).map(n => `
+    <tr${n.read ? '' : ' style="background:#fff7ed"'}>
+      <td style="font-size:12.5px"><b>${esc(n.title || n.type || '')}</b>${n.read ? '' : ' <span class="pill pending" style="font-size:10px">new</span>'}</td>
+      <td class="muted" style="font-size:12px">${esc(n.module || '—')}</td>
+      <td>${notifNavFor(n) ? `<button class="btn btn-review" data-notif-nav="${esc(notifNavFor(n))}">Open</button>` : '<span class="muted" style="font-size:12px">—</span>'}</td>
+      <td class="muted" style="font-size:12px">${n.createdAt ? timeAgo(n.createdAt) : '—'}</td>
+    </tr>`).join('');
+  const notifications = `
+    <div class="card">
+      <div class="card-head"><div><h3>Notifications</h3><div class="small muted" style="margin-top:4px">New listings, pending edits and review events across modules</div></div><button class="view-all" data-notif-readall>Mark all read</button></div>
+      ${notifs == null
+        ? '<div class="muted" style="padding:14px 4px;font-size:13px">Loading…</div>'
+        : notifs.length === 0
+          ? emptyBlock('No notifications', 'New listings and pending edits notify here.')
+          : `<table><thead><tr><th>Event</th><th>Module</th><th>Open</th><th>When</th></tr></thead><tbody>${notifRows}</tbody></table>`}
+    </div>`;
 
-  shell('<h1>Settings & Admin Management</h1><p>Manage platform settings, admin users, roles, permissions and security</p>', '', 'settings',
-    heroPhoto('hero-settings.png') + tabs +
-    `<div class="settings-grid"><div>${left}</div><div>${right}</div></div>`);
+  const body = { general, admins, permissions, logs, security, notifications }[tab] || general;
+  shell('<h1>Settings &amp; Admin Management</h1><p>Platform configuration, admin users, permissions, audit trail and security</p>', '', 'settings',
+    heroPhoto('hero-settings.png') + tabs + body);
 }
 
 /* ---------- LOGIN (D-24 email/password — UI only, not connected) ---------- */
@@ -1927,9 +2212,9 @@ function render() {
     if (page === 'dashboard' || !page) return loadDashboard();
     else if (page === 'drivers' && parts[1]) return loadDriverReview(parts[1]);
     else if (page === 'drivers') return loadDrivers();
+    else if (page === 'vendors' && parts[1] === 'pending') return loadVendors('pending');
     else if (page === 'vendors' && parts[1]) return loadVendorDetail(parts[1]);
     else if (page === 'vendors') return loadVendors();
-    else if (page === 'users') return loadUsers();
     else if (page === 'rides') return loadRides();
     else if (page === 'logistics') vLogistics();
     else if (page === 'rental' && parts[1]) return loadRentalListingDetail(parts[1]);
@@ -1937,13 +2222,11 @@ function render() {
     // rental-bookings routes intentionally hidden — contact-only marketplace.
     // Historical booking records and backend endpoints are preserved; the
     // loaders below remain for potential re-enablement.
-    else if (page === 'services') vServices();
-    else if (page === 'categories') vCategories();
+    else if (page === 'services' && parts[1]) return loadServiceListingDetail(parts[1]);
+    else if (page === 'services') return loadServiceListings();
     else if (page === 'pricing') return loadPricing();
-    else if (page === 'finance') return loadFinance();
-    else if (page === 'disputes') return loadDisputes();
-    else if (page === 'reports') return loadReports();
-    else if (page === 'settings') return loadSettings();
+    else if (page === 'revenue') return loadRevenue();
+    else if (page === 'settings') return loadSettings(parts[1] || 'general');
     else return loadDashboard();
   }, 280);
 }
@@ -2004,7 +2287,7 @@ async function loadDriverExtras(id) {
     const rs = d.ratings ?? [];
     ratingsEl.innerHTML = rs.length === 0
       ? '<div class="muted" style="padding:14px">No ratings received yet.</div>'
-      : `<div style="padding:6px 0 10px;font-size:13px">Average: <strong>${d.averageStars ?? '—'} ★</strong> across ${rs.length} rating${rs.length === 1 ? '' : 's'}</div>` +
+      : `<div style="padding:6px 0 10px;font-size:13px">Average: <strong>${esc(d.averageStars ?? '—')} ★</strong> across ${rs.length} rating${rs.length === 1 ? '' : 's'}</div>` +
         rs.map(r => `<div class="p-line">${I.star}<span>${r.stars ?? '—'} ★ · ride ${esc((r.rideId || '').slice(0, 8))}… · ${r.createdAt ? timeAgo(r.createdAt) : '—'}</span></div>`).join('');
   }
 }
@@ -2042,14 +2325,14 @@ function dActionModal(id, action, errMsg) {
   const m = DACTION_META[action];
   const ver = CURRENT_DRIVER?.applicationVersion ?? 1;
   return `
-    <div class="modal-head"><h3>${m.title}</h3><button class="modal-x" data-modal-close>${I.x}</button></div>
+    <div class="modal-head"><h3>${esc(m.title)}</h3><button class="modal-x" data-modal-close>${I.x}</button></div>
     <p style="font-size:13.5px;margin-bottom:14px">${esc(m.text)}</p>
     ${errMsg ? `<div class="login-error">${esc(errMsg)}</div>` : ''}
     <form id="daction-form" data-did="${esc(id)}" data-action="${esc(action)}" data-ver="${ver}">
       ${m.needsText ? `<div class="form-field" style="margin-bottom:14px"><label>${esc(m.needsText)} <span class="req">*</span></label><textarea id="daction-text" rows="3" required style="width:100%;font:inherit;font-size:13px;padding:9px 12px;border:1.5px solid #f0dcc8;border-radius:10px;background:#fffdf9"></textarea></div>` : ''}
       <div style="display:flex;gap:10px;justify-content:flex-end">
         <button type="button" class="btn" data-modal-close>Cancel</button>
-        <button type="submit" class="btn ${m.cls}">${m.verb}</button>
+        <button type="submit" class="btn ${esc(m.cls)}">${esc(m.verb)}</button>
       </div>
     </form>`;
 }
@@ -2091,6 +2374,7 @@ async function loadVendors(filter = VENDOR_FILTER, q = VENDOR_QUERY, kind = VEND
 
 async function loadVendorDetail(id) {
   try {
+    await ensureServicesCatalogue();
     const res = await OraApi.apiFetch(`/v1/admin/vendors/${id}`);
     CURRENT_VENDOR = res.data;
     vVendorDetail(id, res.data);
@@ -2125,7 +2409,8 @@ async function loadRentalListings(filter = RENTAL_FILTER, q = RENTAL_QUERY, city
   RENTAL_FILTER = filter; RENTAL_QUERY = q; RENTAL_CITY = city;
   try {
     const params = new URLSearchParams();
-    if (filter && filter !== 'all') params.set('status', filter);
+    if (filter === 'pending_edit') params.set('pendingEdit', 'true');
+    else if (filter && filter !== 'all') params.set('status', filter);
     if (city) params.set('city', city);
     if (q) params.set('q', q);
     params.set('limit', '50');
@@ -2185,6 +2470,92 @@ async function loadRentalBookingDetail(id) {
   }
 }
 
+/** Services — listings moderation + category access. */
+let SERVICE_FILTER = 'all';
+let SERVICE_QUERY = '';
+let SERVICE_CITY = '';
+let SERVICE_CAT = '';
+let SERVICE_SUBCAT = '';
+let SERVICES_CATALOGUE = null;
+let CURRENT_SERVICE_LISTING = null;
+
+/** Readable category/subcategory labels — raw ids like 'pest_control' are
+ *  meaningless in review tables; the catalogue is already cached
+ *  module-level by loadServiceListings. */
+async function ensureServicesCatalogue() {
+  if (SERVICES_CATALOGUE) return;
+  SERVICES_CATALOGUE = await OraApi.apiFetch('/v1/marketplace/services/catalogue')
+    .then(r => r.data?.categories ?? [])
+    .catch(() => []);
+}
+
+function svcCatLabel(id) {
+  if (!id) return '—';
+  const c = (SERVICES_CATALOGUE || []).find(x => x.id === id);
+  return c?.name || id;
+}
+function svcSubcatLabel(catId, subId) {
+  if (!subId) return '';
+  const c = (SERVICES_CATALOGUE || []).find(x => x.id === catId);
+  const subs = c?.types || c?.subcategories || [];
+  return subs.find(t => t.id === subId)?.name || subId;
+}
+
+async function loadServiceListings(filter = SERVICE_FILTER, q = SERVICE_QUERY, city = SERVICE_CITY, cat = SERVICE_CAT, subcat = SERVICE_SUBCAT) {
+  SERVICE_FILTER = filter; SERVICE_QUERY = q; SERVICE_CITY = city; SERVICE_CAT = cat; SERVICE_SUBCAT = subcat;
+  try {
+    const params = new URLSearchParams();
+    if (filter === 'pending_edit') params.set('pendingEdit', 'true');
+    else if (filter && filter !== 'all') params.set('status', filter);
+    if (q) params.set('q', q);
+    if (city) params.set('city', city);
+    if (cat) params.set('categoryId', cat);
+    if (subcat) params.set('subcategoryId', subcat);
+    params.set('limit', '50');
+    const [listRes, catRes, regRes] = await Promise.all([
+      OraApi.apiFetch(`/v1/admin/services/listings?${params}`),
+      OraApi.apiFetch('/v1/admin/services/category-requests').catch(() => null),
+      OraApi.apiFetch('/v1/admin/vendors?kind=service&status=pending&limit=20').catch(() => null),
+    ]);
+    await ensureServicesCatalogue();
+    vServices({ ...listRes.data, filter, q, city, cat, subcat }, catRes?.data?.items ?? [], SERVICES_CATALOGUE, regRes?.data?.vendors ?? []);
+  } catch (err) {
+    vError('services', err?.message);
+  }
+}
+
+async function loadServiceListingDetail(id) {
+  try {
+    await ensureServicesCatalogue();
+    const [res, auditRes] = await Promise.all([
+      OraApi.apiFetch(`/v1/admin/services/listings/${id}`),
+      OraApi.apiFetch(`/v1/admin/audit?targetType=service_listing&targetId=${encodeURIComponent(id)}`).catch(() => null),
+    ]);
+    CURRENT_SERVICE_LISTING = res.data;
+    vServiceListingDetail(id, res.data, auditRes?.data?.items ?? []);
+  } catch (err) {
+    vError('services', err?.message);
+  }
+}
+
+async function submitServiceAction(id, action, expectedVersion, text) {
+  const body = { expectedListingVersion: expectedVersion };
+  if (action === 'reject' || action === 'suspend') body.reason = text;
+  await OraApi.apiFetch(`/v1/admin/services/listings/${id}/${action}`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+}
+
+async function submitCatReqAction(requestId, action, version, reason) {
+  const body = { expectedVersion: version };
+  if (reason) body.reason = reason;
+  await OraApi.apiFetch(`/v1/admin/services/category-requests/${requestId}/${action}`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+}
+
 /** Users — real directory + lifecycle actions. */
 let USER_TAB = 'all';
 let USER_QUERY = '';
@@ -2236,7 +2607,7 @@ const UACTION_ENDPOINT = { suspend: 'suspend', reactivate: 'reactivate', ban: 'b
 function uActionModal(uid, action, errMsg) {
   const m = UACTION_META[action];
   return `
-    <div class="modal-head"><h3>${m.title}</h3><button class="modal-x" data-modal-close>${I.x}</button></div>
+    <div class="modal-head"><h3>${esc(m.title)}</h3><button class="modal-x" data-modal-close>${I.x}</button></div>
     <p style="font-size:13.5px;margin-bottom:14px">${esc(m.text)}</p>
     ${errMsg ? `<div class="login-error">${esc(errMsg)}</div>` : ''}
     <form id="uaction-form" data-uid="${esc(uid)}" data-action="${esc(action)}">
@@ -2245,7 +2616,7 @@ function uActionModal(uid, action, errMsg) {
       ${action === 'suspend' && CURRENT_USER?.driver ? `<label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-bottom:14px"><input type="checkbox" id="uaction-alsodriver"> Also suspend their driver account</label>` : ''}
       <div style="display:flex;gap:10px;justify-content:flex-end">
         <button type="button" class="btn" data-modal-close>Cancel</button>
-        <button type="submit" class="btn ${m.cls}">${m.verb}</button>
+        <button type="submit" class="btn ${esc(m.cls)}">${esc(m.verb)}</button>
       </div>
     </form>`;
 }
@@ -2332,106 +2703,92 @@ async function submitPricingRule(city, category, body) {
   });
 }
 
-/** Disputes — real queue + resolve. */
-let DISPUTE_TAB = 'all';
-let DISPUTE_QUERY = '';
-async function loadDisputes(tab = DISPUTE_TAB, q = DISPUTE_QUERY) {
-  DISPUTE_TAB = tab;
-  DISPUTE_QUERY = q;
+/** Revenue — merged finance aggregates + bookings trend. */
+async function loadRevenue() {
   try {
-    const params = new URLSearchParams();
-    if (tab !== 'all') params.set('status', tab);
-    if (q) params.set('q', q);
-    params.set('limit', '50');
-    const res = await OraApi.apiFetch(`/v1/admin/disputes?${params}`);
-    vDisputes({ ...res.data, tab, q });
+    const [finRes, repRes] = await Promise.all([
+      OraApi.apiFetch('/v1/admin/finance'),
+      OraApi.apiFetch('/v1/admin/reports/overview').catch(() => null),
+    ]);
+    vRevenue(finRes.data, repRes?.data || null);
   } catch (err) {
-    vError('disputes', err?.message);
-  }
-}
-
-async function loadDisputeDetail(id) {
-  const panel = document.getElementById('dispute-detail');
-  if (panel) {
-    panel.classList.remove('hidden');
-    panel.innerHTML = '<div class="page-load" style="min-height:120px"><div class="spinner"></div></div>';
-  }
-  try {
-    const res = await OraApi.apiFetch(`/v1/admin/disputes/${id}`);
-    const p = document.getElementById('dispute-detail');
-    if (p) { p.classList.remove('hidden'); p.innerHTML = disputeDetailPanel(res.data); }
-  } catch (err) {
-    if (panel) panel.innerHTML = `<div class="muted" style="padding:20px">${esc(err?.message || 'Failed to load dispute.')}</div>`;
-  }
-}
-
-function disputeResolveModal(id, resolution, errMsg) {
-  const verb = resolution === 'resolved' ? 'Resolve' : 'Dismiss';
-  return `
-    <div class="modal-head"><h3>${verb} Dispute</h3><button class="modal-x" data-modal-close>${I.x}</button></div>
-    <p style="font-size:13.5px;margin-bottom:14px">${resolution === 'resolved' ? 'Mark this dispute resolved — the outcome is recorded and parties are notified.' : 'Dismiss without action — the dispute closes as dismissed.'}</p>
-    ${errMsg ? `<div class="login-error">${esc(errMsg)}</div>` : ''}
-    <form id="dresolve-form" data-did="${esc(id)}" data-res="${esc(resolution)}">
-      <div class="form-field" style="margin-bottom:12px"><label>Resolution note <span class="req">*</span></label><textarea id="dresolve-note" rows="3" required style="width:100%;font:inherit;font-size:13px;padding:9px 12px;border:1.5px solid #f0dcc8;border-radius:10px;background:#fffdf9"></textarea></div>
-      <div class="form-field" style="margin-bottom:14px"><label>Action taken (optional)</label><input id="dresolve-action" placeholder="e.g. refund, warning issued" style="width:100%;font:inherit;font-size:13px;padding:9px 12px;border:1.5px solid #f0dcc8;border-radius:10px;background:#fffdf9"></div>
-      <div style="display:flex;gap:10px;justify-content:flex-end">
-        <button type="button" class="btn" data-modal-close>Cancel</button>
-        <button type="submit" class="btn ${resolution === 'resolved' ? 'btn-primary' : 'btn-danger'}">${verb}</button>
-      </div>
-    </form>`;
-}
-
-/** Finance — read-only aggregates (D-20). */
-async function loadFinance() {
-  try {
-    const res = await OraApi.apiFetch('/v1/admin/finance');
-    vFinance(res.data);
-  } catch (err) {
-    vError('finance', err?.message);
-  }
-}
-
-/** Reports — real aggregates + downloadable named reports. */
-async function loadReports() {
-  try {
-    const res = await OraApi.apiFetch('/v1/admin/reports/overview');
-    vReports(res.data);
-  } catch (err) {
-    vError('reports', err?.message);
-  }
-}
-
-async function downloadReport(name) {
-  try {
-    const res = await OraApi.apiFetch(`/v1/admin/reports/${name}`);
-    const blob = new Blob([JSON.stringify(res.data, null, 2)], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `ora-${name}-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(a.href);
-  } catch (err) {
-    alert(err?.message || 'Failed to download report.');
+    vError('revenue', err?.message);
   }
 }
 
 /** Settings — real operator list + role catalog. */
-async function loadSettings() {
+async function loadSettings(tab = 'general', extra = {}) {
   try {
     if (!ROLES_META) {
       const meta = await OraApi.apiFetch('/v1/admin/meta');
       ROLES_META = meta.data.roles;
     }
+    const data = { rolesMeta: ROLES_META, ...extra };
+    if (tab === 'general') {
+      try {
+        const wc = await OraApi.apiFetch('/v1/admin/wallet-config');
+        data.walletConfig = wc.data?.config || wc.data || null;
+      } catch { data.walletConfig = null; }
+    }
+    if (tab === 'notifications') {
+      try {
+        const n = await OraApi.apiFetch('/v1/admin/notifications?limit=100');
+        data.notifications = n.data?.items || n.data?.notifications || [];
+      } catch { data.notifications = []; }
+    }
     const res = await OraApi.apiFetch('/v1/admin/operators');
     OPERATORS = res.data.operators;
-    vSettings(OPERATORS);
+    vSettings(OPERATORS, tab, data);
   } catch (err) {
     vError('settings', err?.message);
   }
 }
 
+/** Load the audit log view inside Settings → Access Logs. */
+async function loadAuditLog(targetId) {
+  try {
+    const params = new URLSearchParams();
+    params.set('limit', '100');
+    if (targetId) params.set('targetId', targetId);
+    const res = await OraApi.apiFetch(`/v1/admin/audit?${params}`);
+    const items = res.data?.items || res.data?.entries || [];
+    vSettings(OPERATORS, 'logs', { rolesMeta: ROLES_META, auditItems: items, auditTarget: targetId || '' });
+  } catch (err) {
+    openModal(`<h3 style="margin:0 0 10px">Access Logs</h3><div class="small" style="color:#b91c1c">${esc(err?.message || 'Failed to load audit log.')}</div><div class="actions"><button class="btn btn-outline" data-close-modal>Close</button></div>`);
+  }
+}
+
 function refreshOps() {
   return OraApi.apiFetch('/v1/admin/operators').then(r => { OPERATORS = r.data.operators; vSettings(OPERATORS); });
+}
+
+/** Password change — real Firebase credential mutation. Success is only
+ * shown after the identity backend confirms; failures surface verbatim. */
+async function submitPasswordChange(btn) {
+  const msg = document.getElementById('pw-msg');
+  const pw = document.getElementById('pw-new')?.value || '';
+  const confirm = document.getElementById('pw-confirm')?.value || '';
+  if (pw.length < 8) {
+    if (msg) msg.innerHTML = '<div class="small" style="color:#b91c1c;margin-bottom:10px">Password must be at least 8 characters.</div>';
+    return;
+  }
+  if (pw !== confirm) {
+    if (msg) msg.innerHTML = '<div class="small" style="color:#b91c1c;margin-bottom:10px">Passwords do not match.</div>';
+    return;
+  }
+  btn.disabled = true;
+  if (msg) msg.innerHTML = '<div class="small muted" style="margin-bottom:10px">Updating…</div>';
+  try {
+    await OraApi.changePassword(pw);
+    if (msg) msg.innerHTML = '<div class="small" style="color:#15803d;margin-bottom:10px">Password updated — your session continues with the new credential.</div>';
+    document.getElementById('pw-new').value = '';
+    document.getElementById('pw-confirm').value = '';
+  } catch (err) {
+    const detail = err?.message || err?.error?.message || 'Password update failed.';
+    if (msg) msg.innerHTML = `<div class="small" style="color:#b91c1c;margin-bottom:10px">${esc(String(detail))}</div>`;
+  } finally {
+    btn.disabled = false;
+  }
 }
 
 async function submitOpCreate(btn) {
@@ -2486,16 +2843,24 @@ async function submitOpDisable(uid) {
   }
 }
 
-/** Dashboard — real data from /v1/admin/dashboard, refreshed every 30s. */
-async function loadDashboard() {
+/** Dashboard — real data from /v1/admin/dashboard + finance/reports, refreshed every 30s. */
+let DASH_DAYS = 30;
+async function loadDashboard(days = DASH_DAYS) {
+  DASH_DAYS = days;
   try {
-    const res = await OraApi.apiFetch('/v1/admin/dashboard');
+    const [dashRes, finRes, repRes] = await Promise.all([
+      OraApi.apiFetch('/v1/admin/dashboard'),
+      OraApi.apiFetch(`/v1/admin/finance?days=${DASH_DAYS}`).catch(() => null),
+      OraApi.apiFetch(`/v1/admin/reports/overview?days=${DASH_DAYS}`).catch(() => null),
+    ]);
     if (location.hash.slice(2).split('?')[0] !== 'dashboard' && location.hash && location.hash !== '#/') return;
-    vDashboard(res.data);
+    const fin = finRes?.data || null;
+    const rep = repRes?.data || null;
+    vDashboard(dashRes.data, fin, rep, DASH_DAYS);
     pollTimer = setInterval(async () => {
       try {
         const fresh = await OraApi.apiFetch('/v1/admin/dashboard');
-        vDashboard(fresh.data);
+        vDashboard(fresh.data, fin, rep, DASH_DAYS);
       } catch { /* keep last good render; next tick retries */ }
     }, 30000);
   } catch (err) {
@@ -2505,6 +2870,27 @@ async function loadDashboard() {
 
 /* Single delegated click handler — survives innerHTML re-renders. */
 document.addEventListener('click', e => {
+  const docPdf = e.target.closest('[data-docpdf]');
+  if (docPdf) {
+    const srcPdf = docPdf.getAttribute('data-pdfsrc') || '';
+    openModal(`<div class="modal-head"><h3>Document (PDF)</h3><button class="modal-x" data-modal-close>${I.x}</button></div><embed src="${srcPdf}" type="application/pdf" style="width:100%;height:70vh;border-radius:10px;background:#fff">`);
+    return;
+  }
+  const docImg = e.target.closest('[data-docimg]');
+  if (docImg) {
+    openModal(`<div class="modal-head"><h3>${esc(docImg.getAttribute('alt') || 'Document')}</h3><button class="modal-x" data-modal-close>${I.x}</button></div><img src="${docImg.getAttribute('src')}" style="max-width:100%;border-radius:10px;display:block">`);
+    return;
+  }
+  const notifNav = e.target.closest('[data-notif-nav]');
+  if (notifNav) {
+    const target = notifNav.dataset.notifNav;
+    closeNotifPanel();
+    location.hash = '#/' + target;
+    return;
+  }
+  if (!e.target.closest('#notif-panel') && !e.target.closest('.bell-btn') && NOTIF_OPEN) {
+    closeNotifPanel();
+  }
   const hide = e.target.closest('[data-nav-hide]');
   if (hide) { const p = hide.closest('.detail-panel'); if (p) p.classList.add('hidden'); return; }
   const det = e.target.closest('[data-detail]');
@@ -2517,7 +2903,10 @@ document.addEventListener('click', e => {
   }
   const rev = e.target.closest('[data-review]');
   if (rev) { location.hash = '#/drivers/' + rev.dataset.review; return; }
+  const dDays = e.target.closest('[data-dash-days]');
+  if (dDays) { loadDashboard(+dDays.dataset.dashDays); return; }
   if (e.target.closest('[data-modal-close]')) { closeModal(); return; }
+  if (e.target.classList && e.target.classList.contains('modal-overlay')) { closeModal(); return; }
   const pwTog = e.target.closest('[data-pw-toggle]');
   if (pwTog) {
     const input = document.getElementById(pwTog.dataset.pwToggle);
@@ -2547,6 +2936,16 @@ document.addEventListener('click', e => {
   }
   const opConf = e.target.closest('[data-op-confirm]');
   if (opConf) { submitOpDisable(opConf.dataset.opConfirm); return; }
+  const auditLoad = e.target.closest('[data-audit-load]');
+  if (auditLoad) { loadAuditLog(document.getElementById('audit-target')?.value.trim()); return; }
+  const notifReadAll = e.target.closest('[data-notif-readall]');
+  if (notifReadAll) {
+    notifReadAll.disabled = true;
+    OraApi.apiFetch('/v1/admin/notifications/read', { method: 'POST', body: '{}' })
+      .then(() => { refreshNotifBadge(); loadSettings('notifications'); })
+      .catch(() => loadSettings('notifications'));
+    return;
+  }
   const dFilter = e.target.closest('[data-driver-filter]');
   if (dFilter) {
     document.getElementById('app').innerHTML = loadingBlock();
@@ -2579,6 +2978,28 @@ document.addEventListener('click', e => {
   if (rlView) { location.hash = '#/rental/' + rlView.dataset.rlisting; return; }
   const rlAct = e.target.closest('[data-rlaction]');
   if (rlAct) { openModal(rlActionModal(rlAct.dataset.lid, rlAct.dataset.rlaction)); return; }
+  const slFilter = e.target.closest('[data-service-filter]');
+  if (slFilter) {
+    document.getElementById('app').innerHTML = loadingBlock();
+    loadServiceListings(slFilter.dataset.serviceFilter, SERVICE_QUERY, SERVICE_CITY, SERVICE_CAT, SERVICE_SUBCAT);
+    return;
+  }
+  const slView = e.target.closest('[data-slisting]');
+  if (slView) { location.hash = '#/services/' + slView.dataset.slisting; return; }
+  const slAct = e.target.closest('[data-slaction]');
+  if (slAct) { openModal(slActionModal(slAct.dataset.lid, slAct.dataset.slaction)); return; }
+  const crApprove = e.target.closest('[data-catreq-approve]');
+  if (crApprove) {
+    crApprove.disabled = true;
+    submitCatReqAction(crApprove.dataset.catreqApprove, 'approve', Number(crApprove.dataset.ver))
+      .then(() => loadServiceListings())
+      .catch(err => { alert(err?.message); crApprove.disabled = false; });
+    return;
+  }
+  const crReject = e.target.closest('[data-catreq-reject]');
+  if (crReject) { openModal(catReqRejectModal(crReject.dataset.catreqReject, Number(crReject.dataset.ver))); return; }
+  const bell = e.target.closest('.bell-btn');
+  if (bell) { toggleNotifPanel(); return; }
   const rbFilter = e.target.closest('[data-rb-filter]');
   if (rbFilter) {
     document.getElementById('app').innerHTML = loadingBlock();
@@ -2625,27 +3046,24 @@ document.addEventListener('click', e => {
     submitPricingRule(city, cat, { active: true }).then(loadPricing).catch(err => alert(err?.message));
     return;
   }
-  const dTab = e.target.closest('[data-dispute-tab]');
-  if (dTab) {
-    document.getElementById('app').innerHTML = loadingBlock();
-    loadDisputes(dTab.dataset.disputeTab, DISPUTE_QUERY);
-    return;
-  }
-  const dView = e.target.closest('[data-disp]');
-  if (dView) { loadDisputeDetail(dView.dataset.disp); return; }
-  const dRes = e.target.closest('[data-dresolve]');
-  if (dRes) { openModal(disputeResolveModal(dRes.dataset.dresolve, dRes.dataset.res)); return; }
-  const rep = e.target.closest('[data-report]');
-  if (rep) { downloadReport(rep.dataset.report); return; }
 });
 
 document.addEventListener('submit', e => {
   if (e.target.id === 'login-form') { e.preventDefault(); doLogin(); }
+  if (e.target.id === 'audit-filter') {
+    e.preventDefault();
+    loadAuditLog(document.getElementById('audit-target')?.value.trim());
+    return;
+  }
+  if (e.target.id === 'pw-change-form') {
+    e.preventDefault();
+    submitPasswordChange(e.target.querySelector('[type=submit]'));
+    return;
+  }
   if (e.target.id === 'op-create-form') { e.preventDefault(); submitOpCreate(e.target.querySelector('[type=submit]')); }
   if (e.target.id === 'op-edit-form') { e.preventDefault(); submitOpEdit(e.target.dataset.uid, e.target.querySelector('[type=submit]')); }
   if (e.target.id === 'driver-search') {
     e.preventDefault();
-    document.getElementById('app').innerHTML = loadingBlock();
     loadDrivers(DRIVER_FILTER, document.getElementById('driver-q').value.trim(),
       document.getElementById('driver-avail')?.value || '',
       document.getElementById('driver-cat')?.value || '',
@@ -2688,20 +3106,9 @@ document.addEventListener('submit', e => {
   }
   if (e.target.id === 'vendor-search') {
     e.preventDefault();
-    document.getElementById('app').innerHTML = loadingBlock();
     loadVendors(VENDOR_FILTER, document.getElementById('vendor-q').value.trim(),
       document.getElementById('vendor-kind')?.value || '',
       document.getElementById('vendor-city')?.value.trim() || '');
-  }
-  if (e.target.id === 'vendor-note-form') {
-    e.preventDefault();
-    const f = e.target;
-    const btn = f.querySelector('[type=submit]');
-    btn.disabled = true;
-    OraApi.apiFetch(`/v1/admin/vendors/${f.dataset.vid}/notes`, {
-      method: 'POST',
-      body: JSON.stringify({ body: document.getElementById('vendor-note-text').value.trim() }),
-    }).then(() => loadVendorDetail(f.dataset.vid)).catch(err => { alert(err?.message); btn.disabled = false; });
   }
   if (e.target.id === 'vaction-form') {
     e.preventDefault();
@@ -2732,15 +3139,37 @@ document.addEventListener('submit', e => {
     }).then(() => { closeModal(); loadVendorDetail(f.dataset.vid); })
       .catch(err => { openModal(vEditModal({ ...CURRENT_VENDOR, vendorId: f.dataset.vid }, err?.message)); });
   }
+  if (e.target.id === 'slaction-form') {
+    e.preventDefault();
+    const f = e.target;
+    const btn = f.querySelector('[type=submit]');
+    btn.disabled = true;
+    submitServiceAction(f.dataset.lid, f.dataset.action, Number(f.dataset.ver), document.getElementById('slaction-text')?.value.trim())
+      .then(() => { closeModal(); loadServiceListingDetail(f.dataset.lid); })
+      .catch(err => { openModal(slActionModal(f.dataset.lid, f.dataset.action, err?.message)); });
+  }
+  if (e.target.id === 'catreq-reject-form') {
+    e.preventDefault();
+    const f = e.target;
+    const btn = f.querySelector('[type=submit]');
+    btn.disabled = true;
+    submitCatReqAction(f.dataset.rid, 'reject', Number(f.dataset.ver), document.getElementById('catreq-reject-text').value.trim())
+      .then(() => { closeModal(); loadServiceListings(); })
+      .catch(err => { openModal(catReqRejectModal(f.dataset.rid, Number(f.dataset.ver), err?.message)); });
+  }
+  if (e.target.id === 'service-search') {
+    e.preventDefault();
+    const catVal = document.getElementById('service-cat')?.value || '';
+    loadServiceListings(SERVICE_FILTER, document.getElementById('service-q').value.trim(), document.getElementById('service-city').value.trim(),
+      catVal, document.getElementById('service-subcat')?.value || '');
+  }
   if (e.target.id === 'rental-search') {
     e.preventDefault();
-    document.getElementById('app').innerHTML = loadingBlock();
     loadRentalListings(RENTAL_FILTER, document.getElementById('rental-q').value.trim(),
       document.getElementById('rental-city')?.value.trim() || '');
   }
   if (e.target.id === 'rbooking-search') {
     e.preventDefault();
-    document.getElementById('app').innerHTML = loadingBlock();
     loadRentalBookings(RBOOKING_FILTER, document.getElementById('rbooking-q').value.trim(),
       document.getElementById('rbooking-city')?.value.trim() || '');
   }
@@ -2755,18 +3184,7 @@ document.addEventListener('submit', e => {
   }
   if (e.target.id === 'user-search') {
     e.preventDefault();
-    document.getElementById('app').innerHTML = loadingBlock();
     loadUsers(USER_TAB, document.getElementById('user-q').value.trim());
-  }
-  if (e.target.id === 'user-note-form') {
-    e.preventDefault();
-    const f = e.target;
-    const btn = f.querySelector('[type=submit]');
-    btn.disabled = true;
-    OraApi.apiFetch(`/v1/admin/users/${f.dataset.uid}/notes`, {
-      method: 'POST',
-      body: JSON.stringify({ body: document.getElementById('user-note-text').value.trim() }),
-    }).then(() => loadUserDetail(f.dataset.uid)).catch(err => { alert(err?.message); btn.disabled = false; });
   }
   if (e.target.id === 'uaction-form') {
     e.preventDefault();
@@ -2780,7 +3198,6 @@ document.addEventListener('submit', e => {
   }
   if (e.target.id === 'ride-search') {
     e.preventDefault();
-    document.getElementById('app').innerHTML = loadingBlock();
     loadRides(RIDE_TAB, document.getElementById('ride-q').value.trim());
   }
   if (e.target.id === 'ride-cancel-form') {
@@ -2820,28 +3237,57 @@ document.addEventListener('submit', e => {
       .catch(err => alert(err?.message || 'Failed to update rule.'))
       .finally(() => { btn.disabled = false; });
   }
-  if (e.target.id === 'dispute-search') {
-    e.preventDefault();
-    document.getElementById('app').innerHTML = loadingBlock();
-    loadDisputes(DISPUTE_TAB, document.getElementById('dispute-q').value.trim());
-  }
-  if (e.target.id === 'dresolve-form') {
-    e.preventDefault();
-    const f = e.target;
-    const btn = f.querySelector('[type=submit]');
-    btn.disabled = true;
-    OraApi.apiFetch(`/v1/admin/disputes/${f.dataset.did}/resolve`, {
-      method: 'POST',
-      body: JSON.stringify({
-        resolution: f.dataset.res,
-        note: document.getElementById('dresolve-note').value.trim(),
-        actionTaken: document.getElementById('dresolve-action').value.trim() || undefined,
-      }),
-    })
-      .then(async () => { closeModal(); await loadDisputes(DISPUTE_TAB, DISPUTE_QUERY); loadDisputeDetail(f.dataset.did); })
-      .catch(err => { openModal(disputeResolveModal(f.dataset.did, f.dataset.res, err?.message)); });
-  }
 });
 
 window.addEventListener('hashchange', render);
+// Filters auto-apply: dropdowns fire immediately on change; text inputs
+// (search + city) apply after a short debounce so typing isn't interrupted
+// by a re-render per keystroke. Because the re-render rebuilds the DOM, the
+// focused element is recreated — focus and caret are restored via a
+// one-shot mutation observer armed before the submit.
+function armFocusRestore(inputId, caret) {
+  const app = document.getElementById('app');
+  if (!app) return;
+  const obs = new MutationObserver(() => {
+    const el = document.getElementById(inputId);
+    if (el) {
+      obs.disconnect();
+      el.focus();
+      try { el.setSelectionRange(caret, caret); } catch (_) {}
+    }
+  });
+  obs.observe(app, { childList: true, subtree: true });
+  setTimeout(() => obs.disconnect(), 5000);
+}
+
+let _searchDebounceTimer = null;
+document.addEventListener('input', e => {
+  // Selects fire input AND change — the change listener handles them, so
+  // they must not also arm the debounce (would double-submit).
+  if (e.target.tagName === 'SELECT') return;
+  const form = e.target.closest?.('form.search-row');
+  if (!form) return;
+  clearTimeout(_searchDebounceTimer);
+  const inputId = e.target.id;
+  const caret = e.target.selectionStart ?? 0;
+  _searchDebounceTimer = setTimeout(() => {
+    armFocusRestore(inputId, caret);
+    form.requestSubmit();
+  }, 500);
+});
+
+document.addEventListener('change', e => {
+  // Any <select> inside a search-row applies its filter immediately —
+  // waiting for an explicit submit made dropdowns feel dead.
+  if (e.target.tagName === 'SELECT' && e.target.closest?.('form.search-row')) {
+    if (e.target.id === 'service-cat') {
+      // Subcategory options depend on the chosen category — reset it so a
+      // stale subcategory can never silently filter results.
+      const sub = document.getElementById('service-subcat');
+      if (sub) sub.value = '';
+    }
+    e.target.closest('form.search-row').requestSubmit();
+    return;
+  }
+});
 render();

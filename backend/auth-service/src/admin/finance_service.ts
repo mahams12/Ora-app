@@ -21,7 +21,8 @@ const isoDay = (v: unknown): string | null => {
 export class AdminFinanceService {
   constructor(private readonly db: Firestore) {}
 
-  async overview() {
+  async overview(days: number = WINDOW_DAYS) {
+    const windowDays = Math.min(Math.max(Math.floor(days) || WINDOW_DAYS, 7), 365);
     const snap = await this.db
       .collection(RIDES)
       .where('state', 'in', ['RIDE_COMPLETED', 'RIDE_CLOSED'])
@@ -38,8 +39,8 @@ export class AdminFinanceService {
       });
 
     const now = Date.now();
-    const curStart = now - WINDOW_DAYS * 86400_000;
-    const prevStart = now - 2 * WINDOW_DAYS * 86400_000;
+    const curStart = now - windowDays * 86400_000;
+    const prevStart = now - 2 * windowDays * 86400_000;
 
     let totalRevenue = 0;
     let commission = 0;
@@ -129,9 +130,9 @@ export class AdminFinanceService {
         amount: minor / 100,
       }));
 
-    // 30-day daily revenue series (zero-filled).
+    // Daily revenue series (zero-filled).
     const series: { day: string; revenue: number }[] = [];
-    for (let i = WINDOW_DAYS - 1; i >= 0; i--) {
+    for (let i = windowDays - 1; i >= 0; i--) {
       const day = new Date(now - i * 86400_000).toISOString().slice(0, 10);
       series.push({ day, revenue: (byDay.get(day) ?? 0) / 100 });
     }
@@ -165,7 +166,7 @@ export class AdminFinanceService {
       breakdown,
       transactions,
       driverPayouts,
-      windowDays: WINDOW_DAYS,
+      windowDays,
       ridesInWindow: snap.size,
     };
   }

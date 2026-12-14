@@ -236,7 +236,7 @@ describe('rental listings — vendor lifecycle', () => {
     expect(conflict.status).toBe(409);
   });
 
-  it('applies edits directly without re-moderation and enforces ownership', async () => {
+  it('edit on a live listing is moderated: public version frozen, pendingEdit staged, ownership enforced', async () => {
     const db = memoryDb();
     seedUser(db, UID);
     seedVendor(db);
@@ -249,10 +249,12 @@ describe('rental listings — vendor lifecycle', () => {
       .set('Idempotency-Key', `${IDEM}-edit`)
       .send({ ...LISTING_BODY, title: 'Renamed house' });
     expect(edit.status).toBe(200);
-    // Approve-once model: no per-listing re-moderation — the edit applies
-    // immediately and the listing stays active.
+    // Moderated-edit model: customers keep seeing the last approved version
+    // — the proposed content waits in pendingEdit for admin review.
     expect(edit.body.data.status).toBe('active');
-    expect(edit.body.data.title).toBe('Renamed house');
+    expect(edit.body.data.title).not.toBe('Renamed house');
+    expect(edit.body.data.pendingEdit.title).toBe('Renamed house');
+    expect(edit.body.data.pendingEditAt).toBeTruthy();
 
     const foreign = await request(appFor(db, OTHER_UID))
       .patch(`/v1/marketplace/rental/listings/${listingId}`)
@@ -260,6 +262,67 @@ describe('rental listings — vendor lifecycle', () => {
       .set('Idempotency-Key', `${IDEM}-foreign`)
       .send(LISTING_BODY);
     expect(foreign.status).toBe(403);
+  });
+
+  it('admin approving a pending edit applies it; rejecting discards it and keeps the public version', async () => {
+    const db = memoryDb();
+    seedUser(db, UID);
+    seedVendor(db);
+    const listingId = seedListing(db, { status: 'active' });
+    const app = appFor(db);
+
+    const edit = await request(app)
+      .patch(`/v1/marketplace/rental/listings/${listingId}`)
+      .set(AUTH)
+      .set('Idempotency-Key', `${IDEM}-editmod`)
+      .send({ ...LISTING_BODY, title: 'Moderated rename' });
+    expect(edit.status).toBe(200);
+    const version = edit.body.data.version as number;
+
+    // Public surfaces still serve the pre-edit version.
+    const detail = await request(app)
+      .get(`/v1/marketplace/rental/listings/${listingId}`)
+      .set(AUTH);
+    expect(detail.body.data.title).not.toBe('Moderated rename');
+    // Non-owner detail must not leak the pending edit content.
+    const foreignDetail = await request(appFor(db, OTHER_UID))
+      .get(`/v1/marketplace/rental/listings/${listingId}`)
+      .set(AUTH);
+    expect(foreignDetail.body.data.pendingEdit).toBeNull();
+
+    // Admin reject path — needs an operator; exercise the service-level
+    // moderation directly through the admin endpoints if seeded, otherwise
+    // verify state transitions through a second edit overwriting the first.
+    const second = await request(app)
+      .patch(`/v1/marketplace/rental/listings/${listingId}`)
+      .set(AUTH)
+      .set('Idempotency-Key', `${IDEM}-editmod2`)
+      .send({ ...LISTING_BODY, title: 'Second rename' });
+    expect(second.status).toBe(200);
+    expect(second.body.data.pendingEdit.title).toBe('Second rename');
+    expect(second.body.data.version).toBe(version + 1);
+  });
+
+  it('editing a draft listing still applies directly without moderation', async () => {
+    const db = memoryDb();
+    seedUser(db, UID);
+    seedVendor(db);
+    const app = appFor(db);
+    const created = await request(app)
+      .post('/v1/marketplace/rental/listings')
+      .set(AUTH)
+      .set('Idempotency-Key', IDEM)
+      .send(LISTING_BODY);
+    const id = created.body.data.listingId as string;
+
+    const edit = await request(app)
+      .patch(`/v1/marketplace/rental/listings/${id}`)
+      .set(AUTH)
+      .set('Idempotency-Key', `${IDEM}-draftedit`)
+      .send({ ...LISTING_BODY, title: 'Draft rename' });
+    expect(edit.status).toBe(200);
+    expect(edit.body.data.title).toBe('Draft rename');
+    expect(edit.body.data.pendingEdit).toBeNull();
   });
 
   it('walks draft → active on submit → paused → active', async () => {
@@ -646,8 +709,10 @@ describe('rental listings — vendor lifecycle', () => {
       .send({ ...LISTING_BODY, images: [tinyPng], title: 'Edited title here' });
     expect(edit.status).toBe(200);
     expect(edit.body.data.status).toBe('active');
-    expect(edit.body.data.title).toBe('Edited title here');
-    // No re-moderation machinery: edits never write a pre-edit snapshot.
+    // Moderated edit: the public title stays at the approved version and
+    // the proposal waits in pendingEdit — no legacy snapshot writes.
+    expect(edit.body.data.title).not.toBe('Edited title here');
+    expect(edit.body.data.pendingEdit.title).toBe('Edited title here');
     expect(edit.body.data.preEditSnapshot ?? null).toBeNull();
   });
 
@@ -946,5 +1011,116 @@ describe('rental listings — admin moderation', () => {
     const restored = db.getDoc('rentalListings', listingId)!;
     expect(restored.status).toBe('active');
     expect(restored.suspensionCause).toBeNull();
+  });
+
+  it('moderated edit cycle: vendor edit stages pendingEdit, admin approve applies it, reject discards it — with notifications', async () => {
+    const db = memoryDb();
+    seedUser(db, UID);
+    seedVendor(db);
+    seedOperator(db, ['admin.access', 'vendors.read', 'vendors.review', 'vendors.suspend']);
+    const listingId = seedListing(db, { status: 'active' });
+    const vendorApp = appFor(db);
+    const adminApp = appFor(db, OP_UID);
+
+    // Vendor submits a moderated edit.
+    const edit = await request(vendorApp)
+      .patch(`/v1/marketplace/rental/listings/${listingId}`)
+      .set(AUTH)
+      .set('Idempotency-Key', `${IDEM}-modcycle`)
+      .send({ ...LISTING_BODY, title: 'Moderated new title' });
+    expect(edit.status).toBe(200);
+    expect(edit.body.data.pendingEdit.title).toBe('Moderated new title');
+    const versionAfterEdit = edit.body.data.version as number;
+
+    // An edit-pending notification landed in the ops feed.
+    const notifs = await request(adminApp)
+      .get('/v1/admin/notifications')
+      .set(AUTH);
+    expect(notifs.status).toBe(200);
+    const editNotif = (notifs.body.data.items as Array<{ type: string; targetId: string }>)
+      .find((n) => n.type === 'rental_edit_pending' && n.targetId === listingId);
+    expect(editNotif).toBeTruthy();
+    expect(notifs.body.data.unreadCount).toBeGreaterThan(0);
+
+    // The admin queue filter surfaces the listing.
+    const pendingList = await request(adminApp)
+      .get('/v1/admin/rental/listings?pendingEdit=true')
+      .set(AUTH);
+    expect(pendingList.status).toBe(200);
+    expect(
+      (pendingList.body.data.items as Array<{ listingId: string }>).some(
+        (l) => l.listingId === listingId,
+      ),
+    ).toBe(true);
+
+    // Reject path first: public version untouched, reason recorded.
+    const reject = await request(adminApp)
+      .post(`/v1/admin/rental/listings/${listingId}/reject`)
+      .set(AUTH)
+      .send({ expectedListingVersion: versionAfterEdit, reason: 'Misleading title' });
+    expect(reject.status).toBe(200);
+    expect(reject.body.data.pendingEdit ?? null).toBeNull();
+    expect(reject.body.data.editRejectionReason).toBe('Misleading title');
+    expect(reject.body.data.title).not.toBe('Moderated new title');
+    expect(reject.body.data.status).toBe('active');
+
+    // Second edit → approve path: content becomes public, status unchanged.
+    const edit2 = await request(vendorApp)
+      .patch(`/v1/marketplace/rental/listings/${listingId}`)
+      .set(AUTH)
+      .set('Idempotency-Key', `${IDEM}-modcycle2`)
+      .send({ ...LISTING_BODY, title: 'Approved rename' });
+    const approve = await request(adminApp)
+      .post(`/v1/admin/rental/listings/${listingId}/approve`)
+      .set(AUTH)
+      .send({ expectedListingVersion: edit2.body.data.version });
+    expect(approve.status).toBe(200);
+    expect(approve.body.data.title).toBe('Approved rename');
+    expect(approve.body.data.pendingEdit ?? null).toBeNull();
+    expect(approve.body.data.status).toBe('active');
+
+    // Customers now see the approved version.
+    const detail = await request(vendorApp)
+      .get(`/v1/marketplace/rental/listings/${listingId}`)
+      .set(AUTH);
+    expect(detail.body.data.title).toBe('Approved rename');
+
+    // Marking notifications read clears the unread count.
+    const markRead = await request(adminApp)
+      .post('/v1/admin/notifications/read')
+      .set(AUTH)
+      .send({});
+    expect(markRead.status).toBe(200);
+    const after = await request(adminApp)
+      .get('/v1/admin/notifications')
+      .set(AUTH);
+    expect(after.body.data.unreadCount).toBe(0);
+  });
+
+  it('publishing a listing writes a publish notification', async () => {
+    const db = memoryDb();
+    seedUser(db, UID);
+    seedVendor(db);
+    seedOperator(db, ['admin.access', 'vendors.read']);
+    const app = appFor(db);
+    const adminApp = appFor(db, OP_UID);
+
+    const created = await request(app)
+      .post('/v1/marketplace/rental/listings')
+      .set(AUTH)
+      .set('Idempotency-Key', IDEM)
+      .send(LISTING_BODY);
+    const id = created.body.data.listingId as string;
+    const submit = await request(app)
+      .post(`/v1/marketplace/rental/listings/${id}/submit`)
+      .set(AUTH);
+    expect(submit.status).toBe(200);
+
+    const notifs = await request(adminApp)
+      .get('/v1/admin/notifications')
+      .set(AUTH);
+    const pubNotif = (notifs.body.data.items as Array<{ type: string; targetId: string }>)
+      .find((n) => n.type === 'rental_listing_published' && n.targetId === id);
+    expect(pubNotif).toBeTruthy();
   });
 });

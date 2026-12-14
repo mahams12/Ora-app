@@ -340,6 +340,9 @@ td { padding: 11px 20px; font-size: 13px; border-top: 1px solid #f5ede3; vertica
 /* ---------- Stats row of 5 ---------- */
 .stats.s5 { grid-template-columns: repeat(5, 1fr); }
 
+/* ---------- Stats row of 6 ---------- */
+.stats.s6 { grid-template-columns: repeat(6, 1fr); }
+
 /* ---------- Percent stat ---------- */
 .stat-card .stat-value.big-pct { font-size: 22px; }
 

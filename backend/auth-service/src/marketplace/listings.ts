@@ -570,7 +570,11 @@ export interface PublishedQuery {
 export function toBrowseSummary(
   listing: MarketplaceListing,
 ): Record<string, unknown> {
-  const { photos, ...rest } = listing;
+  // Contact privacy: browse cards must never carry phone numbers — the same
+  // standard the moderated rental/services stacks enforce. Contact is a
+  // detail-level (or booking-level) disclosure, never a list-level one.
+  const { photos, contactNumber, ...rest } = listing;
+  void contactNumber;
   return {
     ...rest,
     photoCount: photos.length,

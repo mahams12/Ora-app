@@ -11,9 +11,10 @@ import '../../../../app/theme/ora_typography.dart';
 import '../../../../app/theme/widgets/widgets.dart';
 import '../../../marketplace/catalogue/catalogue_models.dart';
 import '../../../marketplace/catalogue/catalogue_provider.dart';
-import '../../../marketplace/data/marketplace_models.dart';
-import '../../../marketplace/data/marketplace_providers.dart';
-import '../../../marketplace/presentation/widgets/vendor_listing_manage_card.dart';
+import '../../../marketplace/data/services_models.dart';
+import '../../../marketplace/data/services_providers.dart';
+import '../../../marketplace/services/presentation/widgets/service_listing_manage_card.dart';
+import '../widgets/service_category_access_card.dart';
 import '../widgets/vendor_ui_kit.dart';
 
 /// Vendor home — "ORA Services Vendor" landing for an approved service
@@ -24,23 +25,49 @@ class VendorHomeView extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final listings = ref.watch(myListingsProvider('service'));
-    final bookings = ref.watch(
-      bookingsProvider(const BookingsQuery(role: 'vendor', type: 'service')),
-    );
+    final listings = ref.watch(myServiceListingsProvider);
+    final inquiries = ref.watch(serviceInquiriesProvider('vendor'));
     final catalogue = ref.watch(catalogueProvider).value;
+    final vendorStatus = ref.watch(serviceVendorStatusProvider);
+    final categoryRequests = ref.watch(myCategoryRequestsProvider);
 
     return Scaffold(
       backgroundColor: const Color(0xFFFBEFE4),
+      // Static posting affordance — the vendor never scrolls to reach it.
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+            OraSpacing.md,
+            OraSpacing.xs,
+            OraSpacing.md,
+            OraSpacing.sm,
+          ),
+          // Fixed height is required here — bottomNavigationBar lays its
+          // child out with the whole body height available, and the
+          // button's internal Center expands to fill it.
+          child: SizedBox(
+            height: 52,
+            child: OraButton(
+              label: 'Post a Service',
+              trailingIcon: Icons.arrow_forward_rounded,
+              onPressed: () => context.push(AppRoutes.vendorPostService),
+            ),
+          ),
+        ),
+      ),
       body: Column(
         children: [
           VendorHeroTop(
             onBannerTap: () => context.push(AppRoutes.vendorPostService),
+            topAction: _CategoryRequestShortcut(
+              vendorStatus: vendorStatus,
+              categoryRequests: categoryRequests,
+            ),
           ),
           Expanded(
             child: RefreshIndicator(
               color: OraColors.gold,
-              onRefresh: () async => ref.invalidate(myListingsProvider),
+              onRefresh: () async => ref.invalidate(myServiceListingsProvider),
               child: ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.fromLTRB(
@@ -52,19 +79,19 @@ class VendorHomeView extends ConsumerWidget {
                 children: [
                   const SizedBox(height: OraSpacing.sm),
                   _VendorStatRow(
-                    listings: listings.value ?? const [],
-                    bookingCount: bookings.value?.length ?? 0,
+                    listings: listings.valueOrNull ?? const [],
+                    inquiryCount: inquiries.valueOrNull?.length ?? 0,
                   ),
                   const SizedBox(height: OraSpacing.sm),
                   Row(
                     children: [
                       Expanded(
                         child: OraButton(
-                          label: 'Bookings',
-                          trailingIcon: Icons.inbox_rounded,
+                          label: 'Inquiries',
+                          trailingIcon: Icons.chat_bubble_outline_rounded,
                           variant: OraButtonVariant.secondary,
                           onPressed: () =>
-                              context.push(AppRoutes.vendorBookingsService),
+                              context.push(AppRoutes.vendorInquiriesService),
                         ),
                       ),
                       const SizedBox(width: OraSpacing.sm),
@@ -80,6 +107,8 @@ class VendorHomeView extends ConsumerWidget {
                       ),
                     ],
                   ),
+                  const SizedBox(height: OraSpacing.sm),
+                  const _PassengerSwitchCard(),
                   const SizedBox(height: OraSpacing.lg),
                   Row(
                     children: [
@@ -90,7 +119,7 @@ class VendorHomeView extends ConsumerWidget {
                         ),
                       ),
                       Text(
-                        '${listings.value?.length ?? 0} listings',
+                        '${listings.valueOrNull?.length ?? 0} listings',
                         style: OraTypography.caption(OraColors.textMuted),
                       ),
                     ],
@@ -102,16 +131,15 @@ class VendorHomeView extends ConsumerWidget {
                       child: Center(child: CircularProgressIndicator()),
                     ),
                     error: (error, _) => _ErrorCard(
-                      onRetry: () => ref.invalidate(myListingsProvider),
+                      onRetry: () => ref.invalidate(myServiceListingsProvider),
                     ),
                     data: (items) => items.isEmpty
                         ? const _NoServicesCard()
                         : Column(
                             children: [
                               for (final listing in items) ...[
-                                VendorListingManageCard(
+                                ServiceListingManageCard(
                                   listing: listing,
-                                  icon: Icons.handyman_rounded,
                                   subtitle: [
                                     catalogue
                                         ?.serviceCategory(listing.categoryId)
@@ -133,14 +161,6 @@ class VendorHomeView extends ConsumerWidget {
                             ],
                           ),
                   ),
-                  const SizedBox(height: OraSpacing.sm),
-                  OraButton(
-                    label: 'Post a Service',
-                    trailingIcon: Icons.arrow_forward_rounded,
-                    onPressed: () => context.push(AppRoutes.vendorPostService),
-                  ),
-                  const SizedBox(height: OraSpacing.lg),
-                  const _PassengerSwitchCard(),
                 ],
               ),
             ),
@@ -191,18 +211,18 @@ class _ErrorCard extends StatelessWidget {
 }
 
 class _VendorStatRow extends StatelessWidget {
-  const _VendorStatRow({required this.listings, required this.bookingCount});
+  const _VendorStatRow({required this.listings, required this.inquiryCount});
 
-  final List<MarketplaceListing> listings;
-  final int bookingCount;
+  final List<ServiceListing> listings;
+  final int inquiryCount;
 
   @override
   Widget build(BuildContext context) {
     final photos = listings.fold<int>(
       0,
-      (sum, listing) => sum + listing.photos.length,
+      (sum, listing) => sum + listing.images.length,
     );
-    final live = listings.where((l) => l.isPublished).length;
+    final live = listings.where((l) => l.status == 'active').length;
     return Row(
       children: [
         Expanded(
@@ -223,9 +243,9 @@ class _VendorStatRow extends StatelessWidget {
         const SizedBox(width: OraSpacing.sm),
         Expanded(
           child: _VendorStatCard(
-            icon: Icons.event_note_rounded,
-            value: '$bookingCount',
-            label: 'Requests',
+            icon: Icons.chat_bubble_outline_rounded,
+            value: '$inquiryCount',
+            label: 'Inquiries',
           ),
         ),
       ],
@@ -359,7 +379,7 @@ class _PassengerSwitchCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Switch to Passenger',
+                      'Switch to User',
                       style: OraTypography.bodyEmphasis(
                         OraColors.primaryForeground,
                       ),
@@ -376,6 +396,63 @@ class _PassengerSwitchCard extends StatelessWidget {
                 color: OraColors.primaryForeground,
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Small circular + overlaid on the hero's top-right corner — the
+/// category-request entry point. Lives on the artwork instead of inside
+/// the Category-access card so the card stays a pure status summary and
+/// no full-width button competes with Post a Service.
+class _CategoryRequestShortcut extends StatelessWidget {
+  const _CategoryRequestShortcut({
+    required this.vendorStatus,
+    required this.categoryRequests,
+  });
+
+  final AsyncValue<Object?> vendorStatus;
+  final AsyncValue<Object?> categoryRequests;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: 'Request another category',
+      child: Material(
+        color: OraColors.primary,
+        shape: const CircleBorder(),
+        elevation: 3,
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: () {
+            final approved = <String>{
+              for (final id in (vendorStatus.valueOrNull
+                      as Map<String, dynamic>?)?['approvedCategories']
+                      as List<dynamic>? ??
+                  const [])
+                id as String,
+            };
+            final pending = <String>{
+              for (final req
+                  in (categoryRequests.valueOrNull
+                      as List<ServiceCategoryRequest>?) ??
+                  const <ServiceCategoryRequest>[])
+                if (req.status == 'pending') ...req.categoryIds,
+            };
+            showServiceCategoryRequestSheet(
+              context,
+              alreadyCovered: {...approved, ...pending},
+            );
+          },
+          child: const Padding(
+            padding: EdgeInsets.all(7),
+            child: Icon(
+              Icons.add_rounded,
+              size: 20,
+              color: OraColors.primaryForeground,
+            ),
           ),
         ),
       ),

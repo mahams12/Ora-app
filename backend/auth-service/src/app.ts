@@ -14,6 +14,7 @@ import {
   createVendorListingsRouter,
 } from './marketplace/routes';
 import { createRentalMarketplaceRouter } from './marketplace/rental_routes';
+import { createServicesMarketplaceRouter } from './marketplace/service_routes';
 import {
   createInternalWalletRouter,
   createWalletRouter,
@@ -121,11 +122,39 @@ export function createApp(options: CreateAppOptions) {
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
   app.use(createRequestIdMiddleware());
+
+  const isProductionEnv =
+    (process.env.ORA_ENV ?? process.env.NODE_ENV ?? '').toLowerCase() ===
+    'production';
+
+  /**
+   * Baseline response headers on every route (API + admin-web statics).
+   * HSTS is emitted only in production — TLS is terminated upstream, so the
+   * header is purely declarative and must never appear on local HTTP where
+   * a browser would otherwise pin the origin to https.
+   */
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+    if (isProductionEnv) {
+      res.setHeader(
+        'Strict-Transport-Security',
+        'max-age=63072000; includeSubDomains',
+      );
+    }
+    next();
+  });
   // Marketplace listing bodies carry base64 photo data URLs (bounded to
   // ≤6 photos / ≤600KB total + ≤32KB cover thumb inside the service layer),
   // so these mounts get a larger parser ahead of the global 32KB one. The
   // 1mb ceiling matches the worst-case validated listing document.
   app.use('/v1/vendor', express.json({ limit: '1mb' }));
+  // Vendor onboarding may carry up to 4 KYC document photos as base64 data
+  // URLs capped at 420KB total inside parseDocuments — the global 32kb
+  // limit would reject even a single document before validation.
+  app.use('/v1/vendors', express.json({ limit: '1mb' }));
   app.use('/v1/marketplace', express.json({ limit: '1mb' }));
   // Profile avatar uploads are base64 data URLs up to the validator's 400KB
   // cap — the global 32kb limit would reject them before validation.
@@ -262,6 +291,8 @@ export function createApp(options: CreateAppOptions) {
   // D-02 rental marketplace (vendors/{uid}_{kind}) — /rental/* + /catalogue
   // paths; falls through the legacy router above.
   app.use('/v1/marketplace', createRentalMarketplaceRouter(options.db));
+  // Independent services module — separate collections/fees/moderation.
+  app.use('/v1/marketplace', createServicesMarketplaceRouter(options.db));
 
   // Shared partner wallet — one account per UID across driver/cargo/rental/
   // service roles. Reads + pending top-up requests only; balance changes are
@@ -379,10 +410,15 @@ export function createApp(options: CreateAppOptions) {
 
   /**
    * /v1/admin — operator console API. CORS is scoped to this subtree and to
-   * the configured admin-web origins (local dev default).
+   * the configured admin-web origins. Fail-closed in production: with
+   * ORA_ADMIN_CORS_ORIGINS unset, no browser origin is granted CORS (the
+   * same-origin ORA_ADMIN_WEB_DIR hosting needs none).
    */
+  const adminCorsDefault = isProductionEnv
+    ? ''
+    : 'http://localhost:8100,http://127.0.0.1:8100';
   const adminAllowedOrigins = (
-    process.env.ORA_ADMIN_CORS_ORIGINS ?? 'http://localhost:8100,http://127.0.0.1:8100'
+    process.env.ORA_ADMIN_CORS_ORIGINS ?? adminCorsDefault
   )
     .split(',')
     .map((o) => o.trim())
@@ -413,6 +449,45 @@ export function createApp(options: CreateAppOptions) {
     rateLimit,
     createAdminRouter(options.db, options.auth, options.geoStore ?? null),
   );
+
+  /**
+   * Optional same-origin hosting of admin-web (ORA_ADMIN_WEB_DIR): serving
+   * the console from this service removes the CORS surface entirely — the
+   * page uses ORA_ADMIN_CONFIG.apiBase='' so API calls stay same-origin.
+   * CSP here is stricter than the index.html meta (connect-src 'self' only
+   * plus the Google auth endpoints; no loopback hosts).
+   */
+  const adminWebDir = process.env.ORA_ADMIN_WEB_DIR?.trim();
+  if (adminWebDir) {
+    // Dev runs may still target the local auth emulator — loopback endpoints
+    // are dropped from the production policy entirely.
+    const adminWebConnectSrc = isProductionEnv
+      ? "'self' https://identitytoolkit.googleapis.com " +
+        'https://securetoken.googleapis.com'
+      : "'self' http://127.0.0.1:8080 http://localhost:8080 " +
+        'http://127.0.0.1:9099 http://localhost:9099 ' +
+        'https://identitytoolkit.googleapis.com ' +
+        'https://securetoken.googleapis.com';
+    app.get('/admin', (_req, res) => {
+      res.redirect('/admin/');
+    });
+    app.use(
+      '/admin',
+      (_req, res, next) => {
+        res.setHeader(
+          'Content-Security-Policy',
+          "default-src 'self'; script-src 'self'; " +
+            "style-src 'self' 'unsafe-inline'; " +
+            "img-src 'self' data: https://i.pravatar.cc; " +
+            `connect-src ${adminWebConnectSrc}; ` +
+            "font-src 'self'; object-src 'none'; base-uri 'none'; " +
+            "frame-ancestors 'none'; form-action 'self'",
+        );
+        next();
+      },
+      express.static(adminWebDir, { index: 'index.html', redirect: true }),
+    );
+  }
 
   app.use((req, res) => {
     sendApiError(req, res, 404, 'NOT_FOUND', 'Route not found.');

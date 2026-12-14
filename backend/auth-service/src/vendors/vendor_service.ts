@@ -1,6 +1,8 @@
 import type { Firestore } from 'firebase-admin/firestore';
 import { FieldValue } from 'firebase-admin/firestore';
 import type { AuthenticatedCaller } from '../types';
+import { serviceCategoryIds } from '../marketplace/catalogue/catalogue.js';
+import { writeAdminNotification } from '../admin/notifications.js';
 import {
   parseVendorKind,
   VENDOR_RESUBMIT_REVIEW_FIELDS,
@@ -34,6 +36,100 @@ interface VendorApplication {
   phone: string | null;
   email: string | null;
   businessRegNo: string | null;
+  /** Services module only: categories requested at registration — admin
+   *  approval of the registration approves this set. */
+  serviceCategories: string[] | null;
+  /** Professional details the registration form collects — previously
+   *  gathered on-device but silently dropped before transmission. */
+  businessType: string | null;
+  experience: string | null;
+  businessAddress: string | null;
+  /** Rental host applications: the property type selected at registration
+   *  (Hotel / House / Apartment / …) — previously collected on-device but
+   *  silently dropped before transmission. */
+  propertyType: string | null;
+  /** Free-text description — service vendors: "About your services"; rental
+   *  hosts: property details. Same field, two form labels. */
+  about: string | null;
+  /** KYC/verification document images (data URLs) — stored in vendorPrivate,
+   *  never in the public vendor doc. Optional keys; presence depends on what
+   *  the client submitted. */
+  documents: VendorDocuments | null;
+}
+
+export interface VendorDocuments {
+  cnicFront?: string;
+  cnicBack?: string;
+  businessLicense?: string;
+  servicePhoto?: string;
+  /** Rental host applications: ownership/title/agreement document, property
+   *  and host photos — same validation pipeline as the service documents. */
+  ownershipDocument?: string;
+  propertyPhoto?: string;
+  hostPhoto?: string;
+}
+
+const DOCUMENT_KEYS = [
+  'cnicFront',
+  'cnicBack',
+  'businessLicense',
+  'servicePhoto',
+  'ownershipDocument',
+  'propertyPhoto',
+  'hostPhoto',
+] as const;
+const DOCUMENT_IMAGE_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+const DOCUMENT_PDF_RE = /^data:application\/pdf;base64,[A-Za-z0-9+/=]+$/;
+/** Compressed client images always fit the image budget. PDFs cannot be
+ *  compressed client-side, so they get a larger-but-bounded cap — the
+ *  combined worst case stays far under Firestore's 1 MiB document limit
+ *  since documents only ever live in vendorPrivate. */
+const MAX_DOCUMENT_IMAGE_BYTES = 120 * 1024;
+const MAX_DOCUMENT_PDF_BYTES = 250 * 1024;
+const MAX_DOCUMENT_TOTAL_BYTES = 520 * 1024;
+
+function decodedBytes(dataUrl: string): number {
+  const comma = dataUrl.indexOf(',');
+  const b64 = comma >= 0 ? dataUrl.slice(comma + 1) : dataUrl;
+  return Math.floor((b64.length * 3) / 4);
+}
+
+function parseDocuments(value: unknown): VendorDocuments | null {
+  if (value == null) return null;
+  if (typeof value !== 'object' || Array.isArray(value)) {
+    return invalid('documents', 'must be an object of image data URLs.');
+  }
+  const out: VendorDocuments = {};
+  let total = 0;
+  for (const key of DOCUMENT_KEYS) {
+    const raw = (value as Record<string, unknown>)[key];
+    if (raw == null) continue;
+    const isImage = typeof raw === 'string' && DOCUMENT_IMAGE_RE.test(raw);
+    const isPdf = typeof raw === 'string' && DOCUMENT_PDF_RE.test(raw);
+    if (typeof raw !== 'string' || (!isImage && !isPdf)) {
+      return invalid(
+        `documents.${key}`,
+        'must be a jpeg/png/webp image or pdf data URL.',
+      );
+    }
+    const size = decodedBytes(raw);
+    const cap = isPdf ? MAX_DOCUMENT_PDF_BYTES : MAX_DOCUMENT_IMAGE_BYTES;
+    if (size > cap) {
+      return invalid(
+        `documents.${key}`,
+        `exceeds the ${Math.floor(cap / 1024)}KB per-document limit.`,
+      );
+    }
+    total += size;
+    out[key] = raw;
+  }
+  if (total > MAX_DOCUMENT_TOTAL_BYTES) {
+    return invalid(
+      'documents',
+      'combined document images are too large — retake or compress them.',
+    );
+  }
+  return Object.keys(out).length > 0 ? out : null;
 }
 
 function invalid(field: string, message: string): never {
@@ -115,6 +211,31 @@ function parseApplication(body: unknown): VendorApplication {
   const city = requiredString(fields, 'city', 2, 64);
   const serviceAreas = parseServiceAreas(fields.serviceAreas);
 
+  // Services providers select one or more categories at registration —
+  // the admin approves the registration and its categories together.
+  let serviceCategories: string[] | null = null;
+  if (kind === 'service') {
+    const raw = fields.serviceCategories;
+    if (!Array.isArray(raw) || raw.length === 0 || raw.length > 11) {
+      return invalid(
+        'serviceCategories',
+        'must be a list of 1–11 service category ids.',
+      );
+    }
+    const valid = new Set(serviceCategoryIds());
+    const out: string[] = [];
+    for (const item of raw) {
+      if (typeof item !== 'string' || !valid.has(item)) {
+        return invalid(
+          'serviceCategories',
+          `contains unknown category id '${String(item)}'.`,
+        );
+      }
+      out.push(item);
+    }
+    serviceCategories = [...new Set(out)];
+  }
+
   if (fields.publicContactConsent !== true) {
     return invalid(
       'publicContactConsent',
@@ -149,6 +270,11 @@ function parseApplication(body: unknown): VendorApplication {
     return invalid('private.email', 'must be a valid email address.');
   }
   const businessRegNo = optionalString(p, 'private.businessRegNo', 40);
+  const businessType = optionalString(fields, 'businessType', 40);
+  const experience = optionalString(fields, 'experience', 40);
+  const businessAddress = optionalString(fields, 'businessAddress', 200);
+  const propertyType = optionalString(fields, 'propertyType', 60);
+  const about = optionalString(fields, 'about', 1000);
 
   return {
     kind,
@@ -162,6 +288,13 @@ function parseApplication(body: unknown): VendorApplication {
     phone,
     email: emailRaw,
     businessRegNo,
+    serviceCategories,
+    businessType,
+    experience,
+    businessAddress,
+    propertyType,
+    about,
+    documents: parseDocuments(fields.documents),
   };
 }
 
@@ -226,6 +359,51 @@ export class VendorService {
     const data = snap.data()!;
     const status = vendorStatusOf(data);
     const canResubmit = data.canResubmit === true || status === 'info_requested';
+    // Resubmission prefill: the vendor reads back their own previously
+    // submitted application so the form can restore every field instead of
+    // forcing them to retype everything on each review round. Private KYC
+    // fields are the caller's own data — this endpoint is scoped by auth to
+    // the owner uid, so no cross-vendor exposure exists.
+    const privSnap = await this.db
+      .collection(VENDOR_PRIVATE)
+      .doc(snap.id)
+      .get();
+    const priv = privSnap.exists ? privSnap.data()! : {};
+    const priorDocs =
+      priv.documents != null && typeof priv.documents === 'object'
+        ? Object.keys(priv.documents as Record<string, unknown>).filter(
+            (k) =>
+              typeof (priv.documents as Record<string, unknown>)[k] ===
+                'string' &&
+              ((priv.documents as Record<string, unknown>)[k] as string)
+                .length > 0,
+          )
+        : [];
+    const application = {
+      displayName: typeof data.displayName === 'string' ? data.displayName : null,
+      businessName:
+        typeof data.businessName === 'string' ? data.businessName : null,
+      city: typeof data.city === 'string' ? data.city : null,
+      serviceAreas: Array.isArray(data.serviceAreas) ? data.serviceAreas : [],
+      serviceCategories: Array.isArray(data.serviceCategories)
+        ? data.serviceCategories
+        : [],
+      businessType:
+        typeof data.businessType === 'string' ? data.businessType : null,
+      experience:
+        typeof data.experience === 'string' ? data.experience : null,
+      businessAddress:
+        typeof data.businessAddress === 'string' ? data.businessAddress : null,
+      propertyType:
+        typeof data.propertyType === 'string' ? data.propertyType : null,
+      about: typeof data.about === 'string' ? data.about : null,
+      legalName: typeof priv.legalName === 'string' ? priv.legalName : null,
+      cnicNumber: typeof priv.cnicNumber === 'string' ? priv.cnicNumber : null,
+      phone: typeof priv.phone === 'string' ? priv.phone : null,
+      businessRegNo:
+        typeof priv.businessRegNo === 'string' ? priv.businessRegNo : null,
+      documentsOnFile: priorDocs,
+    };
     return {
       vendorId: snap.id,
       kind,
@@ -252,6 +430,13 @@ export class VendorService {
       serviceAreas: Array.isArray(data.serviceAreas)
         ? data.serviceAreas
         : [],
+      serviceCategories: Array.isArray(data.serviceCategories)
+        ? data.serviceCategories
+        : [],
+      approvedCategories: Array.isArray(data.approvedCategories)
+        ? data.approvedCategories
+        : [],
+      application,
     };
   }
 
@@ -273,9 +458,10 @@ export class VendorService {
     const uRef = this.db.collection(USERS).doc(input.caller.uid);
 
     const result = await this.db.runTransaction(async (tx) => {
-      const [userSnap, vSnap] = await Promise.all([
+      const [userSnap, vSnap, pSnap] = await Promise.all([
         tx.get(uRef),
         tx.get(vRef),
+        tx.get(pRef),
       ]);
 
       if (!userSnap.exists) {
@@ -346,6 +532,22 @@ export class VendorService {
         city: application.city,
         serviceAreas: application.serviceAreas,
         publicContactConsent: application.publicContactConsent,
+        ...(application.serviceCategories != null
+          ? { serviceCategories: application.serviceCategories }
+          : {}),
+        ...(application.businessType != null
+          ? { businessType: application.businessType }
+          : {}),
+        ...(application.experience != null
+          ? { experience: application.experience }
+          : {}),
+        ...(application.businessAddress != null
+          ? { businessAddress: application.businessAddress }
+          : {}),
+        ...(application.propertyType != null
+          ? { propertyType: application.propertyType }
+          : {}),
+        ...(application.about != null ? { about: application.about } : {}),
         applicationVersion: version,
         onboardingSubmittedAt: nowIso,
         updatedAt: nowIso,
@@ -373,6 +575,20 @@ export class VendorService {
         phone: application.phone ?? input.caller.phoneNumber ?? null,
         email: application.email ?? input.caller.email ?? null,
         businessRegNo: application.businessRegNo,
+        ...(application.documents != null
+          ? {
+              // Key-wise merge over whatever is already on file — a
+              // resubmission that only re-uploads one document must not
+              // wipe the others the vendor submitted previously.
+              documents: {
+                ...((pSnap.exists ? pSnap.data()! : {}).documents != null &&
+                typeof (pSnap.data()!).documents === 'object'
+                  ? ((pSnap.data()!).documents as Record<string, unknown>)
+                  : {}),
+                ...application.documents,
+              },
+            }
+          : {}),
         updatedAt: nowIso,
         ...(prior ? {} : { createdAt: nowIso }),
       };
@@ -402,6 +618,16 @@ export class VendorService {
       };
     });
 
+    // Post-commit ops notification — a lost notification must never roll
+    // back a registration, so the write is fire-and-forget after commit.
+    if (!result.unchanged && result.applicationStatus === 'pending') {
+      await writeAdminNotification(this.db, {
+        type: 'provider_registration_submitted',
+        module: application.kind === 'service' ? 'services' : 'rental',
+        targetId: vendorId,
+        title: `New ${application.kind} provider registration — ${application.displayName}`,
+      });
+    }
     return { httpStatus: 200, body: { data: result } };
   }
 

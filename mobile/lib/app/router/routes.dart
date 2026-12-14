@@ -24,6 +24,7 @@ class AppRoutes {
   static const vendorHome = '/vendor';
   static const vendorPostService = '/vendor/post-service';
   static const vendorBookingsService = '/vendor/bookings';
+  static const vendorInquiriesService = '/vendor/inquiries';
 
   /// Shared partner wallet under the services-vendor area.
   static const vendorWallet = '/vendor/wallet';
@@ -71,7 +72,6 @@ class AppRoutes {
   static const rentalCategory = '/rental/category/:categoryId';
   static const services = '/services';
   static const servicesSearch = '/services/search';
-  static const servicesBookings = '/services/bookings';
   static const servicesSaved = '/services/saved';
   static const servicesCategory = '/services/:categoryId';
   static const servicesSubcategory = '/services/:categoryId/:subId';
@@ -150,6 +150,19 @@ class AppRoutes {
 
   static String servicesSearchPath(String query) =>
       Uri(path: servicesSearch, queryParameters: {'q': query}).toString();
+
+  /// Services module (independent marketplace) — detail, provider profile
+  /// and chat thread deep links.
+  static const serviceListingDetail = '/services/listing/:listingId';
+  static const serviceProviderProfile = '/services/provider/:vendorId';
+  static const myServiceInquiries = '/services/inquiries';
+  static const serviceInquiryThread = '/services/inquiries/:threadId';
+
+  static String serviceInquiryPath(String threadId) =>
+      '/services/inquiries/${Uri.encodeComponent(threadId)}';
+
+  static String serviceProviderProfilePath(String vendorId) =>
+      '/services/provider/${Uri.encodeComponent(vendorId)}';
 
   static String activeRidePath(String rideId) =>
       '/rides/${Uri.encodeComponent(rideId)}/active';

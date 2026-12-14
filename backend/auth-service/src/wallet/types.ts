@@ -43,6 +43,12 @@ export interface WalletConfig {
    * fixed charge enforced never-negative at publish/edit time.
    */
   rentalListingFeePoints: number;
+  /**
+   * Flat fee in points per services listing publish or content edit —
+   * configured independently of the rental fee: the two modules never share
+   * fee policy. Admin-configured via PUT /v1/admin/wallet-config.
+   */
+  serviceListingFeePoints: number;
 }
 
 export const DEFAULT_WALLET_CONFIG: WalletConfig = {
@@ -50,6 +56,7 @@ export const DEFAULT_WALLET_CONFIG: WalletConfig = {
   commissionBps: { driver: 1000, cargo: 1000, rental: 1000, service: 1000 },
   lowBalanceWarnMinor: 50_000,
   rentalListingFeePoints: 0,
+  serviceListingFeePoints: 0,
 };
 
 export interface WalletAccount {

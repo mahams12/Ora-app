@@ -8,6 +8,7 @@ import { RideDomainError } from '../rides/types.js';
 import { lookupRentalSubcategory } from './catalogue/catalogue.js';
 import { buildSearchTokens, queryTokens } from './search_tokens.js';
 import { chargeListingFeeInsideTx } from '../wallet/wallet.js';
+import { writeAdminNotification } from '../admin/notifications.js';
 
 export const LISTINGS = 'rentalListings';
 const PAGE_MAX = 50;
@@ -70,6 +71,13 @@ export interface RentalListing {
   // lets the admin review queue show before/after for the re-approval.
   // Cleared when the edit is approved or rejected.
   preEditSnapshot?: Record<string, unknown> | null;
+  // Moderated edit workflow: editing a live (active/paused) listing writes
+  // the proposed content here instead of the public fields — customers keep
+  // seeing the last approved version until an admin approves the edit.
+  // Cleared on approve (content applied) or reject (content discarded).
+  pendingEdit?: Record<string, unknown> | null;
+  pendingEditAt?: string | null;
+  editRejectionReason?: string | null;
   searchTokens: string[];
   version: number;
   rejectionReason: string | null;
@@ -454,7 +462,12 @@ async function requireApprovedRentalVendor(
 /// browse cards never carry phone numbers (same privacy model as ownerPhone).
 export function publicListingSummary(l: RentalListing, vendorName?: string) {
   const full = publicListing(l, vendorName);
-  const { images: _dropped, contactNumber: _contact, ...summary } = full;
+  const {
+    images: _dropped,
+    contactNumber: _contact,
+    pendingEdit: _edit,
+    ...summary
+  } = full;
   return { ...summary, imageCount: (l.images ?? []).length };
 }
 
@@ -489,6 +502,12 @@ export function publicListing(l: RentalListing, vendorName?: string) {
     ratingCount: l.ratingCount,
     available: l.available !== false,
     preEditSnapshot: l.preEditSnapshot ?? null,
+    // Moderated-edit state — owner/admin surfaces only. Customer-facing
+    // detail strips pendingEdit in the route; the browse summary never
+    // carries it (see publicListingSummary).
+    pendingEdit: l.pendingEdit ?? null,
+    pendingEditAt: l.pendingEditAt ?? null,
+    editRejectionReason: l.editRejectionReason ?? null,
     version: l.version,
     rejectionReason: l.rejectionReason,
     suspensionReason: l.suspensionReason,
@@ -580,34 +599,30 @@ export async function updateListing(
     if (expectedVersion != null && expectedVersion !== cur.version) {
       err('STALE_LISTING_VERSION', 409, 'Listing was modified; refresh and retry.');
     }
-    const wasReviewed =
-      cur.status !== 'draft' && cur.status !== 'rejected';
-    const contentFields = [
-      'title',
-      'propertyType',
-      'description',
-      'city',
-      'area',
-      'address',
-      'priceMinor',
-      'priceUnit',
-      'maxGuests',
-      'bedrooms',
-      'amenities',
-      'rules',
-    ] as const;
-    const next: RentalListing = {
-      ...cur,
-      ...input,
-      searchTokens: tokensFor(input),
-      // Approve-once model: edits apply directly and the listing keeps its
-      // current public status — no per-listing re-moderation. The snapshot
-      // machinery is retained for legacy rows but no longer written.
-      status: cur.status,
-      preEditSnapshot: cur.preEditSnapshot ?? null,
-      version: cur.version + 1,
-      updatedAt: nowIso(),
-    };
+    // Live listings (active/paused) are customer-visible, so their edits go
+    // through moderation: the proposed content is stored in pendingEdit and
+    // the public fields stay frozen at the last approved version until an
+    // admin approves. Draft/rejected listings are not public — edits apply
+    // directly.
+    const moderated = cur.status === 'active' || cur.status === 'paused';
+    const next: RentalListing = moderated
+      ? {
+          ...cur,
+          pendingEdit: { ...input, searchTokens: tokensFor(input) },
+          pendingEditAt: nowIso(),
+          editRejectionReason: null,
+          version: cur.version + 1,
+          updatedAt: nowIso(),
+        }
+      : {
+          ...cur,
+          ...input,
+          searchTokens: tokensFor(input),
+          status: cur.status,
+          preEditSnapshot: cur.preEditSnapshot ?? null,
+          version: cur.version + 1,
+          updatedAt: nowIso(),
+        };
     // Listing fee — charged inside the same transaction so an insufficient
     // balance aborts the edit atomically (no listing change, no deduction).
     await chargeListingFeeInsideTx(
@@ -618,11 +633,21 @@ export async function updateListing(
         listingId,
         resultingVersion: next.version,
         operation: 'edit',
-        description: `Rental listing edit fee — ${next.title}`,
+        description: `Rental listing edit fee — ${input.title}`,
       },
       new Date(),
     );
     tx.set(ref, next);
+    return next;
+  }).then(async (next) => {
+    if (next.pendingEdit != null) {
+      await writeAdminNotification(db, {
+        type: 'rental_edit_pending',
+        module: 'rental',
+        targetId: listingId,
+        title: `Rental edit awaiting review — ${input.title}`,
+      });
+    }
     return next;
   });
 }
@@ -694,6 +719,14 @@ export async function submitListing(
       new Date(),
     );
     tx.set(ref, next);
+    return next;
+  }).then(async (next) => {
+    await writeAdminNotification(db, {
+      type: 'rental_listing_published',
+      module: 'rental',
+      targetId: listingId,
+      title: `New rental listing live — ${next.title}`,
+    });
     return next;
   });
 }
@@ -943,6 +976,8 @@ export interface AdminListFilters {
   city?: string;
   propertyType?: string;
   q?: string;
+  /** 'true' — only listings with a moderated edit awaiting review. */
+  pendingEdit?: string;
   limit?: number;
   cursor?: string;
 }
@@ -955,10 +990,20 @@ export async function adminListListings(
   let q = db.collection(LISTINGS).orderBy('createdAt', 'desc') as FirebaseFirestore.Query;
   if (filters.status) q = q.where('status', '==', filters.status);
   if (filters.vendorId) q = q.where('vendorId', '==', filters.vendorId);
-  if (filters.city) q = q.where('city', '==', filters.city);
   if (filters.propertyType) q = q.where('propertyType', '==', filters.propertyType);
   const snap = await q.limit(SEARCH_FETCH_CAP).get();
   let rows = snap.docs.map((d) => d.data() as RentalListing);
+  // City filters in memory — a Firestore exact match is case-sensitive, so
+  // "lahore" silently missed every "Lahore" listing.
+  if (filters.city) {
+    const cityNeedle = filters.city.trim().toLowerCase();
+    rows = rows.filter((l) =>
+      (l.city ?? '').toLowerCase().includes(cityNeedle),
+    );
+  }
+  if (filters.pendingEdit === 'true') {
+    rows = rows.filter((l) => l.pendingEdit != null);
+  }
   if (filters.q) {
     const needle = filters.q.toLowerCase();
     rows = rows.filter(
@@ -1026,12 +1071,26 @@ export async function adminModerateListing(
     const patch: Partial<RentalListing> = {};
     switch (action) {
       case 'approve': {
-        if (cur.status !== 'pending_review') {
-          err('STATE_CONFLICT', 409, `Cannot approve a listing in '${cur.status}'.`);
-        }
         const vendor = await loadVendor(tx, db, cur.vendorId);
         if (vendor.status !== 'approved') {
           err('STATE_CONFLICT', 409, 'Listing cannot go active while the vendor is not approved.');
+        }
+        if (cur.pendingEdit != null) {
+          // Moderated edit approval: the proposed content becomes the public
+          // version; the listing keeps its live status throughout.
+          const edit = cur.pendingEdit as Record<string, unknown>;
+          const { searchTokens: _t, ...content } = edit;
+          Object.assign(patch, content);
+          patch.searchTokens = edit.searchTokens as string[];
+          patch.pendingEdit = null;
+          patch.pendingEditAt = null;
+          patch.editRejectionReason = null;
+          patch.reviewedAt = nowIso();
+          patch.reviewedBy = adminUid;
+          break;
+        }
+        if (cur.status !== 'pending_review') {
+          err('STATE_CONFLICT', 409, `Cannot approve a listing in '${cur.status}'.`);
         }
         patch.status = 'active';
         patch.reviewedAt = nowIso();
@@ -1040,6 +1099,16 @@ export async function adminModerateListing(
         break;
       }
       case 'reject': {
+        if (cur.pendingEdit != null) {
+          // Edit rejection: the public version stays exactly as customers
+          // see it — only the proposed content is discarded.
+          patch.pendingEdit = null;
+          patch.pendingEditAt = null;
+          patch.editRejectionReason = input.reason!.trim();
+          patch.reviewedAt = nowIso();
+          patch.reviewedBy = adminUid;
+          break;
+        }
         if (cur.status !== 'pending_review') {
           err('STATE_CONFLICT', 409, `Cannot reject a listing in '${cur.status}'.`);
         }
