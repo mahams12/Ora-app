@@ -727,7 +727,6 @@ export async function adminListBookings(
   let q = db.collection(BOOKINGS) as FirebaseFirestore.Query;
   if (filters.status) q = q.where('status', '==', filters.status);
   else if (filters.vendorId) q = q.where('vendorId', '==', filters.vendorId);
-  else if (filters.city) q = q.where('city', '==', filters.city);
   else if (filters.listingId) q = q.where('listingId', '==', filters.listingId);
   else if (filters.guestUid) q = q.where('guestUid', '==', filters.guestUid);
   const snap = await q.limit(400).get();
@@ -737,7 +736,10 @@ export async function adminListBookings(
       (b) =>
         (!filters.status || b.status === filters.status) &&
         (!filters.vendorId || b.vendorId === filters.vendorId) &&
-        (!filters.city || b.city === filters.city) &&
+        (!filters.city ||
+          (b.city ?? '')
+            .toLowerCase()
+            .includes(filters.city.trim().toLowerCase())) &&
         (!filters.listingId || b.listingId === filters.listingId) &&
         (!filters.guestUid || b.guestUid === filters.guestUid),
     )

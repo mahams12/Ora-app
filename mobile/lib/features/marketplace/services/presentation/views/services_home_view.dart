@@ -14,8 +14,9 @@ import '../../../../../core/utils/responsive.dart';
 import '../../../catalogue/catalogue_models.dart';
 import '../../../catalogue/catalogue_provider.dart';
 import '../../../data/marketplace_models.dart';
-import '../../../data/marketplace_providers.dart';
-import '../../../presentation/widgets/booking_request_sheet.dart';
+import '../../../data/services_models.dart';
+import '../../../data/services_providers.dart';
+import 'service_detail_view.dart';
 import '../../../shared/demo/demo_listings.dart';
 import '../../../shared/widgets/marketplace_empty_state.dart';
 import '../../../shared/widgets/marketplace_search_field.dart';
@@ -107,13 +108,12 @@ class _ServicesHomeViewState extends ConsumerState<ServicesHomeView> {
           final vendorListings =
               (ref
                           .watch(
-                            publishedListingsProvider(
-                              const PublishedQuery(type: 'service'),
+                            serviceListingsProvider(
+                              const ServiceBrowseQuery(),
                             ),
                           )
-                          .value
-                          ?.items ??
-                      const <MarketplaceListing>[])
+                          .valueOrNull ??
+                      const <ServiceListing>[])
                   .take(4)
                   .toList();
           final nearYouProviders = demoEnabled && data.services.isNotEmpty
@@ -211,20 +211,42 @@ class _ServicesHomeViewState extends ConsumerState<ServicesHomeView> {
                               if (index < vendorListings.length)
                                 ProviderCard(
                                   model: ServiceProviderSummary(
-                                    name: vendorListings[index].vendorName,
+                                    name: vendorListings[index]
+                                            .vendorDisplayName ??
+                                        'Service provider',
                                     specialization: vendorListings[index].title,
-                                    location: vendorListings[index].location,
-                                    photo: vendorListings[index].coverImage,
-                                    rate: vendorListings[index].priceLabel,
+                                    location: vendorListings[index].city,
+                                    photo: vendorListings[index].coverThumb !=
+                                            null
+                                        ? MarketplaceListing.photoProvider(
+                                            vendorListings[index].coverThumb!,
+                                            cacheWidth: 600,
+                                          )
+                                        : null,
+                                    rating:
+                                        vendorListings[index].ratingCount > 0
+                                            ? vendorListings[index].ratingAvg
+                                            : null,
+                                    reviewCount:
+                                        vendorListings[index].ratingCount > 0
+                                            ? vendorListings[index].ratingCount
+                                            : null,
+                                    rate:
+                                        'PKR ${vendorListings[index].priceRupees}'
+                                        ' / ${vendorListings[index].priceUnit}',
                                     isVerified: true,
                                   ),
-                                  onContact: () => showBookingRequestSheet(
-                                    context,
-                                    vendorListings[index],
+                                  onContact: () =>
+                                      context.push(
+                                    ServiceDetailView.path(
+                                      vendorListings[index].listingId,
+                                    ),
                                   ),
-                                  onViewProfile: () => showBookingRequestSheet(
-                                    context,
-                                    vendorListings[index],
+                                  onViewProfile: () =>
+                                      context.push(
+                                    ServiceDetailView.path(
+                                      vendorListings[index].listingId,
+                                    ),
                                   ),
                                 )
                               else

@@ -11,25 +11,36 @@ import '../../../../app/theme/ora_colors.dart';
 import '../../../../app/theme/ora_radius.dart';
 import '../../../../app/theme/ora_spacing.dart';
 import '../../../../app/theme/ora_typography.dart';
+import '../../../../app/theme/ora_motion.dart';
 import '../../../../app/theme/widgets/widgets.dart';
 import '../../../../app/di/providers.dart';
 import '../../../auth/presentation/view_models/session_user_profile.dart';
 import '../../../marketplace/catalogue/catalogue_models.dart';
 import '../../../marketplace/catalogue/catalogue_provider.dart';
+import '../../../marketplace/shared/widgets/ora_map_location_picker.dart';
 import '../../../marketplace/data/listing_photo_codec.dart';
 import '../../../marketplace/data/marketplace_models.dart';
-import '../../../marketplace/data/marketplace_providers.dart';
+import '../../../marketplace/data/services_models.dart';
+import '../../../marketplace/data/services_providers.dart';
 import '../../../registration/widgets/registration_scaffold.dart'
     show RegOption, showRegOptions;
 import '../widgets/vendor_ui_kit.dart';
 
-const _priceUnits = [
-  'Per Service',
-  'Per Visit',
-  'Per Hour',
-  'Per Day',
-  'Per Job',
-];
+/// Backend accepts exactly: job, hour, day, visit, month.
+const _priceUnits = <String, String>{
+  'Per Job': 'job',
+  'Per Visit': 'visit',
+  'Per Hour': 'hour',
+  'Per Day': 'day',
+  'Per Month': 'month',
+};
+
+String _unitLabelFor(String canonical) => _priceUnits.entries
+    .firstWhere(
+      (e) => e.value == canonical,
+      orElse: () => _priceUnits.entries.first,
+    )
+    .key;
 
 const _featureOptions = [
   (label: 'On-site Service', icon: Icons.build_rounded),
@@ -45,13 +56,15 @@ const _featureOptions = [
 const _maxPhotos = 6;
 const _minPhotos = 1;
 
-/// "Post a Service" — the vendor publishing form. Posts to
-/// /v1/vendor/listings; opened with [existing] it edits that listing via
-/// PATCH instead.
+/// "Post a Service" — the vendor publishing form for the independent
+/// services marketplace (/v1/marketplace/services/*). New listings publish
+/// directly as active; edits of live listings are moderated (pendingEdit)
+/// while the approved version stays visible to customers. Both publish and
+/// edit charge the configured services listing fee server-side.
 class VendorPostServiceView extends ConsumerStatefulWidget {
   const VendorPostServiceView({super.key, this.existing});
 
-  final MarketplaceListing? existing;
+  final ServiceListing? existing;
 
   @override
   ConsumerState<VendorPostServiceView> createState() =>
@@ -62,13 +75,15 @@ class _VendorPostServiceViewState extends ConsumerState<VendorPostServiceView> {
   final _titleController = TextEditingController();
   final _descriptionController = TextEditingController();
   final _locationController = TextEditingController();
+  double? _pickedLat;
+  double? _pickedLng;
   final _priceController = TextEditingController();
   final _timingController = TextEditingController();
   final Map<String, String> _errors = {};
 
   ServiceCategory? _category;
   ServiceSubcategory? _subcategory;
-  String _priceUnit = _priceUnits.first;
+  String _priceUnit = _priceUnits.keys.first;
   DateTime? _availableFrom;
   DateTime? _availableTo;
   final Set<String> _features = {};
@@ -79,6 +94,71 @@ class _VendorPostServiceViewState extends ConsumerState<VendorPostServiceView> {
 
   bool get _isEdit => widget.existing != null;
 
+  // Visual top-to-bottom order of validatable fields — drives both the
+  // SnackBar summary ordering and which field scrolls into view first.
+  static const _validationOrder = [
+    'title',
+    'description',
+    'category',
+    'subcategory',
+    'location',
+    'price',
+    'availability',
+    'photos',
+  ];
+
+  static const _fieldLabels = {
+    'title': 'service title',
+    'description': 'description',
+    'category': 'category',
+    'subcategory': 'subcategory',
+    'location': 'service location',
+    'price': 'price',
+    'availability': 'availability dates',
+    'photos': 'at least one photo',
+  };
+
+  final Map<String, GlobalKey> _fieldKeys = {
+    for (final f in _validationOrder) f: GlobalKey(),
+  };
+
+  /// Validation feedback (Fix: silent-submit). The post button lives at
+  /// the bottom of a long scrolling form — errors far up the form made it
+  /// look dead. Now: keyboard closes, a SnackBar names every missing/
+  /// invalid field, and the first invalid field scrolls into view.
+  void _revealValidationErrors() {
+    FocusScope.of(context).unfocus();
+    final invalid = [
+      for (final f in _validationOrder)
+        if (_errors.containsKey(f)) f,
+    ];
+    if (invalid.isEmpty) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            'Please complete: '
+            '${invalid.map((f) => _fieldLabels[f] ?? f).join(', ')}',
+          ),
+          duration: const Duration(seconds: 3),
+        ),
+      );
+    // Let the keyboard close before measuring — otherwise the target is
+    // scrolled against a viewport that is still shrinking.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final target = _fieldKeys[invalid.first]?.currentContext;
+      if (target == null) return;
+      Scrollable.ensureVisible(
+        target,
+        alignment: 0.15,
+        duration: OraMotion.fade,
+        curve: OraMotion.standard,
+      );
+    });
+  }
+
   @override
   void initState() {
     super.initState();
@@ -86,14 +166,12 @@ class _VendorPostServiceViewState extends ConsumerState<VendorPostServiceView> {
     if (existing == null) return;
     _titleController.text = existing.title;
     _descriptionController.text = existing.description;
-    _locationController.text = existing.location;
-    _priceController.text = existing.price.toString();
-    _priceUnit = _priceUnits.contains(existing.priceUnit)
-        ? existing.priceUnit
-        : _priceUnits.first;
+    _locationController.text = existing.city;
+    _priceController.text = existing.priceRupees.toString();
+    _priceUnit = _unitLabelFor(existing.priceUnit);
     _timingController.text = existing.timing ?? '';
     _features.addAll(existing.features);
-    _existingPhotos.addAll(existing.photos);
+    _existingPhotos.addAll(existing.images);
     _availableFrom = DateTime.tryParse(existing.availableFrom ?? '');
     _availableTo = DateTime.tryParse(existing.availableTo ?? '');
     final catalogue = ref.read(catalogueProvider).value;
@@ -148,18 +226,62 @@ class _VendorPostServiceViewState extends ConsumerState<VendorPostServiceView> {
     return _errors.isEmpty;
   }
 
+  Future<void> _pickLocationOnMap() async {
+    final picked = await showOraMapLocationPicker(
+      context,
+      initialLat: _pickedLat,
+      initialLng: _pickedLng,
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _pickedLat = picked.lat;
+      _pickedLng = picked.lng;
+      if (picked.label.isNotEmpty) {
+        _locationController.text = picked.label;
+      }
+      _errors.remove('location');
+    });
+  }
+
   Future<void> _pickCategory() async {
     final catalogue = ref.read(catalogueProvider).value;
     if (catalogue == null || catalogue.services.isEmpty) return;
+    // Category access is admin-granted: the picker offers only the
+    // provider's approved categories (plus the listing's current one when
+    // editing, so a valid form never becomes unpickable).
+    final status = ref.read(serviceVendorStatusProvider).value;
+    final approved = <String>{
+      for (final id
+          in (status?['approvedCategories'] as List<dynamic>? ?? const []))
+        id as String,
+    };
+    final selectable = [
+      for (final c in catalogue.services)
+        if (approved.contains(c.id) || c.id == _category?.id) c,
+    ];
+    if (selectable.isEmpty) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text(
+              'No approved categories yet — they unlock when the admin '
+              'approves your registration or a category request.',
+            ),
+            duration: Duration(seconds: 4),
+          ),
+        );
+      return;
+    }
     final picked = await showRegOptions(
       context,
       title: 'Service category',
-      options: [for (final c in catalogue.services) RegOption(c.name)],
+      options: [for (final c in selectable) RegOption(c.name)],
       selected: _category?.name,
     );
     if (picked == null || !mounted) return;
     setState(() {
-      _category = catalogue.services.firstWhere((c) => c.name == picked);
+      _category = selectable.firstWhere((c) => c.name == picked);
       _subcategory = null;
       _errors
         ..remove('category')
@@ -190,7 +312,7 @@ class _VendorPostServiceViewState extends ConsumerState<VendorPostServiceView> {
     final picked = await showRegOptions(
       context,
       title: 'Price unit',
-      options: [for (final u in _priceUnits) RegOption(u)],
+      options: [for (final u in _priceUnits.keys) RegOption(u)],
       selected: _priceUnit,
     );
     if (picked == null || !mounted) return;
@@ -236,8 +358,11 @@ class _VendorPostServiceViewState extends ConsumerState<VendorPostServiceView> {
   }
 
   Future<void> _submit() async {
-    if (_submitting || !_validate()) return;
-    final category = _category!;
+    if (_submitting) return;
+    if (!_validate()) {
+      _revealValidationErrors();
+      return;
+    }
     final subcategory = _subcategory!;
     setState(() => _submitting = true);
     try {
@@ -255,37 +380,42 @@ class _VendorPostServiceViewState extends ConsumerState<VendorPostServiceView> {
           ? null
           : await encodeCoverThumbFromDataUrl(photos.first);
       if (mounted) setState(() => _progress = 'Publishing…');
-      final details = <String, dynamic>{
-        'subcategoryName': subcategory.name,
-        if (_availableFrom != null) 'availableFrom': _fmtDate(_availableFrom!),
-        if (_availableTo != null) 'availableTo': _fmtDate(_availableTo!),
-        if (_timingController.text.trim().isNotEmpty)
-          'timing': _timingController.text.trim(),
-        if (_features.isNotEmpty) 'features': _features.toList(),
-      };
+      // Services-module contract: the backend derives categoryId from the
+      // subcategory, prices are minor units (paisa), units canonical.
       final body = <String, dynamic>{
-        'type': 'service',
-        'categoryId': category.id,
         'subcategoryId': subcategory.id,
         'title': _titleController.text.trim(),
         'description': _descriptionController.text.trim(),
-        'location': _locationController.text.trim(),
-        'price': int.parse(_priceController.text.replaceAll(',', '')),
-        'priceUnit': _priceUnit,
+        'city': _locationController.text.trim(),
+        if (_pickedLat != null && _pickedLng != null) ...{
+          'lat': _pickedLat,
+          'lng': _pickedLng,
+        },
+        'priceMinor':
+            int.parse(_priceController.text.replaceAll(',', '')) * 100,
+        'priceUnit': _priceUnits[_priceUnit] ?? 'job',
         'contactNumber':
             ref.read(sessionUserProfileProvider)?.phoneNumber ?? '',
-        'details': details,
-        'photos': photos,
-        // Small card cover — browse payloads carry this instead of full
-        // photos, so lists stay light even with 6-photo listings.
+        if (_features.isNotEmpty) 'features': _features.toList(),
+        if (_timingController.text.trim().isNotEmpty)
+          'timing': _timingController.text.trim(),
+        if (_availableFrom != null && _availableTo != null) ...{
+          'availableFrom': _fmtDate(_availableFrom!),
+          'availableTo': _fmtDate(_availableTo!),
+        },
+        'images': photos,
         if (photos.isNotEmpty) 'coverThumb': coverThumb,
       };
-      final mutations = ref.read(listingMutationsProvider);
+      final mutations = ref.read(serviceMutationsProvider);
       final existing = widget.existing;
       if (existing != null) {
-        await mutations.update(existing, body..remove('type'));
+        await mutations.updateListing(existing, body);
       } else {
-        await mutations.create(body);
+        final created = await mutations.createListing(body);
+        // Services listing lifecycle is two-step: creation only stores a
+        // draft, and drafts are invisible to customers. The publish call is
+        // what makes it live (and charges the configured listing fee).
+        await mutations.submit(created.listingId);
       }
       if (!mounted) return;
       await showOraBottomSheet<void>(
@@ -295,10 +425,12 @@ class _VendorPostServiceViewState extends ConsumerState<VendorPostServiceView> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             OraSectionHeader(
-              title: _isEdit ? 'Listing updated' : 'Service posted — now live',
+              title: _isEdit ? 'Edit sent for review' : 'Service posted — now live',
               description: _isEdit
-                  ? 'Your changes are live on the Services page.'
-                  : 'Your service is listed under the category you chose. '
+                  ? 'Your edited version is awaiting admin review. Customers '
+                        'keep seeing the previously approved version until '
+                        'the edit is approved.'
+                  : 'Your service is live under the category you chose. '
                         'Customers can find it on the Services page.',
             ),
             const SizedBox(height: OraSpacing.lg),
@@ -369,6 +501,7 @@ class _VendorPostServiceViewState extends ConsumerState<VendorPostServiceView> {
                       ),
                       const SizedBox(height: OraSpacing.xs),
                       VendorTextField(
+                        key: _fieldKeys['title'],
                         controller: _titleController,
                         hint: 'e.g. AC Installation & Repair Service',
                         textCapitalization: TextCapitalization.sentences,
@@ -383,6 +516,7 @@ class _VendorPostServiceViewState extends ConsumerState<VendorPostServiceView> {
                       ),
                       const SizedBox(height: OraSpacing.xs),
                       VendorTextField(
+                        key: _fieldKeys['description'],
                         controller: _descriptionController,
                         hint:
                             'Describe your service in detail...\n(e.g. '
@@ -416,6 +550,7 @@ class _VendorPostServiceViewState extends ConsumerState<VendorPostServiceView> {
                                 ),
                                 const SizedBox(height: OraSpacing.xs),
                                 VendorPickerTile(
+                                  key: _fieldKeys['category'],
                                   placeholder: 'Select',
                                   value: _category?.name,
                                   error: _errors['category'] != null,
@@ -436,6 +571,7 @@ class _VendorPostServiceViewState extends ConsumerState<VendorPostServiceView> {
                                 ),
                                 const SizedBox(height: OraSpacing.xs),
                                 VendorPickerTile(
+                                  key: _fieldKeys['subcategory'],
                                   placeholder: 'Select',
                                   value: _subcategory?.name,
                                   error: _errors['subcategory'] != null,
@@ -454,13 +590,18 @@ class _VendorPostServiceViewState extends ConsumerState<VendorPostServiceView> {
                       ),
                       const SizedBox(height: OraSpacing.xs),
                       VendorTextField(
+                        key: _fieldKeys['location'],
                         controller: _locationController,
                         hint: 'Enter area, city or select on map',
                         textCapitalization: TextCapitalization.sentences,
-                        suffixIcon: const Icon(
-                          Icons.my_location_rounded,
-                          size: 18,
-                          color: OraColors.gold,
+                        suffixIcon: IconButton(
+                          icon: const Icon(
+                            Icons.my_location_rounded,
+                            size: 18,
+                            color: OraColors.gold,
+                          ),
+                          tooltip: 'Pick on map',
+                          onPressed: _pickLocationOnMap,
                         ),
                         error: _errors['location'] != null,
                         onChanged: (_) => _clearError('location'),
@@ -481,6 +622,7 @@ class _VendorPostServiceViewState extends ConsumerState<VendorPostServiceView> {
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
                                 VendorTextField(
+                                  key: _fieldKeys['price'],
                                   controller: _priceController,
                                   hint: 'Enter price',
                                   prefixText: 'Rs. ',
@@ -520,6 +662,7 @@ class _VendorPostServiceViewState extends ConsumerState<VendorPostServiceView> {
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
                                 VendorPickerTile(
+                                  key: _fieldKeys['availability'],
                                   placeholder: 'From',
                                   value: _formatDate(_availableFrom),
                                   error: _errors['availability'] != null,
@@ -597,6 +740,7 @@ class _VendorPostServiceViewState extends ConsumerState<VendorPostServiceView> {
                       ),
                       const SizedBox(height: OraSpacing.xs),
                       SizedBox(
+                        key: _fieldKeys['photos'],
                         height: 92,
                         child: ListView(
                           scrollDirection: Axis.horizontal,

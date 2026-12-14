@@ -31,6 +31,28 @@ class RentalVendorHomeView extends ConsumerWidget {
 
     return Scaffold(
       backgroundColor: const Color(0xFFFBEFE4),
+      // Static posting affordance — the vendor never scrolls to reach it.
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+            OraSpacing.md,
+            OraSpacing.xs,
+            OraSpacing.md,
+            OraSpacing.sm,
+          ),
+          // Fixed height is required here — bottomNavigationBar lays its
+          // child out with the whole body height available, and the
+          // button's internal Center expands to fill it.
+          child: SizedBox(
+            height: 52,
+            child: OraButton(
+              label: 'Post a Rental Property',
+              trailingIcon: Icons.arrow_forward_rounded,
+              onPressed: () => context.push(AppRoutes.rentalVendorPost),
+            ),
+          ),
+        ),
+      ),
       body: Column(
         children: [
           VendorHeroTop(
@@ -143,12 +165,6 @@ class RentalVendorHomeView extends ConsumerWidget {
                               ],
                             ],
                           ),
-                  ),
-                  const SizedBox(height: OraSpacing.sm),
-                  OraButton(
-                    label: 'Post a Rental Property',
-                    trailingIcon: Icons.arrow_forward_rounded,
-                    onPressed: () => context.push(AppRoutes.rentalVendorPost),
                   ),
                 ],
               ),
@@ -359,7 +375,7 @@ class _PassengerSwitchCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Switch to Passenger',
+                      'Switch to User',
                       style: OraTypography.bodyEmphasis(
                         OraColors.primaryForeground,
                       ),

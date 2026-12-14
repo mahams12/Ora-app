@@ -235,6 +235,23 @@ export class MarketplaceFcmProjector {
       return { entityId, uids: recipient ? [recipient] : [] };
     }
 
+    // Service inquiries share the rental thread's guest/owner shape.
+    if (event.aggregateType === 'service_inquiry') {
+      const snap = await this.db
+        .collection('serviceInquiries')
+        .doc(entityId)
+        .get();
+      if (!snap.exists) return { entityId, uids: [] };
+      const t = snap.data() as { guestUid?: string; ownerUid?: string };
+      const guest = t.guestUid ?? null;
+      const owner = t.ownerUid ?? null;
+      if (!actorUid) {
+        return { entityId, uids: [guest, owner].filter((u): u is string => !!u) };
+      }
+      const recipient = actorUid === guest ? owner : guest;
+      return { entityId, uids: recipient ? [recipient] : [] };
+    }
+
     return { entityId, uids: [] };
   }
 

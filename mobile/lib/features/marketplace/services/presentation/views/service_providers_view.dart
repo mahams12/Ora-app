@@ -12,11 +12,13 @@ import '../../../../super_app/recent/recent_activity.dart';
 import '../../../catalogue/catalogue_models.dart';
 import '../../../catalogue/catalogue_provider.dart';
 import '../../../data/marketplace_models.dart';
-import '../../../data/marketplace_providers.dart';
-import '../../../presentation/widgets/booking_request_sheet.dart';
+import '../../../data/services_models.dart';
+import '../../../data/services_providers.dart';
+import 'service_detail_view.dart';
 import '../../../shared/demo/demo_listings.dart';
 import '../../../shared/widgets/marketplace_empty_state.dart';
 import '../../../shared/widgets/provider_card.dart';
+import 'package:go_router/go_router.dart';
 
 class ServiceProvidersView extends ConsumerStatefulWidget {
   const ServiceProvidersView({
@@ -110,24 +112,30 @@ class _ServiceProvidersViewState extends ConsumerState<ServiceProvidersView> {
           // Vendor-posted services surface first under their exact
           // category/subcategory, ahead of any demo/sample listings.
           final published = ref.watch(
-            publishedListingsProvider(
-              PublishedQuery(
-                type: 'service',
+            serviceListingsProvider(
+              ServiceBrowseQuery(
                 categoryId: widget.categoryId,
                 subcategoryId: widget.subcategoryId,
               ),
             ),
           );
-          final vendorListings =
-              published.value?.items ?? const <MarketplaceListing>[];
+          final vendorListings = published.valueOrNull ?? const <ServiceListing>[];
           final visibleProviders = [
             for (final listing in vendorListings)
               ServiceProviderSummary(
-                name: listing.vendorName,
+                name: listing.vendorDisplayName ?? 'Service provider',
                 specialization: listing.title,
-                location: listing.location,
-                photo: listing.coverImage,
-                rate: listing.priceLabel,
+                location: listing.city,
+                photo: listing.coverThumb != null
+                    ? MarketplaceListing.photoProvider(
+                        listing.coverThumb!,
+                        cacheWidth: 600,
+                      )
+                    : null,
+                rating: listing.ratingCount > 0 ? listing.ratingAvg : null,
+                reviewCount: listing.ratingCount > 0 ? listing.ratingCount : null,
+                rate:
+                    'PKR ${listing.priceRupees} / ${listing.priceUnit}',
                 isVerified: true,
               ),
             ...widget.providers.isNotEmpty
@@ -249,17 +257,19 @@ class _ServiceProvidersViewState extends ConsumerState<ServiceProvidersView> {
                                   ? () => showDemoBookingSheet(context)
                                   : listing == null
                                   ? null
-                                  : () => showBookingRequestSheet(
-                                      context,
-                                      listing,
+                                  : () => context.push(
+                                      ServiceDetailView.path(
+                                        listing.listingId,
+                                      ),
                                     ),
                               onViewProfile: sample
                                   ? () => showDemoBookingSheet(context)
                                   : listing == null
                                   ? null
-                                  : () => showBookingRequestSheet(
-                                      context,
-                                      listing,
+                                  : () => context.push(
+                                      ServiceDetailView.path(
+                                        listing.listingId,
+                                      ),
                                     ),
                             ),
                           );

@@ -76,3 +76,41 @@ export function lookupRentalSubcategory(propertyType: string): RentalCatalogueSu
 export function isRentalCategory(id: string): boolean {
   return rentalCategories.some((c) => c.id === id);
 }
+
+// ── Services section ───────────────────────────────────────────────────────
+// Independent module: services categories/subcategories share the catalogue
+// file but nothing else with rental — separate ids, separate lookups.
+
+const servicesCategories: CatalogueCategory[] = toSection(
+  catalogueData.services as CatalogueSection[],
+);
+const servicesSubIndex = new Map<string, RentalCatalogueSub>();
+for (const cat of servicesCategories) {
+  for (const sub of cat.types) {
+    servicesSubIndex.set(sub.id, {
+      categoryId: cat.id,
+      categoryName: cat.name,
+      sub,
+    });
+  }
+}
+
+export function servicesCatalogue(): CatalogueCategory[] {
+  return servicesCategories;
+}
+
+/** Resolve a services subcategory id → parent category, or null. */
+export function lookupServiceSubcategory(
+  subcategoryId: string,
+): RentalCatalogueSub | null {
+  return servicesSubIndex.get(subcategoryId) ?? null;
+}
+
+export function isServiceCategory(id: string): boolean {
+  return servicesCategories.some((c) => c.id === id);
+}
+
+/** All valid services category ids — registration/category-access validation. */
+export function serviceCategoryIds(): string[] {
+  return servicesCategories.map((c) => c.id);
+}

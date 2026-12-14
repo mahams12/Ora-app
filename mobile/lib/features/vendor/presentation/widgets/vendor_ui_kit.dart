@@ -21,6 +21,7 @@ class VendorHeroTop extends StatelessWidget {
     this.srcWidth = 1024.0,
     this.topStrip = const [Color(0xFFFDF2EF)],
     this.onBannerTap,
+    this.topAction,
   });
 
   final String asset;
@@ -32,6 +33,11 @@ class VendorHeroTop extends StatelessWidget {
   /// strip, so the lowered art still reads as one continuous surface.
   final List<Color> topStrip;
   final VoidCallback? onBannerTap;
+
+  /// Small circular action overlaid at the hero's top-right corner (e.g.
+  /// the service vendor's category-request shortcut). Optional — heroes
+  /// that don't pass one render exactly as before.
+  final Widget? topAction;
 
   @override
   Widget build(BuildContext context) {
@@ -92,6 +98,12 @@ class VendorHeroTop extends StatelessWidget {
                     behavior: HitTestBehavior.opaque,
                     onTap: onBannerTap,
                   ),
+                ),
+              if (topAction != null)
+                Positioned(
+                  top: inset + 10,
+                  right: 12,
+                  child: topAction!,
                 ),
             ],
           ),

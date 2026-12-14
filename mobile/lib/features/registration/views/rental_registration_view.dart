@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../../marketplace/shared/widgets/ora_map_location_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
@@ -9,8 +11,18 @@ import '../../../app/theme/ora_colors.dart';
 import '../../../app/theme/ora_spacing.dart';
 import '../../../app/theme/ora_typography.dart';
 import '../../../app/theme/widgets/widgets.dart';
-import '../../auth/presentation/view_models/session_user_profile.dart';
+import '../data/registration_documents.dart';
 import '../widgets/registration_scaffold.dart';
+
+/// Normalises an E.164 Pakistani number to the local 11-digit form the
+/// contact field enforces — same rule as the service-vendor form.
+String _toLocalContact(String? phone) {
+  if (phone == null) return '';
+  if (phone.startsWith('+92') && phone.length == 13) {
+    return '0${phone.substring(3)}';
+  }
+  return phone;
+}
 
 const _propertyTypes = [
   'Hotel',
@@ -22,16 +34,6 @@ const _propertyTypes = [
   'Resort',
   'Shop / Commercial',
 ];
-const _locations = [
-  'DHA Phase 6, Karachi',
-  'Clifton, Karachi',
-  'Gulberg, Lahore',
-  'Bahria Town, Lahore',
-  'F-7, Islamabad',
-  'F-10, Islamabad',
-  'Other',
-];
-
 /// Rental host registration — host details, property info and the optional
 /// documents shown in the rentals registration design. Submits server-side
 /// via POST /v1/vendors/onboarding (D-02 vendors/{uid}_rental → pending).
@@ -49,30 +51,91 @@ class _RentalRegistrationViewState
   late final TextEditingController _contactController;
   final _cnicController = TextEditingController();
   final _addressController = TextEditingController();
+  final _locationController = TextEditingController();
+  double? _pickedLat;
+  double? _pickedLng;
   final _propertyNameController = TextEditingController();
   final _detailsController = TextEditingController();
   final Map<String, String> _errors = {};
 
   String? _propertyType;
-  String? _location;
   XFile? _hostPhoto;
   XFile? _propertyPhoto;
-  XFile? _cnicPhoto;
+  XFile? _cnicFront;
+  XFile? _cnicBack;
   XFile? _ownershipDocument;
   XFile? _businessLicense;
   bool _submitting = false;
   String? _submitError;
 
+  /// Documents already stored with a previous submission of this
+  /// application (server-side) — the host may replace them but does not
+  /// have to re-upload them on every resubmission round.
+  final Set<String> _docsOnFile = {};
+
   @override
   void initState() {
     super.initState();
-    final profile = ref.read(sessionUserProfileProvider);
-    _fullNameController = TextEditingController(
-      text: profile?.displayName ?? '',
-    );
-    _contactController = TextEditingController(
-      text: profile?.phoneNumber ?? '',
-    );
+    // No account-derived defaults: the form starts empty for a first-time
+    // application, and resubmissions are restored from the previously
+    // submitted application itself — never from the account profile.
+    _fullNameController = TextEditingController();
+    _contactController = TextEditingController();
+    _loadPriorApplication();
+  }
+
+  /// GET /vendors/rental/application-status → restore every field the host
+  /// submitted before, so review rounds (info_requested / rejected) never
+  /// force retyping. Silent no-op for first-time registrations.
+  Future<void> _loadPriorApplication() async {
+    try {
+      final apiClient = ref.read(apiClientProvider);
+      final response = await apiClient.get<Map<String, dynamic>>(
+        '/vendors/rental/application-status',
+        context: apiClient.newContext(),
+      );
+      final data = (response.data?['data'] as Map<String, dynamic>?) ??
+          const <String, dynamic>{};
+      final app = (data['application'] as Map<String, dynamic>?) ??
+          const <String, dynamic>{};
+      if (app.isEmpty || !mounted) return;
+      setState(() {
+        String? str(String key) {
+          final v = app[key];
+          return v is String && v.isNotEmpty ? v : null;
+        }
+
+        final cnic = str('cnicNumber')?.replaceAll('-', '') ?? '';
+        if (cnic.length == 13) {
+          _cnicController.text =
+              '${cnic.substring(0, 5)}-${cnic.substring(5, 12)}-${cnic.substring(12)}';
+        }
+        _fullNameController.text = str('legalName') ?? str('displayName') ?? '';
+        _contactController.text = _toLocalContact(str('phone'));
+        // Rental maps businessName ↔ property name and serviceAreas[0] ↔
+        // the location string the host picked.
+        _propertyNameController.text = str('businessName') ?? '';
+        _addressController.text = str('businessAddress') ?? '';
+        _detailsController.text = str('about') ?? '';
+        final pt = str('propertyType');
+        if (pt != null && _propertyTypes.contains(pt)) {
+          _propertyType = pt;
+        }
+        final areas = app['serviceAreas'];
+        final areaCandidate =
+            areas is List && areas.isNotEmpty ? '${areas.first}' : null;
+        if (areaCandidate != null) {
+          _locationController.text = areaCandidate;
+        }
+        final docs = app['documentsOnFile'];
+        if (docs is List) {
+          _docsOnFile.addAll(docs.whereType<String>());
+        }
+      });
+    } catch (_) {
+      // First-time registration or offline — the empty form is the correct
+      // fallback, so a failed prefill is intentionally silent.
+    }
   }
 
   @override
@@ -81,6 +144,7 @@ class _RentalRegistrationViewState
     _contactController.dispose();
     _cnicController.dispose();
     _addressController.dispose();
+    _locationController.dispose();
     _propertyNameController.dispose();
     _detailsController.dispose();
     super.dispose();
@@ -93,8 +157,8 @@ class _RentalRegistrationViewState
     if (_fullNameController.text.trim().length < 2) {
       _errors['fullName'] = 'Enter your full name.';
     }
-    if (_contactController.text.trim().length < 7) {
-      _errors['contactNumber'] = 'Enter a valid contact number.';
+    if (!RegExp(r'^\d{10,11}$').hasMatch(_contactController.text.trim())) {
+      _errors['contactNumber'] = 'Enter your 11-digit mobile number.';
     }
     if (!RegExp(r'^\d{5}-?\d{7}-?\d$').hasMatch(_cnicController.text.trim())) {
       _errors['cnicNumber'] = 'Enter CNIC as 35202-1234567-1.';
@@ -108,11 +172,28 @@ class _RentalRegistrationViewState
     if (_propertyNameController.text.trim().length < 2) {
       _errors['propertyName'] = 'Enter the property name.';
     }
-    if (_location == null) {
-      _errors['location'] = 'Select a location.';
+    if (_locationController.text.trim().length < 3) {
+      _errors['location'] = 'Enter the property location.';
     }
     setState(() {});
     return _errors.isEmpty;
+  }
+
+  Future<void> _pickLocationOnMap() async {
+    final picked = await showOraMapLocationPicker(
+      context,
+      initialLat: _pickedLat,
+      initialLng: _pickedLng,
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _pickedLat = picked.lat;
+      _pickedLng = picked.lng;
+      if (picked.label.isNotEmpty) {
+        _locationController.text = picked.label;
+      }
+      _errors.remove('location');
+    });
   }
 
   Future<void> _pick(
@@ -136,7 +217,7 @@ class _RentalRegistrationViewState
   }
 
   Future<void> _pickPhoto(void Function(XFile) apply) async {
-    final file = await pickRegPhoto();
+    final file = await pickRegDocument();
     if (file == null || !mounted) return;
     setState(() => apply(file));
   }
@@ -150,18 +231,42 @@ class _RentalRegistrationViewState
     try {
       // D-02 vendor model: vendors/{uid}_rental doc → pending until an
       // admin approves it. The dashboard gate keys off vendorRoles in /me.
-      final location = _location ?? '';
+      final location = _locationController.text.trim();
       final city = location.contains(',')
           ? location.substring(location.lastIndexOf(',') + 1).trim()
           : location;
       final cnicDigits = _cnicController.text.trim().replaceAll('-', '');
+      // Documents are optional at registration for rental hosts by design
+      // ("optional at first, mandatory later") — but when the host does
+      // attach them they must actually reach the backend, not just the UI.
+      final documents = <String, String>{
+        if (_cnicFront != null)
+          'cnicFront': await encodeRegistrationDocument(_cnicFront!),
+        if (_cnicBack != null)
+          'cnicBack': await encodeRegistrationDocument(_cnicBack!),
+        if (_ownershipDocument != null)
+          'ownershipDocument':
+              await encodeRegistrationDocument(_ownershipDocument!),
+        if (_businessLicense != null)
+          'businessLicense':
+              await encodeRegistrationDocument(_businessLicense!),
+        if (_propertyPhoto != null)
+          'propertyPhoto': await encodeRegistrationDocument(_propertyPhoto!),
+        if (_hostPhoto != null)
+          'hostPhoto': await encodeRegistrationDocument(_hostPhoto!),
+      };
       await ref.read(submitVendorOnboardingUseCaseProvider).call(
         body: {
           'kind': 'rental',
+          if (documents.isNotEmpty) 'documents': documents,
           'displayName': _fullNameController.text.trim(),
           'businessName': _propertyNameController.text.trim(),
           'city': city.isEmpty ? 'Other' : city,
           'serviceAreas': [if (location.isNotEmpty) location],
+          'propertyType': _propertyType,
+          'businessAddress': _addressController.text.trim(),
+          if (_detailsController.text.trim().isNotEmpty)
+            'about': _detailsController.text.trim(),
           'publicContactConsent': true,
           'private': {
             'legalName': _fullNameController.text.trim(),
@@ -220,6 +325,8 @@ class _RentalRegistrationViewState
     TextCapitalization capitalization = TextCapitalization.none,
     bool verified = false,
     int maxLines = 1,
+    List<TextInputFormatter>? inputFormatters,
+    Widget? trailing,
   }) {
     final errorField = switch (field) {
       'full-name' => 'fullName',
@@ -240,6 +347,8 @@ class _RentalRegistrationViewState
       verified: verified,
       errorText: _errors[errorField],
       maxLines: maxLines,
+      inputFormatters: inputFormatters,
+      trailing: trailing,
       onChanged: (_) => _changed(errorField),
     );
   }
@@ -301,6 +410,10 @@ class _RentalRegistrationViewState
                     icon: Icons.phone_iphone_rounded,
                     label: 'Contact Number *',
                     controller: _contactController,
+                    inputFormatters: [
+                      FilteringTextInputFormatter.digitsOnly,
+                      LengthLimitingTextInputFormatter(11),
+                    ],
                     hint: '0300 1234567',
                     keyboardType: TextInputType.phone,
                     verified: _contactController.text.trim().isNotEmpty,
@@ -311,6 +424,7 @@ class _RentalRegistrationViewState
                     icon: Icons.badge_outlined,
                     label: 'CNIC Number *',
                     controller: _cnicController,
+                    inputFormatters: [CnicInputFormatter()],
                     hint: '35202-1234567-1',
                     keyboardType: TextInputType.number,
                   ),
@@ -355,19 +469,21 @@ class _RentalRegistrationViewState
               hint: 'Grand View Hotel',
               capitalization: TextCapitalization.words,
             ),
-            RegDropdownTile(
-              tileKey: const ValueKey('rental-location'),
+            _field(
+              field: 'location',
               icon: Icons.location_on_outlined,
               label: 'Location *',
-              value: _location,
-              placeholder: 'DHA Phase 6, Karachi',
-              errorText: _errors['location'],
-              onTap: () => _pick(
-                'location',
-                'Location',
-                _locations,
-                (v) => _location = v,
-                selected: _location,
+              controller: _locationController,
+              hint: 'e.g. Bahria Town, Lahore',
+              capitalization: TextCapitalization.words,
+              trailing: IconButton(
+                icon: const Icon(
+                  Icons.my_location_rounded,
+                  size: 18,
+                  color: OraColors.gold,
+                ),
+                tooltip: 'Pick on map',
+                onPressed: _pickLocationOnMap,
               ),
             ),
           ],
@@ -376,6 +492,7 @@ class _RentalRegistrationViewState
         RegRow(
           children: [
             RegUploadTile(
+              onFile: _docsOnFile.contains('propertyPhoto'),
               title: 'Property Photos',
               subtitle: 'Add good quality photos',
               icon: Icons.villa_outlined,
@@ -401,22 +518,38 @@ class _RentalRegistrationViewState
         RegRow(
           children: [
             RegUploadTile(
-              title: 'CNIC',
-              subtitle: 'Front & Back',
+              onFile: _docsOnFile.contains('cnicFront'),
+              title: 'CNIC Front',
+              subtitle: 'Optional for now',
               icon: Icons.badge_outlined,
-              file: _cnicPhoto,
-              onPick: () => _pickPhoto((f) => _cnicPhoto = f),
+              file: _cnicFront,
+              onPick: () => _pickPhoto((f) => _cnicFront = f),
             ),
             RegUploadTile(
+              onFile: _docsOnFile.contains('cnicBack'),
+              title: 'CNIC Back',
+              subtitle: 'Optional for now',
+              icon: Icons.badge_rounded,
+              file: _cnicBack,
+              onPick: () => _pickPhoto((f) => _cnicBack = f),
+            ),
+            RegUploadTile(
+              onFile: _docsOnFile.contains('ownershipDocument'),
               title: 'Property Ownership',
               subtitle: 'Title / Agreement',
               icon: Icons.assignment_outlined,
               file: _ownershipDocument,
               onPick: () => _pickPhoto((f) => _ownershipDocument = f),
             ),
+          ],
+        ),
+        const SizedBox(height: OraSpacing.sm),
+        RegRow(
+          children: [
             RegUploadTile(
+              onFile: _docsOnFile.contains('businessLicense'),
               title: 'Business License',
-              subtitle: 'if applicable',
+              subtitle: 'Optional',
               icon: Icons.workspace_premium_outlined,
               file: _businessLicense,
               onPick: () => _pickPhoto((f) => _businessLicense = f),

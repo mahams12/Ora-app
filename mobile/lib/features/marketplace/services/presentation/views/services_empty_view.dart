@@ -2,30 +2,23 @@ import 'package:flutter/material.dart';
 
 import '../../../shared/widgets/marketplace_empty_state.dart';
 import '../../../../super_app/presentation/widgets/ora_module_bottom_bar.dart';
-import '../widgets/services_module_navigation.dart';
 
 class ServicesEmptyView extends StatelessWidget {
-  const ServicesEmptyView({required this.destination, super.key});
-
-  final ServicesNavigationDestination destination;
+  const ServicesEmptyView({super.key});
 
   @override
   Widget build(BuildContext context) {
-    final isBookings = destination == ServicesNavigationDestination.bookings;
     return Scaffold(
       backgroundColor: Colors.transparent,
-      appBar: AppBar(title: Text(isBookings ? 'Bookings' : 'Saved')),
+      appBar: AppBar(title: const Text('Saved')),
       bottomNavigationBar: const OraModuleBottomBar(
         selected: OraModuleDestination.services,
       ),
-      body: MarketplaceEmptyState(
-        title: isBookings ? 'No bookings yet' : 'No saved services yet',
-        message: isBookings
-            ? 'Bookings will appear once providers are onboarded.'
-            : 'Verified services can be saved once providers are onboarded.',
-        icon: isBookings
-            ? Icons.event_note_outlined
-            : Icons.bookmark_border_rounded,
+      body: const MarketplaceEmptyState(
+        title: 'No saved services yet',
+        message:
+            'Verified services can be saved once providers are onboarded.',
+        icon: Icons.bookmark_border_rounded,
       ),
     );
   }

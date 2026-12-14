@@ -55,7 +55,13 @@ class UserProfileModel {
     Object? raw, {
     Object? vendorRoles,
   }) {
-    const statuses = {'pending', 'approved', 'rejected', 'suspended'};
+    const statuses = {
+      'pending',
+      'approved',
+      'rejected',
+      'suspended',
+      'info_requested',
+    };
     final out = <String, String>{};
     if (raw is Map) {
       for (final entry in raw.entries) {
@@ -73,7 +79,7 @@ class UserProfileModel {
         if (role is! Map) continue;
         var kind = role['kind'];
         var status = role['status'];
-        if (status == 'under_review' || status == 'info_requested') {
+        if (status == 'under_review') {
           status = 'pending';
         }
         // The D-02 model names the cargo vertical 'logistics'; the app's

@@ -18,6 +18,10 @@ import { AdminConfigService } from './config_service';
 import { AdminDisputesService } from './disputes_service';
 import { AdminFinanceService } from './finance_service';
 import { AdminReportsService } from './reports_service';
+import {
+  listAdminNotifications,
+  markNotificationsRead,
+} from './notifications';
 import { AdminVendorsService } from './vendors_service';
 import { writeAuditLog } from './audit';
 import { RideDomainError } from '../rides/types';
@@ -31,10 +35,28 @@ import {
   type AdminListingAction,
 } from '../marketplace/rental_listing_service';
 import {
+  adminGetServiceListing,
+  adminListServiceListings,
+  adminModerateServiceListing,
+  publicServiceListing,
+  type AdminServiceListingAction,
+} from '../marketplace/service_listing_service';
+import {
+  adminListCategoryRequests,
+  adminReviewCategoryRequest,
+  publicCategoryRequest,
+} from '../marketplace/service_category_service';
+import {
   adminGetBooking,
   adminListBookings,
   publicBooking,
 } from '../marketplace/rental_booking_service';
+import {
+  listListingReviews,
+  listProviderReviews,
+  publicReview,
+} from '../marketplace/service_review_service';
+import { ADMIN_AUDIT_LOGS_COLLECTION } from './audit';
 
 /**
  * /v1/admin — admin console API (ORA_ADMIN_API_SPECIFICATION.md).
@@ -660,6 +682,107 @@ export function createAdminRouter(
   );
 
   /**
+   * Ops notifications feed — new listings, pending edits and registrations
+   * surface here so nothing publishes silently.
+   */
+  router.get('/notifications', adminAuth, async (req: AdminRequest, res) => {
+    if (!requireAdminPermission(req, res, 'vendors.read')) return;
+    try {
+      const result = await listAdminNotifications(db, {
+        limit:
+          typeof req.query.limit === 'string'
+            ? Number(req.query.limit)
+            : undefined,
+        unreadOnly: req.query.unread === 'true',
+      });
+      res.status(200).json({ data: result });
+    } catch (err) {
+      sendApiError(req, res, 500, 'INTERNAL', 'Failed to load notifications.', {
+        message: err instanceof Error ? err.message : String(err),
+      });
+    }
+  });
+
+  router.post(
+    '/notifications/read',
+    adminAuth,
+    async (req: AdminRequest, res) => {
+      if (!requireAdminPermission(req, res, 'vendors.read')) return;
+      try {
+        const ids = req.body?.ids;
+        await markNotificationsRead(
+          db,
+          Array.isArray(ids) ? ids.filter((i) => typeof i === 'string') : 'all',
+        );
+        res.status(200).json({ data: { ok: true } });
+      } catch (err) {
+        sendApiError(req, res, 500, 'INTERNAL', 'Failed to mark notifications.', {
+          message: err instanceof Error ? err.message : String(err),
+        });
+      }
+    },
+  );
+
+  /**
+   * GET /v1/admin/audit — read-only audit trail (audit.read). Append-only
+   * log written by writeAuditLog; this is the only read surface. Optional
+   * targetType/targetId filters scope the history to one entity.
+   */
+  router.get('/audit', adminAuth, async (req: AdminRequest, res) => {
+    if (!requireAdminPermission(req, res, 'audit.read')) return;
+    try {
+      const limitRaw =
+        typeof req.query.limit === 'string' ? Number(req.query.limit) : 50;
+      const limit = Math.min(Math.max(limitRaw || 50, 1), 200);
+      const targetType =
+        typeof req.query.targetType === 'string' ? req.query.targetType : null;
+      const targetId =
+        typeof req.query.targetId === 'string' ? req.query.targetId : null;
+      let q: FirebaseFirestore.Query = db
+        .collection(ADMIN_AUDIT_LOGS_COLLECTION)
+        .orderBy('createdAt', 'desc')
+        .limit(limit);
+      if (targetType && targetId) {
+        q = db
+          .collection(ADMIN_AUDIT_LOGS_COLLECTION)
+          .where('targetType', '==', targetType)
+          .where('targetId', '==', targetId)
+          .limit(limit);
+      } else if (targetId) {
+        q = db
+          .collection(ADMIN_AUDIT_LOGS_COLLECTION)
+          .where('targetId', '==', targetId)
+          .limit(limit);
+      }
+      const snap = await q.get();
+      const items = snap.docs
+        .map((d) => {
+          const x = d.data();
+          const ts = x.createdAt;
+          return {
+            auditId: d.id,
+            adminUid: typeof x.adminUid === 'string' ? x.adminUid : null,
+            adminRole: typeof x.adminRole === 'string' ? x.adminRole : null,
+            action: x.action ?? null,
+            targetType: x.targetType ?? null,
+            targetId: x.targetId ?? null,
+            reason: x.reason ?? null,
+            createdAt:
+              ts && typeof ts.toDate === 'function'
+                ? ts.toDate().toISOString()
+                : null,
+          };
+        })
+        .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+      res.status(200).json({ data: { items } });
+    } catch (err) {
+      sendApiError(req, res, 500, 'INTERNAL', 'Failed to load audit trail.', {
+        message: err instanceof Error ? err.message : String(err),
+      });
+    }
+  });
+
+  /**
    * Rental listing moderation (D-02 marketplace). Distinct surface from
    * vendor approval: a listing carries its own status machine and every
    * mutation requires expectedListingVersion.
@@ -677,6 +800,10 @@ export function createAdminRouter(
             ? req.query.propertyType
             : undefined,
         q: typeof req.query.q === 'string' ? req.query.q : undefined,
+        pendingEdit:
+          typeof req.query.pendingEdit === 'string'
+            ? req.query.pendingEdit
+            : undefined,
         limit:
           typeof req.query.limit === 'string' ? Number(req.query.limit) : undefined,
         cursor:
@@ -781,6 +908,251 @@ export function createAdminRouter(
     '/rental/listings/:listingId/reactivate',
     adminAuth,
     listingAction('vendors.suspend', 'rental_listing.reactivate', 'reactivate'),
+  );
+
+  // ── Services listings moderation — parallel surface, independent state ──
+
+  router.get('/services/listings', adminAuth, async (req: AdminRequest, res) => {
+    if (!requireAdminPermission(req, res, 'vendors.read')) return;
+    try {
+      const result = await adminListServiceListings(db, {
+        status: typeof req.query.status === 'string' ? req.query.status : undefined,
+        vendorId:
+          typeof req.query.vendorId === 'string' ? req.query.vendorId : undefined,
+        city: typeof req.query.city === 'string' ? req.query.city : undefined,
+        categoryId:
+          typeof req.query.categoryId === 'string'
+            ? req.query.categoryId
+            : undefined,
+        subcategoryId:
+          typeof req.query.subcategoryId === 'string'
+            ? req.query.subcategoryId
+            : undefined,
+        q: typeof req.query.q === 'string' ? req.query.q : undefined,
+        pendingEdit:
+          typeof req.query.pendingEdit === 'string'
+            ? req.query.pendingEdit
+            : undefined,
+        limit:
+          typeof req.query.limit === 'string' ? Number(req.query.limit) : undefined,
+        cursor:
+          typeof req.query.cursor === 'string' ? req.query.cursor : undefined,
+      });
+      res.status(200).json({
+        data: {
+          ...result,
+          items: result.items.map((l) => publicServiceListing(l)),
+        },
+      });
+    } catch (err) {
+      sendApiError(req, res, 500, 'INTERNAL', 'Failed to list services listings.', {
+        message: err instanceof Error ? err.message : String(err),
+      });
+    }
+  });
+
+  router.get(
+    '/services/listings/:listingId',
+    adminAuth,
+    async (req: AdminRequest, res) => {
+      if (!requireAdminPermission(req, res, 'vendors.read')) return;
+      try {
+        const listing = await adminGetServiceListing(db, req.params.listingId);
+        // Admin inspection surfaces the split review record — listing-level
+        // ratings never merge into provider-level ones (Daraz-style split).
+        const [listingReviews, providerReviews] = await Promise.all([
+          listListingReviews(db, listing.listingId).catch(() => []),
+          listProviderReviews(db, listing.vendorId).catch(() => []),
+        ]);
+        res.status(200).json({
+          data: {
+            ...publicServiceListing(listing),
+            reviews: {
+              listing: listingReviews.map(publicReview),
+              provider: providerReviews.map(publicReview),
+            },
+          },
+        });
+      } catch (err) {
+        if (err instanceof RideDomainError) {
+          sendApiError(req, res, err.httpStatus, err.code, err.message);
+          return;
+        }
+        sendApiError(req, res, 500, 'INTERNAL', 'Failed to load listing.', {
+          message: err instanceof Error ? err.message : String(err),
+        });
+      }
+    },
+  );
+
+  const serviceListingAction =
+    (
+      permission: string,
+      action: string,
+      listingAct: AdminServiceListingAction,
+    ) =>
+    async (req: AdminRequest, res: import('express').Response) => {
+      if (!requireAdminPermission(req, res, permission)) return;
+      const listingId = req.params.listingId;
+      try {
+        const listing = await adminModerateServiceListing(
+          db,
+          req.admin!.uid,
+          listingId,
+          listingAct,
+          {
+            expectedListingVersion:
+              typeof req.body?.expectedListingVersion === 'number'
+                ? req.body.expectedListingVersion
+                : NaN,
+            ...(typeof req.body?.reason === 'string'
+              ? { reason: req.body.reason }
+              : {}),
+          },
+        );
+        await writeAuditLog(db, req, req.admin!, {
+          action,
+          targetType: 'service_listing',
+          targetId: listingId,
+          ...(typeof req.body?.reason === 'string'
+            ? { reason: req.body.reason }
+            : {}),
+        });
+        res.status(200).json({ data: publicServiceListing(listing) });
+      } catch (err) {
+        if (err instanceof RideDomainError) {
+          sendApiError(req, res, err.httpStatus, err.code, err.message);
+          return;
+        }
+        sendApiError(req, res, 500, 'INTERNAL', 'Listing action failed.', {
+          message: err instanceof Error ? err.message : String(err),
+        });
+      }
+    };
+
+  router.post(
+    '/services/listings/:listingId/approve',
+    adminAuth,
+    serviceListingAction('vendors.review', 'service_listing.approve', 'approve'),
+  );
+  router.post(
+    '/services/listings/:listingId/reject',
+    adminAuth,
+    serviceListingAction('vendors.review', 'service_listing.reject', 'reject'),
+  );
+  router.post(
+    '/services/listings/:listingId/suspend',
+    adminAuth,
+    serviceListingAction('vendors.suspend', 'service_listing.suspend', 'suspend'),
+  );
+  router.post(
+    '/services/listings/:listingId/reactivate',
+    adminAuth,
+    serviceListingAction('vendors.suspend', 'service_listing.reactivate', 'reactivate'),
+  );
+
+  // ── Services category-access requests ──────────────────────────────────
+
+  router.get('/services/category-requests', adminAuth, async (req: AdminRequest, res) => {
+    if (!requireAdminPermission(req, res, 'vendors.read')) return;
+    try {
+      const items = await adminListCategoryRequests(
+        db,
+        typeof req.query.status === 'string' ? req.query.status : undefined,
+      );
+      // Join the vendor docs so reviewers see WHO is asking — a raw vendor
+      // doc id is meaningless at review time. Batch-fetch in one getAll.
+      const vendorRefs = [...new Set(items.map((i) => i.vendorId))].map(
+        (id) => db.collection('vendors').doc(id),
+      );
+      const vendorSnaps = vendorRefs.length
+        ? await db.getAll(...vendorRefs)
+        : [];
+      const vendorNames = new Map<string, { displayName: string | null; businessName: string | null; ownerUid: string | null }>();
+      for (const snap of vendorSnaps) {
+        if (!snap.exists) continue;
+        const d = snap.data()!;
+        vendorNames.set(snap.id, {
+          displayName:
+            typeof d.displayName === 'string' ? d.displayName : null,
+          businessName:
+            typeof d.businessName === 'string' ? d.businessName : null,
+          ownerUid: typeof d.ownerUid === 'string' ? d.ownerUid : null,
+        });
+      }
+      res.status(200).json({
+        data: {
+          items: items.map((r) => ({
+            ...publicCategoryRequest(r),
+            vendorDisplayName:
+              vendorNames.get(r.vendorId)?.displayName ?? null,
+            vendorBusinessName:
+              vendorNames.get(r.vendorId)?.businessName ?? null,
+            ownerUid: vendorNames.get(r.vendorId)?.ownerUid ?? null,
+          })),
+        },
+      });
+    } catch (err) {
+      sendApiError(req, res, 500, 'INTERNAL', 'Failed to list category requests.', {
+        message: err instanceof Error ? err.message : String(err),
+      });
+    }
+  });
+
+  const categoryRequestAction =
+    (action: 'approve' | 'reject') =>
+    async (req: AdminRequest, res: import('express').Response) => {
+      if (!requireAdminPermission(req, res, 'vendors.review')) return;
+      try {
+        const reviewed = await adminReviewCategoryRequest(
+          db,
+          req.admin!.uid,
+          req.params.requestId,
+          action,
+          {
+            expectedVersion:
+              typeof req.body?.expectedVersion === 'number'
+                ? req.body.expectedVersion
+                : NaN,
+            ...(typeof req.body?.reason === 'string'
+              ? { reason: req.body.reason }
+              : {}),
+          },
+        );
+        await writeAuditLog(db, req, req.admin!, {
+          action: `service_category_request.${action}`,
+          targetType: 'service_category_request',
+          targetId: req.params.requestId,
+          ...(typeof req.body?.reason === 'string'
+            ? { reason: req.body.reason }
+            : {}),
+          newState: {
+            status: reviewed.status,
+            categoryIds: reviewed.categoryIds,
+            vendorId: reviewed.vendorId,
+          },
+        });
+        res.status(200).json({ data: publicCategoryRequest(reviewed) });
+      } catch (err) {
+        if (err instanceof RideDomainError) {
+          sendApiError(req, res, err.httpStatus, err.code, err.message);
+          return;
+        }
+        sendApiError(req, res, 500, 'INTERNAL', 'Category request action failed.', {
+          message: err instanceof Error ? err.message : String(err),
+        });
+      }
+    };
+
+  router.post(
+    '/services/category-requests/:requestId/approve',
+    adminAuth,
+    categoryRequestAction('approve'),
+  );
+  router.post(
+    '/services/category-requests/:requestId/reject',
+    adminAuth,
+    categoryRequestAction('reject'),
   );
 
   /**
@@ -1244,19 +1616,37 @@ export function createAdminRouter(
     if (!requireAdminPermission(req, res, 'config.write')) return;
     if (!requireStepUp(req, res)) return;
     try {
-      const raw = req.body?.rentalListingFeePoints;
-      if (
-        typeof raw !== 'number' ||
-        !Number.isInteger(raw) ||
-        raw < 0 ||
-        raw > 1_000_000
-      ) {
+      // Independently mutable per-module listing fees — rental and services
+      // never share fee policy. At least one must be present per request.
+      const feeKeys = ['rentalListingFeePoints', 'serviceListingFeePoints'] as const;
+      const patch: Record<string, unknown> = {};
+      for (const key of feeKeys) {
+        const raw = req.body?.[key];
+        if (raw === undefined) continue;
+        if (
+          typeof raw !== 'number' ||
+          !Number.isInteger(raw) ||
+          raw < 0 ||
+          raw > 1_000_000
+        ) {
+          sendApiError(
+            req,
+            res,
+            400,
+            'VALIDATION_ERROR',
+            `${key} must be an integer between 0 and 1,000,000.`,
+          );
+          return;
+        }
+        patch[key] = raw;
+      }
+      if (Object.keys(patch).length === 0) {
         sendApiError(
           req,
           res,
           400,
           'VALIDATION_ERROR',
-          'rentalListingFeePoints must be an integer between 0 and 1,000,000.',
+          'Provide rentalListingFeePoints and/or serviceListingFeePoints.',
         );
         return;
       }
@@ -1267,7 +1657,7 @@ export function createAdminRouter(
       );
       await ref.set(
         {
-          rentalListingFeePoints: raw,
+          ...patch,
           updatedBy: req.admin!.uid,
           updatedAt: new Date().toISOString(),
         },
@@ -1278,8 +1668,15 @@ export function createAdminRouter(
         action: 'config.wallet.update',
         targetType: 'config',
         targetId: 'walletConfig/global',
-        previousState: { rentalListingFeePoints: before.rentalListingFeePoints },
-        newState: { rentalListingFeePoints: next.rentalListingFeePoints },
+        previousState: Object.fromEntries(
+          Object.keys(patch).map((k) => [
+            k,
+            before[k as keyof typeof before],
+          ]),
+        ),
+        newState: Object.fromEntries(
+          Object.keys(patch).map((k) => [k, next[k as keyof typeof next]]),
+        ),
       });
       res.status(200).json({ data: next });
     } catch (err) {
@@ -1370,7 +1767,9 @@ export function createAdminRouter(
   router.get('/finance', adminAuth, async (req: AdminRequest, res) => {
     if (!requireAdminPermission(req, res, 'finance.read')) return;
     try {
-      res.status(200).json({ data: await finance.overview() });
+      const days =
+        typeof req.query.days === 'string' ? Number(req.query.days) : undefined;
+      res.status(200).json({ data: await finance.overview(days) });
     } catch (err) {
       sendApiError(req, res, 500, 'INTERNAL', 'Failed to compute finance.', {
         message: err instanceof Error ? err.message : String(err),
@@ -1382,7 +1781,9 @@ export function createAdminRouter(
   router.get('/reports/overview', adminAuth, async (req: AdminRequest, res) => {
     if (!requireAdminPermission(req, res, 'dashboard.read')) return;
     try {
-      res.status(200).json({ data: await reports.overview() });
+      const days =
+        typeof req.query.days === 'string' ? Number(req.query.days) : undefined;
+      res.status(200).json({ data: await reports.overview(days) });
     } catch (err) {
       sendApiError(req, res, 500, 'INTERNAL', 'Failed to compute report.', {
         message: err instanceof Error ? err.message : String(err),

@@ -6,6 +6,10 @@ const USERS = 'users';
 const DRIVERS = 'drivers';
 const GEO_DRIVERS = 'geoDrivers';
 const OUTBOX = 'outbox';
+const VENDORS = 'vendors';
+const SERVICE_LISTINGS = 'serviceListings';
+const RENTAL_LISTINGS = 'rentalListings';
+const CATEGORY_REQUESTS = 'serviceCategoryRequests';
 const ADMIN_METRICS = 'adminMetrics';
 const METRICS_DOC = 'dashboard';
 
@@ -47,6 +51,17 @@ export interface DashboardAggregates {
   ridesPerDay: { date: string; label: string; count: number }[];
 }
 
+export interface PendingReviewCounts {
+  drivers: number;
+  vendors: number;
+  /** Service listings awaiting review, including pending edits. */
+  serviceListings: number;
+  /** Rental listings awaiting review, including pending edits. */
+  rentalListings: number;
+  categoryRequests: number;
+  total: number;
+}
+
 export interface DashboardPayload {
   summary: {
     totalRides: number;
@@ -62,6 +77,7 @@ export interface DashboardPayload {
   ridesPerDay: { date: string; label: string; count: number }[];
   recentActivity: DashboardActivityItem[];
   pendingDriverReviews: PendingDriverReview[];
+  pendingReviews: PendingReviewCounts;
   computedAt: string;
 }
 
@@ -97,6 +113,12 @@ export class AdminDashboardService {
       recentRidesSnap,
       recentDriversSnap,
       pendingUsersSnap,
+      vendorsPending,
+      servicePending,
+      serviceEdits,
+      rentalPending,
+      rentalEdits,
+      catReqPending,
     ] = await Promise.all([
       this.aggregates(now),
       countWhere(this.db, USERS, 'driverStatus', 'in', REVIEW_QUEUE_STATUSES),
@@ -123,7 +145,41 @@ export class AdminDashboardService {
         .where('driverStatus', 'in', REVIEW_QUEUE_STATUSES)
         .limit(PENDING_REVIEW_LIMIT)
         .get(),
+      countWhere(this.db, VENDORS, 'status', '==', 'pending').catch(() => 0),
+      countWhere(this.db, SERVICE_LISTINGS, 'status', '==', 'pending_review').catch(() => 0),
+      this.db
+        .collection(SERVICE_LISTINGS)
+        .where('pendingEditAt', '>', '')
+        .count()
+        .get()
+        .then((s) => s.data().count)
+        .catch(() => 0),
+      countWhere(this.db, RENTAL_LISTINGS, 'status', '==', 'pending_review').catch(() => 0),
+      this.db
+        .collection(RENTAL_LISTINGS)
+        .where('pendingEditAt', '>', '')
+        .count()
+        .get()
+        .then((s) => s.data().count)
+        .catch(() => 0),
+      countWhere(this.db, CATEGORY_REQUESTS, 'status', '==', 'pending').catch(() => 0),
     ]);
+
+    const pendingReviews: PendingReviewCounts = {
+      drivers: openReviews,
+      vendors: vendorsPending,
+      serviceListings: servicePending + serviceEdits,
+      rentalListings: rentalPending + rentalEdits,
+      categoryRequests: catReqPending,
+      total:
+        openReviews +
+        vendorsPending +
+        servicePending +
+        serviceEdits +
+        rentalPending +
+        rentalEdits +
+        catReqPending,
+    };
 
     // ---- recentActivity: merge newest rides + driver applications ------
     const activity: DashboardActivityItem[] = [];
@@ -221,6 +277,7 @@ export class AdminDashboardService {
       ridesPerDay: aggregates.ridesPerDay,
       recentActivity,
       pendingDriverReviews,
+      pendingReviews,
       computedAt: now.toISOString(),
     };
   }

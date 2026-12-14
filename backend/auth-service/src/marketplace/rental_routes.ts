@@ -241,8 +241,14 @@ export function createRentalMarketplaceRouter(db: Firestore): Router {
         uid,
         req.params.listingId,
       );
+      const payload = publicListing(listing, vendorName ?? undefined);
+      if (uid !== listing.ownerUid) {
+        // Customers see only the approved public version — a pending edit's
+        // unpublished content is owner/admin-only.
+        payload.pendingEdit = null;
+      }
       sendData(req, res, 200, {
-        ...publicListing(listing, vendorName ?? undefined),
+        ...payload,
         ownerPhone,
       });
     } catch (err) {

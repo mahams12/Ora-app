@@ -81,3 +81,6 @@ mobile/test_outputs/
 
 # Device-test screenshot/log output
 test/device/logs/
+
+# Local Firebase emulator state (dev only, regenerated)
+emulator-data/

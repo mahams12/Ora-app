@@ -3,7 +3,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../../app/router/routes.dart';
 
-enum ServicesNavigationDestination { explore, bookings, saved }
+enum ServicesNavigationDestination { explore, inquiries, saved }
 
 class ServicesModuleNavigation extends StatelessWidget {
   const ServicesModuleNavigation({required this.selected, super.key});
@@ -18,7 +18,7 @@ class ServicesModuleNavigation extends StatelessWidget {
         final destination = ServicesNavigationDestination.values[index];
         context.go(switch (destination) {
           ServicesNavigationDestination.explore => AppRoutes.services,
-          ServicesNavigationDestination.bookings => AppRoutes.servicesBookings,
+          ServicesNavigationDestination.inquiries => AppRoutes.myServiceInquiries,
           ServicesNavigationDestination.saved => AppRoutes.servicesSaved,
         });
       },
@@ -29,9 +29,9 @@ class ServicesModuleNavigation extends StatelessWidget {
           label: 'Explore',
         ),
         NavigationDestination(
-          icon: Icon(Icons.event_note_outlined),
-          selectedIcon: Icon(Icons.event_note_rounded),
-          label: 'Bookings',
+          icon: Icon(Icons.chat_bubble_outline_rounded),
+          selectedIcon: Icon(Icons.chat_bubble_rounded),
+          label: 'Inquiries',
         ),
         NavigationDestination(
           icon: Icon(Icons.bookmark_border_rounded),

@@ -16,7 +16,7 @@ export function emitOutboxEvent(
   db: Firestore,
   input: {
     eventType: string;
-    aggregateType: 'rental_booking' | 'rental_inquiry';
+    aggregateType: 'rental_booking' | 'rental_inquiry' | 'service_inquiry';
     aggregateId: string;
     aggregateVersion: number;
     correlationId: string;

@@ -37,6 +37,7 @@ dependencies:
     path: ../../flutter_chat_ui/packages/flutter_chat_ui
   path_provider: ^2.1.5
   crypto: ^3.0.8
+  file_picker: 10.3.3
 
 dependency_overrides:
   freezed_annotation: ^3.1.0

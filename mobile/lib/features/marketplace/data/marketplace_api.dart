@@ -616,6 +616,10 @@ class MarketplaceApi {
       if (location.isNotEmpty) 'city': city,
       if (area != null && area.isNotEmpty) 'area': area,
       if (location.isNotEmpty) 'address': location,
+      if (body['lat'] is num && body['lng'] is num) ...{
+        'lat': body['lat'],
+        'lng': body['lng'],
+      },
       if (body['price'] != null) 'priceMinor': price * 100,
       if (body['priceUnit'] != null)
         'priceUnit': switch (body['priceUnit']) {

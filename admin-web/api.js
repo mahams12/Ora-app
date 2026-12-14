@@ -4,11 +4,17 @@
  * No Firebase web SDK needed (no web app registered in the project yet).
  */
 (function () {
-  const API_BASE = 'http://127.0.0.1:8080';
-  const AUTH_EMU = 'http://127.0.0.1:9099';
+  // Deployment overrides via config.js (see config.example.js). apiBase: ''
+  // means same-origin — used when the backend serves admin-web itself
+  // (ORA_ADMIN_WEB_DIR), which removes the CORS surface entirely.
+  const CFG = window.ORA_ADMIN_CONFIG || {};
+  const API_BASE = CFG.apiBase !== undefined ? CFG.apiBase : 'http://127.0.0.1:8080';
+  const AUTH_EMU = CFG.authEmulatorBase !== undefined ? CFG.authEmulatorBase : 'http://127.0.0.1:9099';
   const AUTH_PROD = 'https://identitytoolkit.googleapis.com';
   const TOKEN_PROD = 'https://securetoken.googleapis.com';
-  const API_KEY = 'AIzaSyD7c36Ib75-RfI_apkBbvDNvAn1HVLjsrQ';
+  const API_KEY = CFG.firebaseApiKey !== undefined
+    ? CFG.firebaseApiKey
+    : 'AIzaSyD7c36Ib75-RfI_apkBbvDNvAn1HVLjsrQ';
   // 'auto' tries the auth emulator first, falls back to real Identity Toolkit —
   // matches whatever mode the :8080 backend was launched in.
   let authMode = 'auto';
@@ -198,5 +204,31 @@
   function setOperator(op) { writeOperator(op); }
   function signOut() { writeTokens(null); writeOperator(null); }
 
-  window.OraApi = { signIn, apiFetch, idToken, hasSession, operator, setOperator, signOut };
+  /** Identity Toolkit password change — real credential mutation against
+   * whichever auth backend the session came from. Returns fresh tokens. */
+  async function changePassword(newPassword) {
+    const token = await idToken();
+    if (!token) throw { code: 'AUTH', message: 'Session expired — sign in again.' };
+    const base = authMode === 'emulator' ? AUTH_EMU : AUTH_PROD;
+    const url = base === AUTH_PROD
+      ? `${base}/v1/accounts:update?key=${API_KEY}`
+      : `${base}/identitytoolkit.googleapis.com/v1/accounts:update?key=${API_KEY}`;
+    const res = await postJson(url, {
+      idToken: token,
+      password: newPassword,
+      returnSecureToken: true,
+    });
+    // Password change invalidates the old token server-side — persist the
+    // fresh pair so the session survives.
+    if (res.idToken) {
+      storeAuth({
+        idToken: res.idToken,
+        refreshToken: res.refreshToken,
+        expiresIn: res.expiresIn,
+      });
+    }
+    return res;
+  }
+
+  window.OraApi = { signIn, apiFetch, idToken, hasSession, operator, setOperator, signOut, changePassword };
 })();

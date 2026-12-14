@@ -4,12 +4,15 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../../app/router/routes.dart';
 import '../../../../../app/theme/ora_colors.dart';
-import '../../../../../app/theme/ora_radius.dart';
 import '../../../../../app/theme/ora_spacing.dart';
 import '../../../../../app/theme/ora_typography.dart';
 import '../../../catalogue/catalogue_provider.dart';
 import '../../../catalogue/catalogue_search.dart';
+import '../../../data/marketplace_models.dart';
+import '../../../data/services_models.dart';
+import '../../../data/services_providers.dart';
 import '../../../shared/widgets/marketplace_empty_state.dart';
+import 'service_detail_view.dart';
 import '../widgets/service_subcategory_icons.dart';
 import '../../../../super_app/presentation/widgets/ora_module_bottom_bar.dart';
 
@@ -77,27 +80,85 @@ class ServicesSearchResultsView extends ConsumerWidget {
                   },
                 ),
               ),
-              Container(
-                width: double.infinity,
-                margin: const EdgeInsets.fromLTRB(
-                  OraSpacing.md,
-                  0,
-                  OraSpacing.md,
-                  OraSpacing.md,
-                ),
-                padding: const EdgeInsets.all(OraSpacing.sm),
-                decoration: BoxDecoration(
-                  color: OraColors.infoMuted,
-                  borderRadius: BorderRadius.circular(OraRadius.card),
-                ),
-                child: const Text(
-                  'Provider search will be available once providers are '
-                  'onboarded',
-                ),
-              ),
+              _ProviderResults(query: query),
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+/// Live provider listings matching the query via the services browse
+/// endpoint (`q` token search server-side). Renders above the catalogue
+/// shortcuts so customers reach real providers first.
+class _ProviderResults extends ConsumerWidget {
+  const _ProviderResults({required this.query});
+
+  final String query;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final results = ref.watch(
+      serviceListingsProvider(ServiceBrowseQuery(q: query)),
+    );
+    final items = results.valueOrNull ?? const <ServiceListing>[];
+    if (items.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.fromLTRB(
+        OraSpacing.md,
+        0,
+        OraSpacing.md,
+        OraSpacing.md,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Providers',
+            style: OraTypography.bodyEmphasis(OraColors.textPrimary),
+          ),
+          const SizedBox(height: OraSpacing.xs),
+          for (final listing in items.take(6))
+            Card(
+              margin: const EdgeInsets.only(bottom: OraSpacing.xs),
+              color: OraColors.surface,
+              child: ListTile(
+                leading: listing.coverThumb != null
+                    ? CircleAvatar(
+                        backgroundImage: MarketplaceListing.photoProvider(
+                          listing.coverThumb!,
+                          cacheWidth: 200,
+                        ),
+                      )
+                    : const CircleAvatar(
+                        child: Icon(Icons.handyman_outlined),
+                      ),
+                title: Text(
+                  listing.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: Text(
+                  '${listing.city} · PKR ${listing.priceRupees}'
+                  ' / ${listing.priceUnit}'
+                  '${listing.ratingCount > 0 ? ' · ★ ${listing.ratingAvg.toStringAsFixed(1)}' : ''}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                trailing: const Icon(
+                  Icons.chevron_right_rounded,
+                  color: OraColors.textMuted,
+                ),
+                onTap: () => context.push(
+                  ServiceDetailView.path(listing.listingId),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

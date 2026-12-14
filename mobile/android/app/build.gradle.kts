@@ -152,3 +152,14 @@ flutter {
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }
+
+// Test-only pin: the Flutter SDK's integration_test plugin resolves
+// espresso-core:3.2+, whose pre-namespace artifacts clash under AGP 8
+// ("Namespace 'androidx.test.espresso' is used in multiple modules") and break
+// even non-test debug builds at manifest merge. Espresso 3.6.x declares unique
+// namespaces. Never shipped — espresso is a test-only dependency.
+configurations.all {
+    resolutionStrategy {
+        force("androidx.test.espresso:espresso-core:3.6.1")
+    }
+}
