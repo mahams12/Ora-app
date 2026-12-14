@@ -209,6 +209,57 @@ void main() {
     expect(find.text('/rides/request?category=zip'), findsOneWidget);
   });
 
+  testWidgets(
+    'all six ride categories open the ride request without a service param',
+    (tester) async {
+      final router = _router();
+      addTearDown(router.dispose);
+
+      await tester.pumpWidget(_app(router));
+      await tester.pumpAndSettle();
+
+      const cases = <String, String>{
+        'Bike': 'zip',
+        'Rickshaw': 'trio',
+        'Mini': 'easy',
+        'AC': 'breeze',
+        'Premium': 'premium',
+        'Business class': 'executive',
+      };
+      for (final entry in cases.entries) {
+        // Scroll gradually — the grid builds lazily, so overshooting
+        // disposes earlier cards and the finder comes up empty.
+        final item = find.text(entry.key);
+        final scrollable = find.byType(CustomScrollView).first;
+        for (var i = 0; i < 12 && item.evaluate().isEmpty; i++) {
+          await tester.drag(scrollable, const Offset(0, -240));
+          await tester.pumpAndSettle();
+        }
+        expect(item, findsOneWidget, reason: entry.key);
+        await tester.ensureVisible(item);
+        await tester.pumpAndSettle();
+        await tester.tap(item);
+        await tester.pumpAndSettle();
+        expect(
+          find.text('/rides/request?category=${entry.value}'),
+          findsOneWidget,
+          reason: '${entry.key} must open RideRequestView',
+        );
+        expect(find.textContaining('service=move'), findsNothing);
+        router.pop();
+        await tester.pumpAndSettle();
+        // Return to the top of the hub for the next category.
+        for (var i = 0; i < 8; i++) {
+          await tester.drag(
+            find.byType(CustomScrollView).first,
+            const Offset(0, 400),
+          );
+          await tester.pumpAndSettle();
+        }
+      }
+    },
+  );
+
   testWidgets('Rides hub Intercity uses the existing intercity route', (
     tester,
   ) async {

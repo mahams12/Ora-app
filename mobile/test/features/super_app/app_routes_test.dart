@@ -14,6 +14,16 @@ void main() {
       AppRoutes.rideRequestUri(category: 'zip', service: 'intercity'),
       '/rides/request?category=zip&service=intercity',
     );
+    // service=move is the only value that routes to LogisticsRequestView;
+    // courier keeps its own service on the shared ride-request route.
+    expect(
+      AppRoutes.rideRequestUri(service: 'move', category: 'trucks'),
+      '/rides/request?category=trucks&service=move',
+    );
+    expect(
+      AppRoutes.rideRequestUri(service: 'courier'),
+      '/rides/request?service=courier',
+    );
   });
 
   test('rides hub does not shadow ride request or active ride routes', () {

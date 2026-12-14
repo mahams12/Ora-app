@@ -309,8 +309,10 @@ GoRouter createAppRouter({
           final service = state.uri.queryParameters['service'];
           final category = state.uri.queryParameters['category'];
           // Ora Move — logistics bookings use the dedicated full-page form;
-          // rides/courier keep the original map composer untouched.
-          if (service == 'move') {
+          // rides/courier keep the original map composer untouched. Normalize
+          // so a case/whitespace variant can't smuggle 'move' into the ride
+          // composer (seedServiceType lowercases before validating).
+          if (service?.trim().toLowerCase() == 'move') {
             return LogisticsRequestView(
               initialCategoryId: category,
               initialServiceType: service,

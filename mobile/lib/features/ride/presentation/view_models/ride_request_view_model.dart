@@ -625,15 +625,26 @@ class RideRequestViewModel extends AutoDisposeNotifier<RideRequestUiState> {
       clearError: true,
     );
 
-    // Category/serviceType from the draft only when nothing else set them
-    // (a route deep-link seed that already landed wins).
-    if (s.categoryId == 'easy' && anyCategoryById(draft.categoryId) != null) {
+    // Category from the draft only when nothing else set it (a route
+    // deep-link seed that already landed wins). Move vehicle classes are
+    // only valid inside a move entry — LogisticsRequestView seeds
+    // serviceType='move' — so a cargo draft can never leak a cargo
+    // category into a plain ride request.
+    final draftCategoryOk = next.isMove
+        ? anyCategoryById(draft.categoryId) != null
+        : rideCategoryById(draft.categoryId) != null;
+    // 'easy' is the untouched ride default; in move mode an entry that only
+    // seeded serviceType='move' sits on the first move class with no vehicle
+    // option selected — both count as "nothing else set the category".
+    final untouchedCategory = s.categoryId == 'easy' ||
+        (next.isMove && s.moveVehicleOptionId == null);
+    if (untouchedCategory && draftCategoryOk) {
       next = next.copyWith(categoryId: draft.categoryId);
     }
-    if (s.serviceType == 'ride' &&
-        kRideRequestSeedableServiceTypes.contains(draft.serviceType)) {
-      next = next.copyWith(serviceType: draft.serviceType);
-    }
+    // Service type is never restored from a draft: every entry point seeds
+    // its own service (ride/courier/intercity/buy_deliver via the route,
+    // 'move' via LogisticsRequestView). Restoring it here would let a stale
+    // logistics draft flip a normal ride request into the cargo composer.
 
     // Ora Move — restore the manifest, the hub vehicle-option chip and the
     // chosen/pricing city. The restored city is authoritative: it was
@@ -644,11 +655,17 @@ class RideRequestViewModel extends AutoDisposeNotifier<RideRequestUiState> {
       next = next.copyWith(cargo: draft.cargo);
     }
     if (next.isMove &&
+        s.moveVehicleOptionId == null &&
         draft.moveVehicleOptionId != null &&
         draft.moveVehicleOptionId!.isNotEmpty) {
-      next = next.copyWith(
-        moveVehicleOptionId: draft.moveVehicleOptionId,
-      );
+      final optionId = draft.moveVehicleOptionId!;
+      // Keep categoryId (the backend class) consistent with the restored
+      // option, mirroring selectMoveOption's group→class mapping.
+      final mapped = kMoveCategoryByVehicleGroup[optionId] ??
+          (moveCategoryById(optionId) != null ? optionId : null);
+      next = mapped != null
+          ? next.copyWith(categoryId: mapped, moveVehicleOptionId: optionId)
+          : next.copyWith(moveVehicleOptionId: optionId);
     }
     final restoredCity = draft.citySlug != null
         ? normalizePassengerCitySlug(draft.citySlug)
@@ -813,7 +830,13 @@ class RideRequestViewModel extends AutoDisposeNotifier<RideRequestUiState> {
       );
       return;
     }
-    if (anyCategoryById(categoryId) == null) return;
+    // Validate against the service-appropriate option set (mirrors
+    // selectCategory): a move_* class deep-linked without service=move must
+    // not stick on a ride/courier request.
+    final valid = state.isMove
+        ? anyCategoryById(categoryId) != null
+        : rideCategoryById(categoryId) != null;
+    if (!valid) return;
     state = state.copyWith(
       categoryId: categoryId,
       moveVehicleOptionId: state.isMove ? categoryId : null,

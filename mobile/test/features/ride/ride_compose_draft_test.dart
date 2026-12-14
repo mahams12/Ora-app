@@ -270,6 +270,9 @@ void main() {
       addTearDown(c.dispose);
       final sub = c.listen(rideRequestViewModelProvider, (_, __) {});
       addTearDown(sub.close);
+      // Intercity entries seed their service via the route (?service=…);
+      // the draft restores content, never the service itself.
+      c.read(rideRequestViewModelProvider.notifier).seedServiceType('intercity');
       await settle();
 
       final s = c.read(rideRequestViewModelProvider);
@@ -432,6 +435,8 @@ void main() {
         addTearDown(c.dispose);
         final sub = c.listen(rideRequestViewModelProvider, (_, __) {});
         addTearDown(sub.close);
+        // LogisticsRequestView seeds serviceType='move' on entry.
+        c.read(rideRequestViewModelProvider.notifier).seedServiceType('move');
         await settle();
 
         final s = c.read(rideRequestViewModelProvider);
@@ -454,6 +459,81 @@ void main() {
         expect(s.hasValidCargo, isTrue);
       },
     );
+
+    test(
+      'move draft never flips a plain ride request into cargo mode',
+      () async {
+        // Regression: a persisted logistics draft used to restore
+        // serviceType='move' into RideRequestView, so tapping Bike/Rickshaw/
+        // Mini/AC/Premium/Business class opened the cargo composer.
+        final store = _DraftStore(
+          stored: RideComposeDraft(
+            savedAtMillis:
+                DateTime.now().toUtc().millisecondsSinceEpoch,
+            categoryId: 'move_truck',
+            serviceType: 'move',
+            citySlug: 'lahore',
+            moveVehicleOptionId: 'trucks',
+            cargo: const CargoDraft(
+              shipmentType: 'intercity',
+              cargoType: 'furniture',
+              weightText: '352',
+              senderName: 'Ali Sender',
+            ),
+            pickup: const RideComposeDraftPoint(
+              lat: 31.45,
+              lng: 74.27,
+              source: PassengerLocationSource.place,
+              confirmed: true,
+              address: 'DHA Phase 5',
+            ),
+          ),
+        );
+        final c = container(store: store, uid: _uid);
+        addTearDown(c.dispose);
+        final sub = c.listen(rideRequestViewModelProvider, (_, __) {});
+        addTearDown(sub.close);
+        // No seedServiceType call — this is the category-card entry path.
+        await settle();
+
+        final s = c.read(rideRequestViewModelProvider);
+        expect(s.serviceType, 'ride');
+        expect(s.isMove, isFalse);
+        expect(s.categoryId, 'easy'); // move_truck must not leak
+        expect(s.moveVehicleOptionId, isNull);
+        expect(s.cargo.weightText, isEmpty);
+        expect(s.cargo.senderName, isEmpty);
+        // Endpoint/text draft content still restores — only the service
+        // and cargo payload are isolated.
+        expect(s.confirmedPickup!.address, 'DHA Phase 5');
+      },
+    );
+
+    test('courier draft does not flip a plain ride request either', () async {
+      final store = _DraftStore(
+        stored: RideComposeDraft(
+          savedAtMillis: DateTime.now().toUtc().millisecondsSinceEpoch,
+          categoryId: 'easy',
+          serviceType: 'courier',
+          pickup: const RideComposeDraftPoint(
+            lat: 31.45,
+            lng: 74.27,
+            source: PassengerLocationSource.place,
+            confirmed: true,
+            address: 'DHA Phase 5',
+          ),
+        ),
+      );
+      final c = container(store: store, uid: _uid);
+      addTearDown(c.dispose);
+      final sub = c.listen(rideRequestViewModelProvider, (_, __) {});
+      addTearDown(sub.close);
+      await settle();
+
+      final s = c.read(rideRequestViewModelProvider);
+      expect(s.serviceType, 'ride');
+      expect(s.isCourier, isFalse);
+    });
 
     test(
       'manifest-only move draft still counts as content worth persisting',
