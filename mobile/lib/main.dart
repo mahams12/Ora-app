@@ -86,6 +86,11 @@ void main() async {
       if (!kIsWeb) {
         await FirebaseAuth.instance.setSettings(
           appVerificationDisabledForTesting: true,
+          // Debug/emulator only: force the in-app reCAPTCHA flow so
+          // sendVerificationCode is issued by this app's FirebaseAuth client
+          // (which honors useAuthEmulator) instead of being brokered through
+          // Google Play services, which cannot reach the local emulator.
+          forceRecaptchaFlow: true,
         );
       }
       _startupMark('firebase_auth_settings_done');
@@ -95,7 +100,14 @@ void main() async {
         'ORA_FIREBASE_EMULATOR_HOST',
       );
       if (emulatorHost.isNotEmpty) {
-        await FirebaseAuth.instance.useAuthEmulator(emulatorHost, 9099);
+        // automaticHostMapping stays off: the define is authoritative. LAN IPs
+        // are used as-is, and 127.0.0.1 (adb reverse on physical devices) must
+        // not be remapped to the emulator-only 10.0.2.2 alias.
+        await FirebaseAuth.instance.useAuthEmulator(
+          emulatorHost,
+          9099,
+          automaticHostMapping: false,
+        );
         FirebaseDatabase.instance.useDatabaseEmulator(emulatorHost, 9000);
         debugPrint('ORA FIREBASE EMULATOR = $emulatorHost (auth:9099 rtdb:9000)');
       }
