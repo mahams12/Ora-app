@@ -1,8 +1,6 @@
-import 'dart:convert';
-import 'dart:typed_data';
-
 import 'package:flutter/material.dart';
 
+import '../../../core/media/adaptive_image.dart';
 import '../ora_colors.dart';
 import '../ora_typography.dart';
 
@@ -29,7 +27,10 @@ class OraAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bytes = _decode(avatarData);
+    // adaptiveImageProvider caches decoded data-url bytes by URL string —
+    // decoding per build would hand Image.memory a fresh Uint8List each
+    // time, busting the image cache and flashing the avatar on rebuilds.
+    final provider = adaptiveImageProvider(avatarData);
     return Container(
       width: size,
       height: size,
@@ -38,8 +39,12 @@ class OraAvatar extends StatelessWidget {
         shape: BoxShape.circle,
         gradient: _goldGradient,
       ),
-      child: bytes != null
-          ? Image.memory(bytes, fit: BoxFit.cover)
+      child: provider != null
+          ? Image(
+              image: provider,
+              fit: BoxFit.cover,
+              gaplessPlayback: true,
+            )
           : Center(
               child: Text(
                 initials,
@@ -52,16 +57,5 @@ class OraAvatar extends StatelessWidget {
               ),
             ),
     );
-  }
-
-  static Uint8List? _decode(String? dataUrl) {
-    if (dataUrl == null) return null;
-    final comma = dataUrl.indexOf(',');
-    if (comma < 0) return null;
-    try {
-      return base64Decode(dataUrl.substring(comma + 1));
-    } catch (_) {
-      return null;
-    }
   }
 }
