@@ -12,6 +12,7 @@ import '../../../../app/theme/ora_typography.dart';
 import '../../../../app/theme/widgets/widgets.dart';
 import '../../../../core/utils/responsive.dart';
 import '../../../ride/domain/entities/ride.dart';
+import '../../../ride/domain/models/ride_category_option.dart';
 import '../../../ride/presentation/history/ride_history_display.dart';
 import '../../../ride/presentation/widgets/ride_card/ride_card.dart';
 import '../../../ride/presentation/widgets/ride_card/ride_card_assets.dart';
@@ -23,9 +24,10 @@ import '../view_models/driver_my_offers_view_model.dart';
 import 'driver_open_rides_view.dart';
 import '../widgets/driver_ui_kit.dart';
 
-/// Driver "My rides" — Active / Completed tabs over the
-/// server ride list (GET /v1/rides). Client-side bucketing only; the list
-/// is never fabricated.
+/// Driver "Jobs" — Requests / Offers / Active / Delivered tabs.
+/// Requests embeds the open-requests feed (DriverOpenRidesView); Offers,
+/// Active and Delivered bucket the server ride list (GET /v1/rides).
+/// Client-side bucketing only; nothing is fabricated.
 class DriverAssignedRidesView extends ConsumerStatefulWidget {
   const DriverAssignedRidesView({
     super.key,
@@ -33,7 +35,13 @@ class DriverAssignedRidesView extends ConsumerStatefulWidget {
     this.ridePathFor = AppRoutes.driverRidePath,
     this.jobSingular = 'ride',
     this.jobPlural = 'rides',
-    this.showOffersGiven = false,
+    this.requestsInfoText =
+        'Available ride requests from Ora\'s servers for approved drivers.',
+    this.requestsSheetTitle = 'New Ride Request',
+    this.requestsOfferLabel = 'Passenger Offer',
+    this.requestsInvitesSectionLabel = 'Ride requests for you',
+    this.requestsServiceTypeOptions = rideHistoryServiceTypes,
+    this.requestsCategoryOptions = kRideCategoryOptions,
   });
 
   final bool active;
@@ -47,23 +55,31 @@ class DriverAssignedRidesView extends ConsumerStatefulWidget {
   final String jobSingular;
   final String jobPlural;
 
-  /// Logistics My Deliveries — adds the Offers Given tab (offers the
-  /// partner submitted, with pending/expired/rejected statuses and the
-  /// send-offer-again action for still-open requests).
-  final bool showOffersGiven;
+  /// Requests-tab copy/filter overrides forwarded to the embedded
+  /// DriverOpenRidesView — the logistics shell passes cargo-scoped values.
+  final String requestsInfoText;
+  final String requestsSheetTitle;
+  final String requestsOfferLabel;
+  final String requestsInvitesSectionLabel;
+  final List<String> requestsServiceTypeOptions;
+  final List<RideCategoryOption> requestsCategoryOptions;
 
   @override
   ConsumerState<DriverAssignedRidesView> createState() =>
       _DriverAssignedRidesViewState();
 }
 
-enum _BookingTab { offers, active, completed }
+enum _BookingTab { requests, offers, active, delivered }
 
 class _DriverAssignedRidesViewState
     extends ConsumerState<DriverAssignedRidesView>
     with WidgetsBindingObserver {
   bool _initialLoadRequested = false;
-  _BookingTab _tab = _BookingTab.active;
+  _BookingTab _tab = _BookingTab.requests;
+
+  /// Tabs mount lazily on first visit, then stay alive in the IndexedStack
+  /// so feed state, scroll position and polling survive tab switches.
+  final Set<_BookingTab> _mountedTabs = {_BookingTab.requests};
 
   @override
   void initState() {
@@ -120,11 +136,49 @@ class _DriverAssignedRidesViewState
   bool _isActive(Ride ride) =>
       !_isCompleted(ride) && !isDriverJobTerminalState(ride.state);
 
-  List<Ride> _bucket(List<Ride> rides) => switch (_tab) {
-    _BookingTab.offers => const [],
+  List<Ride> _bucket(_BookingTab tab, List<Ride> rides) => switch (tab) {
     _BookingTab.active => rides.where(_isActive).toList(),
-    _BookingTab.completed => rides.where(_isCompleted).toList(),
+    _BookingTab.delivered => rides.where(_isCompleted).toList(),
+    _ => const [],
   };
+
+  Widget _tabPane(
+    _BookingTab tab,
+    DriverAssignedRidesUiState state,
+    DriverAssignedRidesViewModel vm,
+    double padding,
+  ) {
+    switch (tab) {
+      case _BookingTab.requests:
+        return DriverOpenRidesView(
+          active: widget.active,
+          infoText: widget.requestsInfoText,
+          sheetTitle: widget.requestsSheetTitle,
+          offerLabel: widget.requestsOfferLabel,
+          invitesSectionLabel: widget.requestsInvitesSectionLabel,
+          serviceTypeOptions: widget.requestsServiceTypeOptions,
+          categoryOptions: widget.requestsCategoryOptions,
+        );
+      case _BookingTab.offers:
+        return _OffersGivenPane(
+          jobSingular: widget.jobSingular,
+          ridePathFor: widget.ridePathFor,
+        );
+      case _BookingTab.active:
+      case _BookingTab.delivered:
+        return _AssignedPane(
+          state: state,
+          delivered: tab == _BookingTab.delivered,
+          rides: _bucket(tab, state.rides),
+          jobSingular: widget.jobSingular,
+          jobPlural: widget.jobPlural,
+          ridePathFor: widget.ridePathFor,
+          onLoadMore: vm.loadMore,
+          onRefresh: vm.refresh,
+          onRetry: vm.retry,
+        );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -136,7 +190,6 @@ class _DriverAssignedRidesViewState
     final vm = ref.read(driverAssignedRidesViewModelProvider.notifier);
     final padding = Responsive.horizontalPadding(context);
     final activeCount = state.rides.where(_isActive).length;
-    final tabRides = _bucket(state.rides);
 
     return SafeArea(
       top: false,
@@ -151,19 +204,17 @@ class _DriverAssignedRidesViewState
               OraSpacing.sm,
             ),
             child: DriverSegmentedTabs(
-              tabs: widget.showOffersGiven
-                  ? ['Offers', 'Active ($activeCount)', 'Delivered']
-                  : ['Active ($activeCount)', 'Completed'],
-              selectedIndex: widget.showOffersGiven
-                  ? _tab.index
-                  : _tab.index - 1 < 0
-                  ? 0
-                  : _tab.index - 1,
-              onSelected: (i) => setState(
-                () => _tab = widget.showOffersGiven
-                    ? _BookingTab.values[i]
-                    : _BookingTab.values[i + 1],
-              ),
+              tabs: [
+                'Requests',
+                'Offers',
+                'Active ($activeCount)',
+                'Delivered',
+              ],
+              selectedIndex: _tab.index,
+              onSelected: (i) => setState(() {
+                _tab = _BookingTab.values[i];
+                _mountedTabs.add(_tab);
+              }),
             ),
           ),
           if (state.errorMessage != null)
@@ -175,16 +226,14 @@ class _DriverAssignedRidesViewState
               ),
             ),
           Expanded(
-            child: _Body(
-              state: state,
-              tab: _tab,
-              rides: tabRides,
-              jobSingular: widget.jobSingular,
-              jobPlural: widget.jobPlural,
-              ridePathFor: widget.ridePathFor,
-              onLoadMore: vm.loadMore,
-              onRefresh: vm.refresh,
-              onRetry: vm.retry,
+            child: IndexedStack(
+              index: _tab.index,
+              children: [
+                for (final tab in _BookingTab.values)
+                  _mountedTabs.contains(tab)
+                      ? _tabPane(tab, state, vm, padding)
+                      : const SizedBox.expand(),
+              ],
             ),
           ),
         ],
@@ -193,10 +242,10 @@ class _DriverAssignedRidesViewState
   }
 }
 
-class _Body extends StatelessWidget {
-  const _Body({
+class _AssignedPane extends StatelessWidget {
+  const _AssignedPane({
     required this.state,
-    required this.tab,
+    required this.delivered,
     required this.rides,
     required this.jobSingular,
     required this.jobPlural,
@@ -207,7 +256,7 @@ class _Body extends StatelessWidget {
   });
 
   final DriverAssignedRidesUiState state;
-  final _BookingTab tab;
+  final bool delivered;
   final List<Ride> rides;
   final String jobSingular;
   final String jobPlural;
@@ -219,13 +268,6 @@ class _Body extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final padding = Responsive.horizontalPadding(context);
-
-    if (tab == _BookingTab.offers) {
-      return _OffersGivenPane(
-        jobSingular: jobSingular,
-        ridePathFor: ridePathFor,
-      );
-    }
 
     if (state.phase == DriverAssignedRidesPhase.initialLoading) {
       return const Center(
@@ -251,20 +293,14 @@ class _Body extends StatelessWidget {
           children: [
             SizedBox(height: MediaQuery.sizeOf(context).height * 0.12),
             OraEmptyState(
-              title: switch (tab) {
-                _BookingTab.offers => 'No offers yet',
-                _BookingTab.active => 'No active $jobPlural',
-                _BookingTab.completed => 'No completed $jobPlural',
-              },
-              message: switch (tab) {
-                _BookingTab.offers => '',
-                _BookingTab.active =>
-                  'When you are assigned to a $jobSingular, it will appear '
-                      'here from the server.',
-                _BookingTab.completed =>
-                  '${jobPlural[0].toUpperCase()}${jobPlural.substring(1)} '
-                      'you complete will appear here from the server.',
-              },
+              title: delivered
+                  ? 'No delivered $jobPlural'
+                  : 'No active $jobPlural',
+              message: delivered
+                  ? '${jobPlural[0].toUpperCase()}${jobPlural.substring(1)} '
+                        'you complete will appear here from the server.'
+                  : 'When you are assigned to a $jobSingular, it will appear '
+                        'here from the server.',
               icon: Icons.assignment_outlined,
             ),
           ],
@@ -617,11 +653,11 @@ class _OffersGivenPaneState extends ConsumerState<_OffersGivenPane> {
           padding: EdgeInsets.all(padding),
           children: [
             SizedBox(height: MediaQuery.sizeOf(context).height * 0.12),
-            const OraEmptyState(
+            OraEmptyState(
               title: 'No offers yet',
               message:
-                  'Offers you send on delivery requests will appear here '
-                  'from the server with their live status.',
+                  'Offers you send on ${widget.jobSingular} requests will '
+                  'appear here from the server with their live status.',
               icon: Icons.local_offer_outlined,
             ),
           ],

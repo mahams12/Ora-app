@@ -247,6 +247,7 @@ class _DriverShellViewState extends ConsumerState<DriverShellView>
       key: _scaffoldKey,
       backgroundColor: Colors.transparent,
       bottomNavigationBar: DriverNavBar(
+        tripsLabel: 'Jobs',
         selected: switch (_page) {
           DriverShellPage.home => DriverNavDestination.home,
           DriverShellPage.assigned => DriverNavDestination.trips,

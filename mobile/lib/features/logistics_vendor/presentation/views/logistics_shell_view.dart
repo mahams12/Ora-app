@@ -419,7 +419,17 @@ class _LogisticsShellViewState extends ConsumerState<LogisticsShellView>
               ridePathFor: AppRoutes.logisticsDeliveryPath,
               jobSingular: 'delivery',
               jobPlural: 'deliveries',
-              showOffersGiven: true,
+              // Requests tab = the same Delivery Requests feed the partner
+              // shell used to show as its own page — cargo-scoped copy and
+              // filters, identical ViewModel/polling/actions.
+              requestsInfoText:
+                  'Available delivery requests from Ora\'s servers for '
+                  'approved logistics partners.',
+              requestsSheetTitle: 'New Delivery Request',
+              requestsOfferLabel: 'Customer Offer',
+              requestsInvitesSectionLabel: 'Delivery requests for you',
+              requestsServiceTypeOptions: const ['move'],
+              requestsCategoryOptions: kMoveCategoryOptions,
             ),
           ),
           _LogisticsSubpage(
