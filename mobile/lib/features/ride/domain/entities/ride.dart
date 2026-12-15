@@ -267,6 +267,8 @@ class OpenRide {
     this.shopping,
     this.passengerDisplayName,
     this.passengerPhotoUrl,
+    this.passengerRatingAverage,
+    this.passengerRatingCount,
   });
 
   final String rideId;
@@ -302,6 +304,11 @@ class OpenRide {
   /// name and profile photo only; both null when the passenger has neither.
   final String? passengerDisplayName;
   final String? passengerPhotoUrl;
+
+  /// Driver-visible passenger rating aggregate (driver_rates_passenger).
+  /// Null average / zero count when the passenger has no ratings yet.
+  final double? passengerRatingAverage;
+  final int? passengerRatingCount;
 }
 
 /// Paginated open-ride discovery page from GET /v1/rides/open.

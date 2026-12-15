@@ -1146,15 +1146,31 @@ function otpUsedFieldForPurpose(
  */
 function publicPassengerIdentity(
   userDoc: Record<string, unknown> | null | undefined,
-): { displayName: string | null; photoUrl: string | null } | null {
-  if (userDoc == null) return null;
+  rating?: { average: number | null; count: number } | null,
+): {
+  displayName: string | null;
+  photoUrl: string | null;
+  ratingAverage: number | null;
+  ratingCount: number;
+} | null {
   const str = (v: unknown): string | null =>
     typeof v === 'string' && v.trim().length > 0 ? v.trim() : null;
-  const displayName = str(userDoc['displayName']);
+  const displayName = userDoc == null ? null : str(userDoc['displayName']);
   const photoUrl =
-    str(userDoc['profilePhotoUrl']) ?? str(userDoc['avatarData']);
-  if (displayName == null && photoUrl == null) return null;
-  return { displayName, photoUrl };
+    userDoc == null
+      ? null
+      : (str(userDoc['profilePhotoUrl']) ?? str(userDoc['avatarData']));
+  const ratingAverage = rating?.average ?? null;
+  const ratingCount = rating?.count ?? 0;
+  if (
+    displayName == null &&
+    photoUrl == null &&
+    ratingAverage == null &&
+    ratingCount === 0
+  ) {
+    return null;
+  }
+  return { displayName, photoUrl, ratingAverage, ratingCount };
 }
 
 /**
@@ -1167,7 +1183,12 @@ function publicPassengerIdentity(
  */
 function publicOpenRide(
   ride: RideDoc,
-  passenger?: { displayName: string | null; photoUrl: string | null } | null,
+  passenger?: {
+    displayName: string | null;
+    photoUrl: string | null;
+    ratingAverage: number | null;
+    ratingCount: number;
+  } | null,
 ) {
   return {
     ...(passenger != null ? { passenger } : {}),
@@ -2387,23 +2408,13 @@ export class RideService {
       eligible.length > parsed.limit || snap.docs.length === scanCap;
     const pageRides = eligible.slice(0, parsed.limit);
 
-    // Privacy-safe passenger identity (display name + profile photo) — one
-    // batched users read for the page; never contacts or other PII.
+    // Privacy-safe passenger identity (display name + photo + rating) —
+    // batched users read plus per-passenger rating aggregates; never
+    // contacts or other PII.
     const passengerIds = [...new Set(pageRides.map((r) => r.passengerId))];
-    const passengerSnaps = passengerIds.length
-      ? await this.db.getAll(
-          ...passengerIds.map((id) => this.db.collection('users').doc(id)),
-        )
-      : [];
-    const passengerById = new Map<string, Record<string, unknown>>();
-    for (const s of passengerSnaps) {
-      if (s.exists) passengerById.set(s.id, s.data() as Record<string, unknown>);
-    }
+    const identityById = await this.passengerIdentities(passengerIds);
     const page = pageRides.map((ride) =>
-      publicOpenRide(
-        ride,
-        publicPassengerIdentity(passengerById.get(ride.passengerId)),
-      ),
+      publicOpenRide(ride, identityById.get(ride.passengerId) ?? null),
     );
 
     let nextCursor: string | null = null;
@@ -2502,15 +2513,7 @@ export class RideService {
           .map((r) => r.passengerId),
       ),
     ];
-    const passengerSnaps = passengerIds.length
-      ? await this.db.getAll(
-          ...passengerIds.map((id) => this.db.collection('users').doc(id)),
-        )
-      : [];
-    const passengerById = new Map<string, Record<string, unknown>>();
-    for (const s of passengerSnaps) {
-      if (s.exists) passengerById.set(s.id, s.data() as Record<string, unknown>);
-    }
+    const identityById = await this.passengerIdentities(passengerIds);
 
     const items = offers.map((offer, index) => {
       const ride = rides[index];
@@ -2521,7 +2524,7 @@ export class RideService {
           : {
               ...publicOpenRide(
                 ride,
-                publicPassengerIdentity(passengerById.get(ride.passengerId)),
+                identityById.get(ride.passengerId) ?? null,
               ),
               assigned: ride.assignedDriverId != null &&
                 ride.assignedDriverId !== '',
@@ -2566,6 +2569,61 @@ export class RideService {
     }
     if (count === 0) return { average: null, count: 0 };
     return { average: Math.round((total / count) * 10) / 10, count };
+  }
+
+  /**
+   * Driver-visible rating aggregate for a passenger — average + count over
+   * the immutable `ratings` collection (driver_rates_passenger direction).
+   * Null average when the passenger has no ratings yet.
+   */
+  private async passengerRatingSummary(
+    uid: string,
+  ): Promise<{ average: number | null; count: number }> {
+    const snap = await this.db
+      .collection(RATINGS)
+      .where('ratedId', '==', uid)
+      .where('ratingType', '==', 'driver_rates_passenger')
+      .limit(200)
+      .get();
+    if (snap.empty) return { average: null, count: 0 };
+    let total = 0;
+    let count = 0;
+    for (const doc of snap.docs) {
+      const stars = (doc.data() as RatingDoc).stars;
+      if (typeof stars === 'number' && Number.isFinite(stars)) {
+        total += stars;
+        count += 1;
+      }
+    }
+    if (count === 0) return { average: null, count: 0 };
+    return { average: Math.round((total / count) * 10) / 10, count };
+  }
+
+  /**
+   * Batched passenger identity (profile + rating) for open-discovery pages.
+   * One users getAll plus one ratings query per unique passenger — page
+   * sizes are small, so per-passenger rating reads stay bounded.
+   */
+  private async passengerIdentities(
+    passengerIds: string[],
+  ): Promise<Map<string, ReturnType<typeof publicPassengerIdentity>>> {
+    const map = new Map<string, ReturnType<typeof publicPassengerIdentity>>();
+    if (passengerIds.length === 0) return map;
+    const snaps = await this.db.getAll(
+      ...passengerIds.map((id) => this.db.collection('users').doc(id)),
+    );
+    const userById = new Map<string, Record<string, unknown>>();
+    for (const s of snaps) {
+      if (s.exists) userById.set(s.id, s.data() as Record<string, unknown>);
+    }
+    await Promise.all(
+      passengerIds.map(async (id) => {
+        const rating = await this.passengerRatingSummary(id);
+        const identity = publicPassengerIdentity(userById.get(id), rating);
+        if (identity != null) map.set(id, identity);
+      }),
+    );
+    return map;
   }
 
 

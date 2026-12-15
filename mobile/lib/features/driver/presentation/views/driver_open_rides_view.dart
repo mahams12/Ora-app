@@ -13,13 +13,16 @@ import '../../../../core/utils/responsive.dart';
 import '../../../ride/domain/entities/ride.dart';
 import '../../../ride/domain/models/ride_category_option.dart';
 import '../../../ride/presentation/history/ride_history_display.dart';
-import '../../../ride/presentation/widgets/ride_card/ride_card.dart';
 import '../../../ride/presentation/widgets/ride_card/ride_card_assets.dart';
+import '../../../ride/presentation/widgets/ride_card/ride_card_location_label.dart';
 import '../../../ride/presentation/widgets/ride_card/ride_card_map_thumb.dart';
+import '../../../ride/presentation/widgets/ride_card/ride_card_model.dart';
+import '../../../ride/presentation/widgets/ride_card/ride_card_participant.dart';
 import '../open_ride_display.dart';
 import '../view_models/driver_invites_view_model.dart';
 import '../view_models/driver_open_rides_view_model.dart';
 import '../widgets/driver_invites_section.dart';
+import '../widgets/driver_request_card.dart';
 import '../widgets/driver_ui_kit.dart';
 
 /// Open ride requests — GET /v1/rides/open. Not nearby / GEO.
@@ -349,15 +352,12 @@ class _DriverOpenRidesViewState extends ConsumerState<DriverOpenRidesView>
             return Padding(
               key: ValueKey('open_ride_${ride.rideId}'),
               padding: const EdgeInsets.only(bottom: OraSpacing.sm),
-              child: RideCard(
-                model: RideCardAdapters.fromOpenRide(
-                  ride,
-                  offering: offering,
-                  offerDisabled: state.isOffering,
-                  onAccept: () => _openOfferSheet(ride),
-                  onDecline: () => vm.dismissRideLocally(ride.rideId),
-                  onTap: () => _openOfferSheet(ride),
-                ),
+              child: DriverRequestCard(
+                ride: ride,
+                offering: offering,
+                offerDisabled: state.isOffering,
+                onSendOffer: () => _openOfferSheet(ride),
+                onTap: () => _openOfferSheet(ride),
               ),
             );
           }
@@ -571,6 +571,18 @@ class OpenRideOfferSheetState extends ConsumerState<OpenRideOfferSheet> {
                     _CargoManifestCard(cargo: ride.cargo!),
                     const SizedBox(height: OraSpacing.sm),
                   ],
+                  const SizedBox(height: OraSpacing.sm),
+                  RideCardParticipantRow(
+                    compact: true,
+                    participant: RideCardParticipant(
+                      roleLabel: ride.serviceType == 'move'
+                          ? 'Customer'
+                          : 'Rider',
+                      displayName: ride.passengerDisplayName,
+                      photoUrl: ride.passengerPhotoUrl,
+                      rating: ride.passengerRatingAverage,
+                    ),
+                  ),
                   DriverOfferCard(
                     label: widget.offerLabel,
                     amountLabel: formatOpenRideFareMinor(
@@ -604,18 +616,27 @@ class OpenRideOfferSheetState extends ConsumerState<OpenRideOfferSheet> {
                     ),
                   ],
                   const SizedBox(height: OraSpacing.lg),
-                  if (_counterMode)
+                  if (_counterMode) ...[
                     DriverActionButton(
-                      label: 'Submit counteroffer',
+                      label: 'Send offer',
                       isLoading: offering,
                       onPressed: offering ? null : () => _submit(counter: true),
-                    )
-                  else
+                    ),
+                    const SizedBox(height: OraSpacing.sm),
+                    OraButton(
+                      label: 'Accept ${formatOpenRideFareMinor(ride.passengerOfferMinor)} instead',
+                      variant: OraButtonVariant.outline,
+                      onPressed: offering
+                          ? null
+                          : () => _submit(counter: false),
+                    ),
+                  ] else
                     Row(
                       children: [
                         Expanded(
                           child: DriverActionButton.accept(
-                            label: 'Accept',
+                            label:
+                                'Accept ${formatOpenRideFareMinor(ride.passengerOfferMinor)}',
                             isLoading: offering,
                             onPressed: offering
                                 ? null
@@ -624,19 +645,12 @@ class OpenRideOfferSheetState extends ConsumerState<OpenRideOfferSheet> {
                         ),
                         const SizedBox(width: OraSpacing.sm),
                         Expanded(
-                          child: DriverActionButton.decline(
-                            label: 'Decline',
+                          child: OraButton(
+                            label: 'Custom price',
+                            variant: OraButtonVariant.outline,
                             onPressed: offering
                                 ? null
-                                : () {
-                                    ref
-                                        .read(
-                                          driverOpenRidesViewModelProvider
-                                              .notifier,
-                                        )
-                                        .dismissRideLocally(ride.rideId);
-                                    Navigator.of(context).pop();
-                                  },
+                                : () => setState(() => _counterMode = true),
                           ),
                         ),
                       ],

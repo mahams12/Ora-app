@@ -419,11 +419,44 @@ describe('Slice M0 open ride discovery', () => {
     expect(ride.passenger).toEqual({
       displayName: 'Ayesha Khan',
       photoUrl: 'data:image/jpeg;base64,QUJD',
+      ratingAverage: null,
+      ratingCount: 0,
     });
     // Privacy: no contact fields anywhere in the passenger projection.
     expect(JSON.stringify(ride.passenger)).not.toContain('923001234567');
     expect(ride.passenger).not.toHaveProperty('phoneNumber');
     expect(ride.passenger).not.toHaveProperty('email');
+  });
+
+  it('exposes the real passenger rating aggregate (driver_rates_passenger)', async () => {
+    const db = memoryDb();
+    seedDriver(db, 'd-rated');
+    seedPassenger(db, 'p-rated', { displayName: 'Rated Passenger' });
+    seedOpenRide(db, { rideId: 'r-rated', passengerId: 'p-rated' });
+    // Two driver→passenger ratings; a passenger_rates_driver doc for the
+    // same user must NOT leak into the passenger aggregate.
+    db.seed('ratings', 'rate-1', {
+      ratedId: 'p-rated',
+      ratingType: 'driver_rates_passenger',
+      stars: 5,
+    });
+    db.seed('ratings', 'rate-2', {
+      ratedId: 'p-rated',
+      ratingType: 'driver_rates_passenger',
+      stars: 3,
+    });
+    db.seed('ratings', 'rate-3', {
+      ratedId: 'p-rated',
+      ratingType: 'passenger_rates_driver',
+      stars: 1,
+    });
+    const res = await listOpen(db, 'd-rated');
+    expect(res.status).toBe(200);
+    const ride = res.body.data.rides.find(
+      (r: { rideId: string }) => r.rideId === 'r-rated',
+    );
+    expect(ride.passenger.ratingAverage).toBe(4);
+    expect(ride.passenger.ratingCount).toBe(2);
   });
 
   it('omits passenger identity when the profile has no name or photo', async () => {
@@ -462,6 +495,8 @@ describe('Slice M0 open ride discovery', () => {
     expect(entry.ride.passenger).toEqual({
       displayName: 'Bilal Ahmed',
       photoUrl: 'data:image/png;base64,WFla',
+      ratingAverage: null,
+      ratingCount: 0,
     });
   });
 

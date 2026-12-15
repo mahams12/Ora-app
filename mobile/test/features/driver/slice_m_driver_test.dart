@@ -19,7 +19,10 @@ import 'package:ora/features/auth/presentation/view_models/session_user_profile.
 import 'package:ora/features/driver/presentation/open_ride_display.dart';
 import 'package:ora/features/driver/presentation/view_models/driver_assigned_rides_view_model.dart';
 import 'package:ora/features/driver/presentation/view_models/driver_open_rides_view_model.dart';
+import 'package:ora/features/driver/presentation/location/driver_current_position.dart';
 import 'package:ora/features/driver/presentation/views/driver_open_rides_view.dart';
+import 'package:ora/features/driver/presentation/widgets/driver_request_card.dart';
+import 'package:ora/features/driver/presentation/widgets/driver_ui_kit.dart';
 import 'package:ora/features/ride/domain/entities/ride.dart';
 import 'package:ora/features/ride/domain/use_cases/ride_use_cases.dart';
 import 'package:ora/features/ride/presentation/offers/offer_display.dart';
@@ -69,6 +72,10 @@ OpenRide _openRide({
   int? estimatedDurationMin = 12,
   String? pickupAddress = 'Pickup A',
   String? destAddress = 'Dest B',
+  String? passengerDisplayName,
+  String? passengerPhotoUrl,
+  double? passengerRatingAverage,
+  int? passengerRatingCount,
 }) {
   return OpenRide(
     rideId: id,
@@ -86,6 +93,10 @@ OpenRide _openRide({
     estimatedDurationMin: estimatedDurationMin,
     expiresAt: '2099-01-01T00:00:00.000Z',
     createdAt: '2026-01-01T00:00:00.000Z',
+    passengerDisplayName: passengerDisplayName,
+    passengerPhotoUrl: passengerPhotoUrl,
+    passengerRatingAverage: passengerRatingAverage,
+    passengerRatingCount: passengerRatingCount,
   );
 }
 
@@ -144,8 +155,8 @@ Future<void> _pumpDriverOpenRidesView(
   await tester.pumpAndSettle();
 }
 
-Future<void> _tapAccept(WidgetTester tester, {Finder? finder}) async {
-  final target = finder ?? find.text('Accept');
+Future<void> _tapSendOffer(WidgetTester tester, {Finder? finder}) async {
+  final target = finder ?? find.text('Send Offer');
   await tester.ensureVisible(target.first);
   await tester.pumpAndSettle();
   await tester.tap(target.first);
@@ -1235,11 +1246,16 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('passengerId'), findsNothing);
       expect(find.textContaining('ETA'), findsNothing);
-      expect(find.textContaining('Pickup A'), findsOneWidget);
-      expect(find.textContaining('Accept'), findsOneWidget);
+      // Compact request card — identity + Send Offer only; no route labels,
+      // no Accept/Decline actions.
+      expect(find.textContaining('Pickup A'), findsNothing);
+      expect(find.text('Send Offer'), findsOneWidget);
+      expect(find.text('Decline'), findsNothing);
+      expect(find.text('Accept'), findsNothing);
     });
 
-    testWidgets('Accept and card body both open offer sheet', (tester) async {
+    testWidgets('Send Offer and card body both open offer sheet',
+        (tester) async {
       final listOpen = MockListOpenRidesUseCase();
       when(
         () => listOpen(
@@ -1254,7 +1270,7 @@ void main() {
 
       await _pumpDriverOpenRidesView(tester, listOpen: listOpen);
 
-      await tester.tap(find.textContaining('Pickup A'));
+      await tester.tap(find.text('Rider'));
       await tester.pumpAndSettle();
       expect(find.text('New Ride Request'), findsOneWidget);
 
@@ -1262,7 +1278,7 @@ void main() {
           .pop();
       await tester.pumpAndSettle();
 
-      await _tapAccept(tester);
+      await _tapSendOffer(tester);
       await tester.pumpAndSettle();
 
       expect(find.text('New Ride Request'), findsOneWidget);
@@ -1270,12 +1286,17 @@ void main() {
       expect(find.textContaining('minor units'), findsNothing);
       expect(find.text('Passenger Offer'), findsOneWidget);
       expect(find.text('Rs 250'), findsWidgets);
+      // Bottom actions: accept the customer's price or enter a custom one.
+      expect(find.textContaining('Accept Rs 250'), findsOneWidget);
+      expect(find.text('Custom price'), findsOneWidget);
+      expect(find.text('Decline'), findsNothing);
       // Amount field stays hidden until the driver picks Counter Offer.
       expect(find.text('Your offer'), findsNothing);
       await tester.tap(find.bySemanticsLabel('Counter Offer'));
       await tester.pumpAndSettle();
       expect(find.text('Your offer'), findsOneWidget);
-      expect(find.text('Submit counteroffer'), findsOneWidget);
+      expect(find.text('Send offer'), findsOneWidget);
+      expect(find.text('Accept Rs 250 instead'), findsOneWidget);
     });
 
     testWidgets('offer sheet shows PKR rupees and submits minor units',
@@ -1308,7 +1329,7 @@ void main() {
         listOpen: listOpen,
         createOffer: createOffer,
       );
-      await _tapAccept(tester);
+      await _tapSendOffer(tester);
       await tester.pumpAndSettle();
 
       expect(find.text('Passenger Offer'), findsOneWidget);
@@ -1319,7 +1340,7 @@ void main() {
       expect(find.text('310'), findsOneWidget);
 
       await tester.enterText(find.byType(TextField), '350');
-      await tester.tap(find.text('Submit counteroffer'));
+      await tester.tap(find.text('Send offer'));
       await tester.pumpAndSettle();
 
       final body = verify(
@@ -1333,7 +1354,7 @@ void main() {
       expect(body['type'], 'DRIVER_COUNTEROFFER');
     });
 
-    testWidgets('Accept semantics bounds match button not full card',
+    testWidgets('request card shows Send Offer and no Accept/Decline',
         (tester) async {
       final listOpen = MockListOpenRidesUseCase();
       when(
@@ -1348,20 +1369,78 @@ void main() {
       );
 
       await _pumpDriverOpenRidesView(tester, listOpen: listOpen);
-      final semanticsHandle = tester.ensureSemantics();
-      await tester.pump();
 
-      final acceptSemantics = tester.getSemantics(find.text('Accept'));
-      final cardSpan =
-          tester.getBottomLeft(find.text('Accept')).dy -
-          tester.getTopLeft(find.textContaining('Pickup A')).dy;
-      expect(acceptSemantics.flagsCollection.isButton, isTrue);
-      expect(cardSpan, greaterThan(40));
-      expect(acceptSemantics.rect.height, lessThan(cardSpan * 0.9));
-      semanticsHandle.dispose();
+      expect(find.text('Send Offer'), findsOneWidget);
+      expect(find.text('Decline'), findsNothing);
+      expect(find.text('Accept'), findsNothing);
+      // Total trip distance pill comes from the server DTO.
+      expect(find.textContaining('Trip'), findsOneWidget);
     });
 
-    testWidgets('Accept disabled while offer submit in flight', (tester) async {
+    testWidgets('request card shows real customer name, rating and distances',
+        (tester) async {
+      final ride = _openRide(
+        passengerDisplayName: 'Ayesha Khan',
+        passengerPhotoUrl: 'data:image/png;base64,iVBORw0KGgo=',
+        passengerRatingAverage: 4.8,
+        passengerRatingCount: 12,
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            driverCurrentPositionProvider.overrideWith(
+              (ref) async => const LatLngPoint(lat: 24.85, lng: 67.01),
+            ),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: DriverRequestCard(ride: ride, onSendOffer: () {}),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Ayesha Khan'), findsOneWidget);
+      expect(find.text('4.8'), findsOneWidget);
+      expect(find.textContaining('away'), findsOneWidget);
+      expect(find.textContaining('Trip'), findsOneWidget);
+      expect(find.textContaining('min to pickup'), findsOneWidget);
+      expect(find.text('Send Offer'), findsOneWidget);
+    });
+
+    testWidgets('request card hides distance/ETA without a GPS fix',
+        (tester) async {
+      final ride = _openRide(
+        passengerDisplayName: 'Bilal Ahmed',
+        passengerRatingAverage: null,
+        passengerRatingCount: null,
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            driverCurrentPositionProvider.overrideWith(
+              (ref) async => null,
+            ),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: DriverRequestCard(ride: ride, onSendOffer: () {}),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Bilal Ahmed'), findsOneWidget);
+      expect(find.textContaining('away'), findsNothing);
+      expect(find.textContaining('min to pickup'), findsNothing);
+      // No rating fabricated when the passenger has none.
+      expect(find.text('0.0'), findsNothing);
+    });
+
+    testWidgets('offer actions disabled while submit in flight',
+        (tester) async {
       final listOpen = MockListOpenRidesUseCase();
       final createOffer = MockCreateOfferUseCase();
       final gate = Completer<RideOffer>();
@@ -1396,27 +1475,43 @@ void main() {
         createOffer: createOffer,
       );
 
-      await _tapAccept(tester, finder: find.text('Accept').first);
+      await _tapSendOffer(tester, finder: find.text('Send Offer').first);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Accept').last);
+      await tester.tap(find.textContaining('Accept Rs 250').first);
       await tester.pump();
       await tester.pump();
 
       expect(find.byType(CircularProgressIndicator), findsWidgets);
 
-      final semanticsHandle = tester.ensureSemantics();
-      await tester.pump();
-      final secondAccept = tester.getSemantics(find.text('Accept').last);
-      expect(secondAccept.flagsCollection.isEnabled, Tristate.isFalse);
+      // Sheet accept button is loading/disabled, and every card-level
+      // Send Offer is disabled while the submit is in flight.
+      final sheetAccept = tester.widget<DriverActionButton>(
+        find.byWidgetPredicate(
+          (w) =>
+              w is DriverActionButton && w.label.startsWith('Accept Rs'),
+        ),
+      );
+      expect(sheetAccept.isLoading, isTrue);
+      expect(sheetAccept.onPressed, isNull);
+      final cardButtons = tester
+          .widgetList<DriverActionButton>(
+            find.byWidgetPredicate(
+              (w) => w is DriverActionButton && w.label == 'Send Offer',
+            ),
+          )
+          .toList();
+      expect(cardButtons, isNotEmpty);
+      for (final b in cardButtons) {
+        expect(b.onPressed, isNull);
+      }
 
       final sheetCount = find.text('New Ride Request').evaluate().length;
-      await tester.tap(find.text('Accept').last, warnIfMissed: false);
+      await tester.tap(find.text('Send Offer').first, warnIfMissed: false);
       await tester.pump();
       expect(find.text('New Ride Request'), findsNWidgets(sheetCount));
 
       gate.complete(_offer());
       await tester.pump();
-      semanticsHandle.dispose();
     });
 
     testWidgets('service filter chip refetches with server param',

@@ -662,7 +662,23 @@ class RideRemoteDataSource {
       shopping: _mapOrNull(json['shopping']),
       passengerDisplayName: _passengerString(json, 'displayName'),
       passengerPhotoUrl: _passengerString(json, 'photoUrl'),
+      passengerRatingAverage: _passengerDouble(json, 'ratingAverage'),
+      passengerRatingCount: _passengerInt(json, 'ratingCount'),
     );
+  }
+
+  double? _passengerDouble(Map<String, dynamic> json, String key) {
+    final passenger = json['passenger'];
+    if (passenger is! Map) return null;
+    final value = passenger[key];
+    return value is num ? value.toDouble() : null;
+  }
+
+  int? _passengerInt(Map<String, dynamic> json, String key) {
+    final passenger = json['passenger'];
+    if (passenger is! Map) return null;
+    final value = passenger[key];
+    return value is num ? value.toInt() : null;
   }
 
   String? _passengerString(Map<String, dynamic> json, String key) {
