@@ -1246,12 +1246,18 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('passengerId'), findsNothing);
       expect(find.textContaining('ETA'), findsNothing);
-      // Compact request card — identity only; no route labels, no
-      // Accept/Decline/Send Offer actions (whole card is tappable).
-      expect(find.textContaining('Pickup A'), findsNothing);
+      // Compact request card — identity, route, stats and fare meta; the
+      // whole card is tappable with no action buttons.
+      expect(find.textContaining('Pickup A'), findsOneWidget);
+      expect(find.textContaining('Dest B'), findsOneWidget);
       expect(find.text('Send Offer'), findsNothing);
       expect(find.text('Decline'), findsNothing);
       expect(find.text('Accept'), findsNothing);
+      expect(find.text('Rs 250'), findsWidgets);
+      // distanceKm/durationMin are null on this fixture — no fabricated
+      // distance or ETA pills.
+      expect(find.textContaining('Trip'), findsNothing);
+      expect(find.textContaining('min to pickup'), findsNothing);
     });
 
     testWidgets('tapping the request card opens the offer sheet',

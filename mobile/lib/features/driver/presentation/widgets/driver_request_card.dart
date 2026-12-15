@@ -6,17 +6,23 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/theme/ora_colors.dart';
 import '../../../../app/theme/ora_radius.dart';
 import '../../../../app/theme/ora_spacing.dart';
+import '../../../../app/theme/ora_typography.dart';
 import '../../../ride/domain/entities/ride.dart';
+import '../../../ride/domain/models/ride_category_option.dart';
+import '../../../ride/presentation/history/ride_history_display.dart';
+import '../../../ride/presentation/widgets/ride_card/ride_card_location_label.dart';
 import '../../../ride/presentation/widgets/ride_card/ride_card_model.dart';
 import '../../../ride/presentation/widgets/ride_card/ride_card_participant.dart';
 import '../location/driver_current_position.dart';
+import '../open_ride_display.dart';
 import 'driver_ui_kit.dart';
 
 /// Compact open-request card for the Jobs → Requests tab.
 ///
-/// Shows only: customer identity (name/photo), real rating aggregate,
-/// driver→pickup distance, total trip distance, ETA to pickup. The whole
-/// card is tappable and opens the offer sheet — there is no action button.
+/// Shows: customer identity (name/photo + real rating), pickup →
+/// destination, driver→pickup distance, ETA to pickup, total trip
+/// distance, the customer's offered fare, and category/service/payment
+/// meta. The whole card is tappable and opens the offer sheet.
 /// Distance/ETA come from the driver's live GPS fix — hidden when no fix
 /// is available rather than invented.
 class DriverRequestCard extends ConsumerWidget {
@@ -74,6 +80,35 @@ class DriverRequestCard extends ConsumerWidget {
           ? '${km.toStringAsFixed(0)} km'
           : '${km.toStringAsFixed(1)} km';
 
+  /// Sub-kilometre distances read better in metres — "0.0 km away" looks
+  /// broken on dense-city pickups.
+  static String _awayLabel(double km) {
+    if (km < 1) {
+      final meters = (km * 1000).round();
+      return meters < 100 ? '<100 m away' : '$meters m away';
+    }
+    return '${_kmLabel(km)} away';
+  }
+
+  static String _categoryLabel(String raw) {
+    final option = anyCategoryById(raw);
+    if (option != null) return option.name;
+    final t = raw.trim();
+    if (t.isEmpty) return '';
+    return '${t[0].toUpperCase()}${t.substring(1)}';
+  }
+
+  static String _paymentLabel(String raw) {
+    final t = raw.trim();
+    if (t.isEmpty) return '';
+    return switch (t.toUpperCase()) {
+      'CASH' => 'Cash',
+      'CARD' => 'Card',
+      'WALLET' => 'Wallet',
+      _ => t[0].toUpperCase() + t.substring(1).toLowerCase(),
+    };
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final positionAsync = ref.watch(driverCurrentPositionProvider);
@@ -86,7 +121,7 @@ class DriverRequestCard extends ConsumerWidget {
       if (awayKm != null)
         DriverStatPill(
           icon: Icons.near_me_rounded,
-          label: '${_kmLabel(awayKm)} away',
+          label: _awayLabel(awayKm),
         ),
       if (etaMin != null)
         DriverStatPill(
@@ -100,13 +135,21 @@ class DriverRequestCard extends ConsumerWidget {
         ),
     ];
 
+    final pickupLabel = rideCardLocationLabel(ride.pickup);
+    final destinationLabel = rideCardLocationLabel(ride.destination);
+    final fareLabel = formatOpenRideFareMinor(ride.passengerOfferMinor);
+    final metaParts = <String>[
+      _categoryLabel(ride.category),
+      historyServiceTypeLabel(ride.serviceType),
+      _paymentLabel(ride.paymentMethod),
+    ].where((s) => s.isNotEmpty).toList();
+
     return Material(
       color: OraColors.surfaceElevated,
       borderRadius: BorderRadius.circular(OraRadius.lg),
       child: InkWell(
         onTap: offerDisabled ? null : onTap,
         borderRadius: BorderRadius.circular(OraRadius.lg),
-        // Whole card is the tap target — opens the offer sheet.
         child: Container(
           padding: const EdgeInsets.all(OraSpacing.md),
           decoration: BoxDecoration(
@@ -127,6 +170,20 @@ class DriverRequestCard extends ConsumerWidget {
                   rating: ride.passengerRatingAverage,
                 ),
               ),
+              const SizedBox(height: OraSpacing.sm),
+              _RouteLine(
+                icon: Icons.trip_origin_rounded,
+                iconColor: OraColors.successForeground,
+                label: pickupLabel,
+              ),
+              Padding(
+                padding: const EdgeInsets.only(left: 9),
+                child: _RouteLine(
+                  icon: Icons.location_on_rounded,
+                  iconColor: OraColors.dangerForeground,
+                  label: destinationLabel,
+                ),
+              ),
               if (pills.isNotEmpty) ...[
                 const SizedBox(height: OraSpacing.sm),
                 // DriverStatPill is Expanded-based — must sit in a Row.
@@ -139,10 +196,65 @@ class DriverRequestCard extends ConsumerWidget {
                   ],
                 ),
               ],
+              const SizedBox(height: OraSpacing.sm),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      fareLabel,
+                      style: OraTypography.bodyEmphasis(
+                        OraColors.textPrimary,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  if (metaParts.isNotEmpty)
+                    Flexible(
+                      child: Text(
+                        metaParts.join(' · '),
+                        style: OraTypography.caption(OraColors.textMuted),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.end,
+                      ),
+                    ),
+                ],
+              ),
             ],
           ),
         ),
       ),
+    );
+  }
+}
+
+class _RouteLine extends StatelessWidget {
+  const _RouteLine({
+    required this.icon,
+    required this.iconColor,
+    required this.label,
+  });
+
+  final IconData icon;
+  final Color iconColor;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Icon(icon, size: 14, color: iconColor),
+        const SizedBox(width: OraSpacing.xs),
+        Expanded(
+          child: Text(
+            label,
+            style: OraTypography.caption(OraColors.textSecondary),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      ],
     );
   }
 }
