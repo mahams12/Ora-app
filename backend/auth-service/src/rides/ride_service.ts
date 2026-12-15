@@ -1140,14 +1140,37 @@ function otpUsedFieldForPurpose(
 }
 
 /**
- * Slice M0 — privacy-minimized open-ride discovery projection.
- * Excludes passenger identity, assignment internals, pricing snapshots, and
- * route/fee backend fields. Pickup/destination coordinates remain because they
- * are part of the ride request contract and are required for driver offer
- * evaluation (including future map display in Slice M).
+ * Privacy-safe passenger identity for open-ride discovery — display name and
+ * profile photo only. Never includes phone, email, or cargo sender/receiver
+ * contact details. Null when the passenger profile carries neither field.
  */
-function publicOpenRide(ride: RideDoc) {
+function publicPassengerIdentity(
+  userDoc: Record<string, unknown> | null | undefined,
+): { displayName: string | null; photoUrl: string | null } | null {
+  if (userDoc == null) return null;
+  const str = (v: unknown): string | null =>
+    typeof v === 'string' && v.trim().length > 0 ? v.trim() : null;
+  const displayName = str(userDoc['displayName']);
+  const photoUrl =
+    str(userDoc['profilePhotoUrl']) ?? str(userDoc['avatarData']);
+  if (displayName == null && photoUrl == null) return null;
+  return { displayName, photoUrl };
+}
+
+/**
+ * Slice M0 — privacy-minimized open-ride discovery projection.
+ * Excludes assignment internals, pricing snapshots, and route/fee backend
+ * fields. Pickup/destination coordinates remain because they are part of the
+ * ride request contract and are required for driver offer evaluation
+ * (including future map display in Slice M). `passenger` carries only the
+ * privacy-safe identity fields from [publicPassengerIdentity].
+ */
+function publicOpenRide(
+  ride: RideDoc,
+  passenger?: { displayName: string | null; photoUrl: string | null } | null,
+) {
   return {
+    ...(passenger != null ? { passenger } : {}),
     rideId: ride.rideId,
     state: ride.state,
     requestVersion: ride.requestVersion,
@@ -2362,7 +2385,26 @@ export class RideService {
 
     const hasNextPage =
       eligible.length > parsed.limit || snap.docs.length === scanCap;
-    const page = eligible.slice(0, parsed.limit).map(publicOpenRide);
+    const pageRides = eligible.slice(0, parsed.limit);
+
+    // Privacy-safe passenger identity (display name + profile photo) — one
+    // batched users read for the page; never contacts or other PII.
+    const passengerIds = [...new Set(pageRides.map((r) => r.passengerId))];
+    const passengerSnaps = passengerIds.length
+      ? await this.db.getAll(
+          ...passengerIds.map((id) => this.db.collection('users').doc(id)),
+        )
+      : [];
+    const passengerById = new Map<string, Record<string, unknown>>();
+    for (const s of passengerSnaps) {
+      if (s.exists) passengerById.set(s.id, s.data() as Record<string, unknown>);
+    }
+    const page = pageRides.map((ride) =>
+      publicOpenRide(
+        ride,
+        publicPassengerIdentity(passengerById.get(ride.passengerId)),
+      ),
+    );
 
     let nextCursor: string | null = null;
     if (hasNextPage && page.length > 0) {
@@ -2450,17 +2492,37 @@ export class RideService {
       ? await this.db.getAll(...rideRefs)
       : [];
 
+    const rides = rideSnaps.map((s) =>
+      s.exists ? (s.data() as RideDoc) : null,
+    );
+    const passengerIds = [
+      ...new Set(
+        rides
+          .filter((r): r is RideDoc => r != null)
+          .map((r) => r.passengerId),
+      ),
+    ];
+    const passengerSnaps = passengerIds.length
+      ? await this.db.getAll(
+          ...passengerIds.map((id) => this.db.collection('users').doc(id)),
+        )
+      : [];
+    const passengerById = new Map<string, Record<string, unknown>>();
+    for (const s of passengerSnaps) {
+      if (s.exists) passengerById.set(s.id, s.data() as Record<string, unknown>);
+    }
+
     const items = offers.map((offer, index) => {
-      const rideSnap = rideSnaps[index];
-      const ride = rideSnap.exists
-        ? (rideSnap.data() as RideDoc)
-        : null;
+      const ride = rides[index];
       return {
         ...publicOffer(offer, nowMs),
         ride: ride == null
           ? null
           : {
-              ...publicOpenRide(ride),
+              ...publicOpenRide(
+                ride,
+                publicPassengerIdentity(passengerById.get(ride.passengerId)),
+              ),
               assigned: ride.assignedDriverId != null &&
                 ride.assignedDriverId !== '',
             },

@@ -46,8 +46,14 @@ class RideCardAdapters {
       pickupLng: ride.pickup.lng,
       destinationLat: ride.destination.lat,
       destinationLng: ride.destination.lng,
-      // Privacy: open DTO has no passenger identity — leave empty slots.
-      participant: null,
+      // Privacy-safe passenger identity — display name + profile photo only;
+      // contacts are never in the open DTO. Falls back to the role label
+      // ("Rider"/"Customer") when the passenger has neither field.
+      participant: RideCardParticipant(
+        roleLabel: ride.serviceType == 'move' ? 'Customer' : 'Rider',
+        displayName: ride.passengerDisplayName,
+        photoUrl: ride.passengerPhotoUrl,
+      ),
       // passengerOfferMinor is the gross fare offered — not driver payout.
       fareLabel: formatOpenRideFareMinor(ride.passengerOfferMinor),
       fareCaption: 'Trip fare',

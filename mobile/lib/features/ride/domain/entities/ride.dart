@@ -265,6 +265,8 @@ class OpenRide {
     this.cargo,
     this.stops,
     this.shopping,
+    this.passengerDisplayName,
+    this.passengerPhotoUrl,
   });
 
   final String rideId;
@@ -295,6 +297,11 @@ class OpenRide {
   /// Ora Courier v2 — itinerary summary for driver offer evaluation.
   final List<RideStop>? stops;
   final Map<String, Object?>? shopping;
+
+  /// Privacy-safe passenger identity from the open-discovery DTO — display
+  /// name and profile photo only; both null when the passenger has neither.
+  final String? passengerDisplayName;
+  final String? passengerPhotoUrl;
 }
 
 /// Paginated open-ride discovery page from GET /v1/rides/open.

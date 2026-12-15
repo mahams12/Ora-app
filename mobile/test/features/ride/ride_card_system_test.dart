@@ -11,13 +11,16 @@ OpenRide _openRide({
   String state = 'SEARCHING',
   String? pickupAddress = 'Bahria Town, Phase 7',
   String? destAddress = 'Liberty Market, Gulberg III',
+  String? passengerDisplayName,
+  String? passengerPhotoUrl,
+  String serviceType = 'ride',
 }) {
   return OpenRide(
     rideId: 'ride_open_1',
     state: state,
     requestVersion: 1,
     category: 'easy',
-    serviceType: 'ride',
+    serviceType: serviceType,
     pickup: LatLngPoint(lat: 31.46, lng: 74.26, address: pickupAddress),
     destination: LatLngPoint(lat: 31.52, lng: 74.34, address: destAddress),
     recommendedFareMinor: 120000,
@@ -28,6 +31,8 @@ OpenRide _openRide({
     estimatedDurationMin: 39,
     expiresAt: '2099-01-01T00:00:00.000Z',
     createdAt: '2026-01-01T00:00:00.000Z',
+    passengerDisplayName: passengerDisplayName,
+    passengerPhotoUrl: passengerPhotoUrl,
   );
 }
 
@@ -98,7 +103,10 @@ void main() {
 
       expect(model.showMapThumb, isTrue);
       expect(model.showCarAccent, isTrue);
-      expect(model.participant, isNull);
+      // No passenger identity on the DTO → role-label fallback, placeholder.
+      expect(model.participant?.displayName, isNull);
+      expect(model.participant?.photoUrl, isNull);
+      expect(model.participant?.roleLabel, 'Rider');
       expect(model.categoryLabel, 'Easy');
       expect(model.fareCaption, 'Trip fare');
 
@@ -124,6 +132,56 @@ void main() {
       await tester.tap(find.text('Accept'));
       await tester.pump();
       expect(responded, isTrue);
+    });
+
+    testWidgets('open ride shows passenger display name when provided',
+        (tester) async {
+      final model = RideCardAdapters.fromOpenRide(
+        _openRide(passengerDisplayName: 'Ayesha Khan'),
+        offering: false,
+        offerDisabled: false,
+        onAccept: () {},
+      );
+      await _pumpCard(tester, model);
+
+      expect(model.participant?.displayName, 'Ayesha Khan');
+      expect(model.participant?.roleLabel, 'Rider');
+      expect(find.text('Ayesha Khan'), findsOneWidget);
+      expect(find.text('Rider'), findsNothing);
+      // No photo → placeholder avatar retained.
+      expect(find.byType(RideCardAvatarPlaceholder), findsOneWidget);
+    });
+
+    testWidgets('open ride shows passenger photo when provided',
+        (tester) async {
+      final model = RideCardAdapters.fromOpenRide(
+        _openRide(
+          passengerDisplayName: 'Bilal Ahmed',
+          passengerPhotoUrl: 'data:image/png;base64,iVBORw0KGgo=',
+        ),
+        offering: false,
+        offerDisabled: false,
+        onAccept: () {},
+      );
+      await _pumpCard(tester, model);
+
+      expect(model.participant?.photoUrl,
+          'data:image/png;base64,iVBORw0KGgo=');
+      expect(find.text('Bilal Ahmed'), findsOneWidget);
+    });
+
+    testWidgets('cargo open ride falls back to Customer role label',
+        (tester) async {
+      final model = RideCardAdapters.fromOpenRide(
+        _openRide(serviceType: 'move'),
+        offering: false,
+        offerDisabled: false,
+        onAccept: () {},
+      );
+      expect(model.participant?.roleLabel, 'Customer');
+      await _pumpCard(tester, model);
+      expect(find.text('Customer'), findsOneWidget);
+      expect(find.text('Rider'), findsNothing);
     });
 
     testWidgets('Decline callback fires without claiming server success',

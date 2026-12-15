@@ -402,6 +402,69 @@ describe('Slice M0 open ride discovery', () => {
     expect(ride.recommendedFareMinor).toBe(25000);
   });
 
+  it('exposes privacy-safe passenger identity (name + photo) when present', async () => {
+    const db = memoryDb();
+    seedDriver(db, 'd-ident');
+    seedPassenger(db, 'p-ident', {
+      displayName: 'Ayesha Khan',
+      avatarData: 'data:image/jpeg;base64,QUJD',
+      phoneNumber: '+923001234567',
+    });
+    seedOpenRide(db, { rideId: 'r-ident', passengerId: 'p-ident' });
+    const res = await listOpen(db, 'd-ident');
+    expect(res.status).toBe(200);
+    const ride = res.body.data.rides.find(
+      (r: { rideId: string }) => r.rideId === 'r-ident',
+    );
+    expect(ride.passenger).toEqual({
+      displayName: 'Ayesha Khan',
+      photoUrl: 'data:image/jpeg;base64,QUJD',
+    });
+    // Privacy: no contact fields anywhere in the passenger projection.
+    expect(JSON.stringify(ride.passenger)).not.toContain('923001234567');
+    expect(ride.passenger).not.toHaveProperty('phoneNumber');
+    expect(ride.passenger).not.toHaveProperty('email');
+  });
+
+  it('omits passenger identity when the profile has no name or photo', async () => {
+    const db = memoryDb();
+    seedDriver(db, 'd-noident');
+    seedPassenger(db, 'p-noident', {
+      displayName: null,
+      avatarData: null,
+    });
+    seedOpenRide(db, { rideId: 'r-noident', passengerId: 'p-noident' });
+    const res = await listOpen(db, 'd-noident');
+    expect(res.status).toBe(200);
+    const ride = res.body.data.rides.find(
+      (r: { rideId: string }) => r.rideId === 'r-noident',
+    );
+    expect(ride.passenger ?? null).toBeNull();
+  });
+
+  it('offers/mine ride summaries carry the same privacy-safe passenger identity', async () => {
+    const db = memoryDb();
+    seedPassenger(db, 'p-mine', {
+      displayName: 'Bilal Ahmed',
+      avatarData: 'data:image/png;base64,WFla',
+    });
+    seedDriver(db, 'd-mine');
+    seedPricing(db);
+    const created = await createRide(db, 'p-mine', 'create-mine-1');
+    await createOffer(db, created.rideId, 'd-mine', 26000, 'offer-mine-1');
+    const res = await request(appFor(db, 'd-mine'))
+      .get('/v1/rides/offers/mine')
+      .set('Authorization', 'Bearer t');
+    expect(res.status).toBe(200);
+    const entry = res.body.data.offers.find(
+      (o: { ride?: { rideId?: string } }) => o.ride?.rideId === created.rideId,
+    );
+    expect(entry.ride.passenger).toEqual({
+      displayName: 'Bilal Ahmed',
+      photoUrl: 'data:image/png;base64,WFla',
+    });
+  });
+
   it('offer submission works against a discovered ride', async () => {
     const db = memoryDb();
     seedPassenger(db, 'p-offer-open');

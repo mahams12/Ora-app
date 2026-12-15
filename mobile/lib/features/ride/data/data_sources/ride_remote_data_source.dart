@@ -660,7 +660,16 @@ class RideRemoteDataSource {
       cargo: _mapOrNull(json['cargo']),
       stops: _parseStops(json['stops']),
       shopping: _mapOrNull(json['shopping']),
+      passengerDisplayName: _passengerString(json, 'displayName'),
+      passengerPhotoUrl: _passengerString(json, 'photoUrl'),
     );
+  }
+
+  String? _passengerString(Map<String, dynamic> json, String key) {
+    final passenger = json['passenger'];
+    if (passenger is! Map) return null;
+    final value = passenger[key];
+    return value is String && value.trim().isNotEmpty ? value.trim() : null;
   }
 
   DriverInvite _parseDriverInvite(Map<String, dynamic> json) {
