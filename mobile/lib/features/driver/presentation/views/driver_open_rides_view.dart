@@ -348,15 +348,12 @@ class _DriverOpenRidesViewState extends ConsumerState<DriverOpenRidesView>
           final rideIndex = hasSoftError ? shifted - 1 : shifted;
           if (rideIndex < state.rides.length) {
             final ride = state.rides[rideIndex];
-            final offering = state.offeringRideId == ride.rideId;
             return Padding(
               key: ValueKey('open_ride_${ride.rideId}'),
               padding: const EdgeInsets.only(bottom: OraSpacing.sm),
               child: DriverRequestCard(
                 ride: ride,
-                offering: offering,
                 offerDisabled: state.isOffering,
-                onSendOffer: () => _openOfferSheet(ride),
                 onTap: () => _openOfferSheet(ride),
               ),
             );

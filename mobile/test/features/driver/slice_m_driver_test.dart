@@ -155,11 +155,11 @@ Future<void> _pumpDriverOpenRidesView(
   await tester.pumpAndSettle();
 }
 
-Future<void> _tapSendOffer(WidgetTester tester, {Finder? finder}) async {
-  final target = finder ?? find.text('Send Offer');
-  await tester.ensureVisible(target.first);
+Future<void> _tapRequestCard(WidgetTester tester, {Finder? finder}) async {
+  final target = finder ?? find.byType(DriverRequestCard).first;
+  await tester.ensureVisible(target);
   await tester.pumpAndSettle();
-  await tester.tap(target.first);
+  await tester.tap(target);
 }
 
 Ride _assignedRide({String id = 'assigned-1'}) {
@@ -1246,15 +1246,15 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('passengerId'), findsNothing);
       expect(find.textContaining('ETA'), findsNothing);
-      // Compact request card — identity + Send Offer only; no route labels,
-      // no Accept/Decline actions.
+      // Compact request card — identity only; no route labels, no
+      // Accept/Decline/Send Offer actions (whole card is tappable).
       expect(find.textContaining('Pickup A'), findsNothing);
-      expect(find.text('Send Offer'), findsOneWidget);
+      expect(find.text('Send Offer'), findsNothing);
       expect(find.text('Decline'), findsNothing);
       expect(find.text('Accept'), findsNothing);
     });
 
-    testWidgets('Send Offer and card body both open offer sheet',
+    testWidgets('tapping the request card opens the offer sheet',
         (tester) async {
       final listOpen = MockListOpenRidesUseCase();
       when(
@@ -1278,7 +1278,7 @@ void main() {
           .pop();
       await tester.pumpAndSettle();
 
-      await _tapSendOffer(tester);
+      await _tapRequestCard(tester);
       await tester.pumpAndSettle();
 
       expect(find.text('New Ride Request'), findsOneWidget);
@@ -1329,7 +1329,7 @@ void main() {
         listOpen: listOpen,
         createOffer: createOffer,
       );
-      await _tapSendOffer(tester);
+      await _tapRequestCard(tester);
       await tester.pumpAndSettle();
 
       expect(find.text('Passenger Offer'), findsOneWidget);
@@ -1354,7 +1354,7 @@ void main() {
       expect(body['type'], 'DRIVER_COUNTEROFFER');
     });
 
-    testWidgets('request card shows Send Offer and no Accept/Decline',
+    testWidgets('request card is tappable with no action buttons',
         (tester) async {
       final listOpen = MockListOpenRidesUseCase();
       when(
@@ -1370,7 +1370,7 @@ void main() {
 
       await _pumpDriverOpenRidesView(tester, listOpen: listOpen);
 
-      expect(find.text('Send Offer'), findsOneWidget);
+      expect(find.text('Send Offer'), findsNothing);
       expect(find.text('Decline'), findsNothing);
       expect(find.text('Accept'), findsNothing);
       // Total trip distance pill comes from the server DTO.
@@ -1394,7 +1394,7 @@ void main() {
           ],
           child: MaterialApp(
             home: Scaffold(
-              body: DriverRequestCard(ride: ride, onSendOffer: () {}),
+              body: DriverRequestCard(ride: ride, onTap: () {}),
             ),
           ),
         ),
@@ -1406,7 +1406,6 @@ void main() {
       expect(find.textContaining('away'), findsOneWidget);
       expect(find.textContaining('Trip'), findsOneWidget);
       expect(find.textContaining('min to pickup'), findsOneWidget);
-      expect(find.text('Send Offer'), findsOneWidget);
     });
 
     testWidgets('request card hides distance/ETA without a GPS fix',
@@ -1425,7 +1424,7 @@ void main() {
           ],
           child: MaterialApp(
             home: Scaffold(
-              body: DriverRequestCard(ride: ride, onSendOffer: () {}),
+              body: DriverRequestCard(ride: ride, onTap: () {}),
             ),
           ),
         ),
@@ -1475,7 +1474,7 @@ void main() {
         createOffer: createOffer,
       );
 
-      await _tapSendOffer(tester, finder: find.text('Send Offer').first);
+      await _tapRequestCard(tester, finder: find.byType(DriverRequestCard).first);
       await tester.pumpAndSettle();
       await tester.tap(find.textContaining('Accept Rs 250').first);
       await tester.pump();
@@ -1484,7 +1483,7 @@ void main() {
       expect(find.byType(CircularProgressIndicator), findsWidgets);
 
       // Sheet accept button is loading/disabled, and every card-level
-      // Send Offer is disabled while the submit is in flight.
+      // tap target is disabled while the submit is in flight.
       final sheetAccept = tester.widget<DriverActionButton>(
         find.byWidgetPredicate(
           (w) =>
@@ -1493,20 +1492,19 @@ void main() {
       );
       expect(sheetAccept.isLoading, isTrue);
       expect(sheetAccept.onPressed, isNull);
-      final cardButtons = tester
-          .widgetList<DriverActionButton>(
-            find.byWidgetPredicate(
-              (w) => w is DriverActionButton && w.label == 'Send Offer',
-            ),
-          )
+      final cards = tester
+          .widgetList<DriverRequestCard>(find.byType(DriverRequestCard))
           .toList();
-      expect(cardButtons, isNotEmpty);
-      for (final b in cardButtons) {
-        expect(b.onPressed, isNull);
+      expect(cards, hasLength(2));
+      for (final c in cards) {
+        expect(c.offerDisabled, isTrue);
       }
 
       final sheetCount = find.text('New Ride Request').evaluate().length;
-      await tester.tap(find.text('Send Offer').first, warnIfMissed: false);
+      await tester.tap(
+        find.byType(DriverRequestCard).last,
+        warnIfMissed: false,
+      );
       await tester.pump();
       expect(find.text('New Ride Request'), findsNWidgets(sheetCount));
 

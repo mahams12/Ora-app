@@ -15,24 +15,21 @@ import 'driver_ui_kit.dart';
 /// Compact open-request card for the Jobs → Requests tab.
 ///
 /// Shows only: customer identity (name/photo), real rating aggregate,
-/// driver→pickup distance, total trip distance, ETA to pickup, and a
-/// single Send Offer action. Distance/ETA come from the driver's live GPS
-/// fix — hidden when no fix is available rather than invented.
+/// driver→pickup distance, total trip distance, ETA to pickup. The whole
+/// card is tappable and opens the offer sheet — there is no action button.
+/// Distance/ETA come from the driver's live GPS fix — hidden when no fix
+/// is available rather than invented.
 class DriverRequestCard extends ConsumerWidget {
   const DriverRequestCard({
     super.key,
     required this.ride,
-    this.offering = false,
     this.offerDisabled = false,
-    required this.onSendOffer,
-    this.onTap,
+    required this.onTap,
   });
 
   final OpenRide ride;
-  final bool offering;
   final bool offerDisabled;
-  final VoidCallback onSendOffer;
-  final VoidCallback? onTap;
+  final VoidCallback onTap;
 
   /// Straight-line distance driver → pickup, or null without a fix.
   static double? _distanceToPickupKm(LatLngPoint? origin, OpenRide ride) {
@@ -109,6 +106,7 @@ class DriverRequestCard extends ConsumerWidget {
       child: InkWell(
         onTap: offerDisabled ? null : onTap,
         borderRadius: BorderRadius.circular(OraRadius.lg),
+        // Whole card is the tap target — opens the offer sheet.
         child: Container(
           padding: const EdgeInsets.all(OraSpacing.md),
           decoration: BoxDecoration(
@@ -141,12 +139,6 @@ class DriverRequestCard extends ConsumerWidget {
                   ],
                 ),
               ],
-              const SizedBox(height: OraSpacing.md),
-              DriverActionButton(
-                label: offering ? 'Sending…' : 'Send Offer',
-                isLoading: offering,
-                onPressed: offerDisabled ? null : onSendOffer,
-              ),
             ],
           ),
         ),
