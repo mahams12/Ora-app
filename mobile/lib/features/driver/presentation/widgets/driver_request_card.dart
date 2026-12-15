@@ -15,7 +15,6 @@ import '../../../ride/presentation/widgets/ride_card/ride_card_model.dart';
 import '../../../ride/presentation/widgets/ride_card/ride_card_participant.dart';
 import '../location/driver_current_position.dart';
 import '../open_ride_display.dart';
-import 'driver_ui_kit.dart';
 
 /// Compact open-request card for the Jobs → Requests tab.
 ///
@@ -117,19 +116,21 @@ class DriverRequestCard extends ConsumerWidget {
     final etaMin = _etaToPickupMin(awayKm);
     final tripKm = ride.distanceKm;
 
-    final pills = <Widget>[
+    // Intrinsic-width chips in a Wrap — DriverStatPill is Expanded-based
+    // and would squash/ellipsize labels when three share one Row.
+    final chips = <Widget>[
       if (awayKm != null)
-        DriverStatPill(
+        _StatChip(
           icon: Icons.near_me_rounded,
           label: _awayLabel(awayKm),
         ),
       if (etaMin != null)
-        DriverStatPill(
+        _StatChip(
           icon: Icons.schedule_rounded,
           label: '≈$etaMin min to pickup',
         ),
       if (tripKm != null)
-        DriverStatPill(
+        _StatChip(
           icon: Icons.route_rounded,
           label: 'Trip ${_kmLabel(tripKm)}',
         ),
@@ -184,46 +185,72 @@ class DriverRequestCard extends ConsumerWidget {
                   label: destinationLabel,
                 ),
               ),
-              if (pills.isNotEmpty) ...[
+              if (chips.isNotEmpty) ...[
                 const SizedBox(height: OraSpacing.sm),
-                // DriverStatPill is Expanded-based — must sit in a Row.
-                Row(
-                  children: [
-                    for (var i = 0; i < pills.length; i++) ...[
-                      if (i > 0) const SizedBox(width: OraSpacing.xs),
-                      pills[i],
-                    ],
-                  ],
+                Wrap(
+                  spacing: OraSpacing.xs,
+                  runSpacing: OraSpacing.xs,
+                  children: chips,
                 ),
               ],
               const SizedBox(height: OraSpacing.sm),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      fareLabel,
-                      style: OraTypography.bodyEmphasis(
-                        OraColors.textPrimary,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  if (metaParts.isNotEmpty)
-                    Flexible(
-                      child: Text(
-                        metaParts.join(' · '),
-                        style: OraTypography.caption(OraColors.textMuted),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.end,
-                      ),
-                    ),
-                ],
+              Text(
+                fareLabel,
+                style: OraTypography.bodyEmphasis(OraColors.textPrimary),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
+              if (metaParts.isNotEmpty) ...[
+                const SizedBox(height: 2),
+                Text(
+                  metaParts.join(' · '),
+                  style: OraTypography.caption(OraColors.textMuted),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Intrinsic-width stat chip — sizes to its label so long values like
+/// "≈12 min to pickup" always render complete (unlike DriverStatPill,
+/// which is Expanded-based and ellipsizes inside a shared Row).
+class _StatChip extends StatelessWidget {
+  const _StatChip({required this.icon, required this.label});
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        vertical: 6,
+        horizontal: OraSpacing.sm,
+      ),
+      decoration: BoxDecoration(
+        color: OraColors.surface,
+        borderRadius: BorderRadius.circular(OraRadius.md),
+        border: Border.all(color: OraColors.border),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13, color: OraColors.textSecondary),
+          const SizedBox(width: 5),
+          Text(
+            label,
+            style: OraTypography.caption(OraColors.textPrimary).copyWith(
+              fontWeight: FontWeight.w700,
+              fontSize: 11.5,
+            ),
+          ),
+        ],
       ),
     );
   }
