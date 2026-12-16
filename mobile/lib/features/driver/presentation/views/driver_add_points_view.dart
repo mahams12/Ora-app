@@ -91,8 +91,7 @@ class _DriverAddPointsViewState extends ConsumerState<DriverAddPointsView> {
 
   bool _submitting = false;
 
-  /// Creates a PENDING top-up on the server — points credit only after
-  /// payment verification, never on this button press.
+  /// Credits the top-up instantly — self-service, no admin approval needed.
   Future<void> _submit() async {
     if (_amount <= 0 || _submitting) return;
     setState(() => _submitting = true);
@@ -105,9 +104,9 @@ class _DriverAddPointsViewState extends ConsumerState<DriverAddPointsView> {
           .requestTopup(_amount, methodKey);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        SnackBar(
           content: Text(
-            'Top-up request sent — points credit once payment is verified.',
+            '${_fmt(_amount)} points added to your wallet.',
           ),
         ),
       );
@@ -120,7 +119,7 @@ class _DriverAddPointsViewState extends ConsumerState<DriverAddPointsView> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Could not send the top-up request. Try again.'),
+            content: Text('Could not add points. Try again.'),
           ),
         );
       }

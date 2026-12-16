@@ -52,6 +52,10 @@ import {
   publicThread,
   replyToInquiry,
 } from './rental_inquiry_service';
+import {
+  projectChatAccessToRtdb,
+  projectInquiryMessageToRtdb,
+} from './chat_rtdb';
 
 const LISTING_STATUSES = new Set<ListingStatus>([
   'draft',
@@ -636,6 +640,7 @@ export function createRentalMarketplaceRouter(db: Firestore): Router {
           body,
           correlationId,
         );
+        await projectInquiryMessageToRtdb(thread, message, 'rental');
         const bodyOut = {
           data: { thread: publicThread(thread), message: publicMessage(message) },
           requestId: correlationId,
@@ -687,6 +692,7 @@ export function createRentalMarketplaceRouter(db: Firestore): Router {
               : undefined,
         },
       );
+      await projectChatAccessToRtdb(thread);
       sendData(req, res, 200, {
         thread: publicThread(thread),
         messages: messages.map((m) => publicMessage(m)),
@@ -710,6 +716,7 @@ export function createRentalMarketplaceRouter(db: Firestore): Router {
           body.body,
           getRequestId(req),
         );
+        await projectInquiryMessageToRtdb(thread, message, 'rental');
         sendData(req, res, 201, {
           thread: publicThread(thread),
           message: publicMessage(message),

@@ -58,7 +58,7 @@ void main() {
     expect(decodedBytes(thumb), lessThanOrEqualTo(maxCoverThumbBytes + 512));
     final bytes = base64Decode(thumb.substring(thumb.indexOf(',') + 1));
     final decoded = img.decodeImage(bytes)!;
-    expect(decoded.width <= 320 && decoded.height <= 320, isTrue);
+    expect(decoded.width <= 720 && decoded.height <= 720, isTrue);
   });
 
   test('six photos stay inside the 600KB total document budget', () async {

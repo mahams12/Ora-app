@@ -210,6 +210,12 @@ export async function applyVendorReviewTransition(
   const doc = snap.data()!;
   const ownerUid = typeof doc.ownerUid === 'string' ? doc.ownerUid : '';
   const from = vendorStatusOf(doc);
+  // Logistics partners dispatch off users/{uid}.vendorApplications.cargo —
+  // the vendors doc is the review surface only, so every transition must
+  // mirror onto the user doc in the same transaction.
+  const isLogistics = doc.kind === 'logistics';
+  const uRef = isLogistics ? db.collection('users').doc(ownerUid) : null;
+  const uSnap = uRef ? await tx.get(uRef) : null;
 
   assertNotSelfVendorReview(actorUid, ownerUid);
   assertVendorApplicationVersion(doc, args.expectedApplicationVersion);
@@ -299,6 +305,32 @@ export async function applyVendorReviewTransition(
       break;
   }
   tx.update(vRef, patch);
+  if (uRef && uSnap?.exists) {
+    const to = patch.status as VendorApplicationStatus;
+    const u = uSnap.data()!;
+    const grantsAccess = to === 'approved';
+    if (grantsAccess) {
+      // Same mutual-exclusivity gate as submit: an approved driver cannot
+      // hold logistics-partner access (and vice versa).
+      const driverApproved =
+        u.role === 'driver' && u.driverStatus === 'approved';
+      if (driverApproved || u.operatingRole === 'driver') {
+        throw new VendorLifecycleError(
+          'STATE_CONFLICT',
+          409,
+          'Driver and logistics partner roles are mutually exclusive. ' +
+            'This account already operates as a driver.',
+        );
+      }
+    }
+    tx.update(uRef, {
+      'vendorApplications.cargo.status': to,
+      operatingRole: grantsAccess
+        ? 'logistics_partner'
+        : FieldValue.delete(),
+      updatedAt: nowIso,
+    });
+  }
   writeVendorStatusEvent(db, tx, vendorId, {
     from,
     to: patch.status as VendorApplicationStatus,

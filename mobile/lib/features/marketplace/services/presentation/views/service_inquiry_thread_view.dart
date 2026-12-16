@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:firebase_database/firebase_database.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -9,6 +12,7 @@ import '../../../../../app/theme/ora_typography.dart';
 import '../../../../../app/theme/widgets/ora_button.dart';
 import '../../../../../core/utils/responsive.dart';
 import '../../../../auth/presentation/view_models/session_user_profile.dart';
+import '../../../../../core/notifications/chat_inbox_watcher.dart';
 import '../../../data/services_models.dart';
 import '../../../data/services_providers.dart';
 import 'service_review_sheet.dart';
@@ -30,11 +34,44 @@ class ServiceInquiryThreadView extends ConsumerStatefulWidget {
 class _ServiceInquiryThreadViewState
     extends ConsumerState<ServiceInquiryThreadView> {
   final _controller = TextEditingController();
+  StreamSubscription<DatabaseEvent>? _rtdbSub;
   bool _busy = false;
   String? _error;
 
   @override
+  void initState() {
+    super.initState();
+    // Suppress the inbox nudge while this thread is open.
+    ChatInboxWatcher.openThreadId = widget.threadId;
+    // RTDB live projection — the backend mirrors every service-inquiry
+    // message to chatMessages/{threadId}; a new arrival invalidates the
+    // REST provider so replies land sub-second with no polling.
+    // limitToLast(1) keeps the initial attach to one event instead of
+    // replaying the whole history.
+    _rtdbSub = FirebaseDatabase.instance
+        .ref('chatMessages/${widget.threadId}')
+        .limitToLast(1)
+        .onChildAdded
+        .listen(
+      (_) {
+        if (mounted) {
+          ref.invalidate(serviceInquiryProvider(widget.threadId));
+        }
+      },
+      // Access grants land via GET thread — errors degrade to REST, not
+      // an unhandled stream exception.
+      onError: (Object e) {
+        debugPrint('[SVC_CHAT] rtdb listener degraded: ${e.runtimeType}');
+      },
+    );
+  }
+
+  @override
   void dispose() {
+    if (ChatInboxWatcher.openThreadId == widget.threadId) {
+      ChatInboxWatcher.openThreadId = null;
+    }
+    _rtdbSub?.cancel();
     _controller.dispose();
     super.dispose();
   }
@@ -362,7 +399,9 @@ class _Bubble extends StatelessWidget {
           horizontal: OraSpacing.sm,
           vertical: OraSpacing.xs,
         ),
-        constraints: const BoxConstraints(maxWidth: 420),
+        constraints: BoxConstraints(
+          maxWidth: MediaQuery.of(context).size.width * 0.78,
+        ),
         decoration: BoxDecoration(
           color: mine ? OraColors.primary : OraColors.surface,
           borderRadius: BorderRadius.circular(OraRadius.input),

@@ -711,6 +711,38 @@ describe('rental listing fee — wallet history + admin config', () => {
     expect((audit!.newState as Record<string, unknown>).rentalListingFeePoints).toBe(120);
   });
 
+  it('updates per-role commissionBps, merging over unset roles', async () => {
+    const db = memoryDb();
+    seedUser(db, UID);
+    seedOperator(db, ['admin.access', 'config.write', 'config.read']);
+    const adminApp = appFor(db, OP_UID);
+
+    const update = await request(adminApp)
+      .put('/v1/admin/wallet-config')
+      .set(AUTH)
+      .send({ commissionBps: { driver: 1500, service: 750 } });
+    expect(update.status).toBe(200);
+    expect(update.body.data.commissionBps.driver).toBe(1500);
+    expect(update.body.data.commissionBps.service).toBe(750);
+    // Unset roles keep their configured/default values.
+    expect(update.body.data.commissionBps.rental).toBe(1000);
+    expect(update.body.data.commissionBps.cargo).toBe(1000);
+
+    for (const bad of [{ driver: -1 }, { cargo: 10_001 }, 'flat', { driver: 1.5 }]) {
+      const res = await request(adminApp)
+        .put('/v1/admin/wallet-config')
+        .set(AUTH)
+        .send({ commissionBps: bad });
+      expect(res.status).toBe(400);
+    }
+    // Empty commissionBps alone must not pass the "at least one key" gate.
+    const empty = await request(adminApp)
+      .put('/v1/admin/wallet-config')
+      .set(AUTH)
+      .send({ commissionBps: {} });
+    expect(empty.status).toBe(400);
+  });
+
   it('rejects invalid fee values and non-privileged callers', async () => {
     const db = memoryDb();
     seedUser(db, UID);

@@ -614,7 +614,12 @@ class MarketplaceApi {
         'propertyType': body['subcategoryId'],
       if (body['description'] != null) 'description': body['description'],
       if (location.isNotEmpty) 'city': city,
-      if (area != null && area.isNotEmpty) 'area': area,
+      // Backend validates area as 2–80 chars and rejects the whole listing
+      // otherwise. Map-picked or house-number-led locations often produce a
+      // 1-char ("5, Gulberg") or oversized first segment — drop the optional
+      // field in that case; the full text still lands in address/city.
+      if (area != null && area.length >= 2 && area.length <= 80)
+        'area': area,
       if (location.isNotEmpty) 'address': location,
       if (body['lat'] is num && body['lng'] is num) ...{
         'lat': body['lat'],

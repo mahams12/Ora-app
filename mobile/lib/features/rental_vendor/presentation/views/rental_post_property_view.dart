@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -13,6 +14,7 @@ import '../../../../app/theme/ora_spacing.dart';
 import '../../../../app/theme/ora_typography.dart';
 import '../../../../app/theme/widgets/widgets.dart';
 import '../../../../app/di/providers.dart';
+import '../../../../core/storage/form_draft_store.dart';
 import '../../../marketplace/catalogue/catalogue_models.dart';
 import '../../../marketplace/catalogue/catalogue_provider.dart';
 import '../../../marketplace/shared/widgets/ora_map_location_picker.dart';
@@ -112,6 +114,18 @@ class _RentalPostPropertyViewState
 
   bool get _isEdit => widget.existing != null;
 
+  // ── Draft autosave (new posts only) ────────────────────────────────
+  // Same protection as the service form: backing out or getting killed
+  // mid-listing no longer wipes the work. Cleared on successful submit.
+  static const _draftKey = 'rental_post';
+  Timer? _draftSaveTimer;
+  Timer? _debounceSave;
+  bool _draftCleared = false;
+  bool _draftRestored = false;
+  String? _pendingDraftCategoryId;
+  String? _pendingDraftSubcategoryId;
+  bool _draftRestoreNotified = false;
+
   /// Registration property-type string → catalogue subcategory id. The
   /// host already answered this at registration; preselecting it means
   /// the per-listing picker only needs attention when a listing differs
@@ -130,6 +144,25 @@ class _RentalPostPropertyViewState
   @override
   void initState() {
     super.initState();
+    for (final c in [
+      _titleController,
+      _descriptionController,
+      _priceController,
+      _locationController,
+      _contactController,
+      _emailController,
+    ]) {
+      c.addListener(_scheduleDraftSave);
+    }
+    if (!_isEdit) {
+      _restoreDraft();
+      // Structural edits (photos, amenities, dates, type) don't fire
+      // controller listeners — periodic net catches them even on app kill.
+      _draftSaveTimer = Timer.periodic(
+        const Duration(seconds: 3),
+        (_) => _saveDraft(),
+      );
+    }
     if (widget.existing == null) _prefillPropertyTypeFromRegistration();
     final existing = widget.existing;
     if (existing == null) return;
@@ -155,7 +188,105 @@ class _RentalPostPropertyViewState
     }
   }
 
+  void _scheduleDraftSave() {
+    if (_isEdit || _draftCleared) return;
+    _debounceSave?.cancel();
+    _debounceSave = Timer(const Duration(milliseconds: 500), _saveDraft);
+  }
+
+  Map<String, dynamic> _draftSnapshot() => {
+        'title': _titleController.text,
+        'description': _descriptionController.text,
+        'price': _priceController.text,
+        'location': _locationController.text,
+        'contact': _contactController.text,
+        'email': _emailController.text,
+        'priceUnit': _priceUnit,
+        'categoryId': _category?.id ?? _pendingDraftCategoryId,
+        'subcategoryId': _subcategory?.id ?? _pendingDraftSubcategoryId,
+        'amenities': _amenities.toList(),
+        'availableFrom': _availableFrom?.toIso8601String(),
+        'availableTo': _availableTo?.toIso8601String(),
+        'lat': _pickedLat,
+        'lng': _pickedLng,
+        'photoPaths': _photos.map((f) => f.path).toList(),
+      };
+
+  void _saveDraft() {
+    if (_isEdit || _draftCleared) return;
+    final snap = _draftSnapshot();
+    final empty = (snap['title'] as String).trim().isEmpty &&
+        (snap['description'] as String).trim().isEmpty &&
+        (snap['photoPaths'] as List).isEmpty;
+    if (empty) return; // nothing worth restoring — don't litter storage
+    FormDraftStore.save(_draftKey, snap);
+  }
+
+  Future<void> _restoreDraft() async {
+    final draft = await FormDraftStore.load(_draftKey);
+    if (draft == null || !mounted || _isEdit) return;
+    _draftRestored = true;
+    setState(() {
+      _titleController.text = draft['title'] as String? ?? '';
+      _descriptionController.text = draft['description'] as String? ?? '';
+      _priceController.text = draft['price'] as String? ?? '';
+      _locationController.text = draft['location'] as String? ?? '';
+      _contactController.text = draft['contact'] as String? ?? '';
+      _emailController.text = draft['email'] as String? ?? '';
+      if (draft['priceUnit'] is String &&
+          _priceUnits.contains(draft['priceUnit'])) {
+        _priceUnit = draft['priceUnit'] as String;
+      }
+      _pendingDraftCategoryId = draft['categoryId'] as String?;
+      _pendingDraftSubcategoryId = draft['subcategoryId'] as String?;
+      if (draft['amenities'] is List) {
+        _amenities.addAll((draft['amenities'] as List).whereType<String>());
+      }
+      _availableFrom = DateTime.tryParse(draft['availableFrom'] as String? ?? '');
+      _availableTo = DateTime.tryParse(draft['availableTo'] as String? ?? '');
+      _pickedLat = (draft['lat'] as num?)?.toDouble();
+      _pickedLng = (draft['lng'] as num?)?.toDouble();
+      // Photo paths survive in the picker cache most of the time — restore
+      // only the ones the OS hasn't cleaned out yet.
+      if (draft['photoPaths'] is List) {
+        for (final path in (draft['photoPaths'] as List).whereType<String>()) {
+          if (File(path).existsSync()) _photos.add(XFile(path));
+        }
+      }
+    });
+  }
+
+  /// Category/subcategory objects resolve once the catalogue finishes
+  /// loading — the draft only carries their ids.
+  void _resolveDraftCategory(MarketplaceCatalogue? catalogue) {
+    if (catalogue == null || _pendingDraftSubcategoryId == null) return;
+    final cat = catalogue.rentalCategory(_pendingDraftCategoryId ?? '');
+    if (cat != null) {
+      _category = cat;
+      for (final sub in cat.subcategories) {
+        if (sub.id == _pendingDraftSubcategoryId) _subcategory = sub;
+      }
+    }
+    _pendingDraftCategoryId = null;
+    _pendingDraftSubcategoryId = null;
+    if (!_draftRestoreNotified) {
+      _draftRestoreNotified = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Draft restored — pick up where you left off.'),
+            duration: Duration(seconds: 2),
+          ),
+        );
+      });
+    }
+  }
+
   Future<void> _prefillPropertyTypeFromRegistration() async {
+    // A restored draft carries the host's latest deliberate choice — the
+    // registration-derived default must never overwrite it.
+    if (_draftRestored) return;
     try {
       final apiClient = ref.read(apiClientProvider);
       final response = await apiClient.get<Map<String, dynamic>>(
@@ -191,6 +322,9 @@ class _RentalPostPropertyViewState
 
   @override
   void dispose() {
+    _draftSaveTimer?.cancel();
+    _debounceSave?.cancel();
+    if (!_isEdit && !_draftCleared) _saveDraft();
     _titleController.dispose();
     _descriptionController.dispose();
     _priceController.dispose();
@@ -546,17 +680,22 @@ class _RentalPostPropertyViewState
       if (existing != null) {
         await mutations.update(existing, body..remove('type'));
       } else {
-        final created = await mutations.create(body);
-        // Rental lifecycle is two-step like services: creation stores a
-        // draft and drafts never appear on customer Rental pages — the
-        // submit call is what publishes (and charges the listing fee).
-        await mutations.update(created, {'status': 'published'});
+        // create() already chains create→submit internally (see
+        // _createRentalListing) — the listing is live when this returns.
+        // A legacy second 'status: published' update used to run here and
+        // PATCHed an empty body, surfacing a phantom "propertyType is
+        // required" error on listings that had actually gone live.
+        await mutations.create(body);
       }
       // The publish/edit deducted the listing fee — refresh wallet surfaces
       // so balance and history are current when the vendor opens them.
       ref.invalidate(partnerWalletProvider);
       ref.invalidate(rentalListingFeePreviewProvider);
       if (!mounted) return;
+      // Published — draft has served its purpose. The flag also stops
+      // dispose() from re-saving the just-submitted content.
+      _draftCleared = true;
+      FormDraftStore.clear(_draftKey);
       await showOraBottomSheet<void>(
         context: context,
         child: Column(
@@ -642,6 +781,16 @@ class _RentalPostPropertyViewState
   @override
   Widget build(BuildContext context) {
     const padding = OraSpacing.md;
+    // The draft restores category ids only — objects resolve whenever the
+    // catalogue finishes loading.
+    ref.listen(catalogueProvider, (_, next) {
+      // Resolution mutates selection state — outside build it must go
+      // through setState or the restored category never paints.
+      if (next.hasValue && _pendingDraftSubcategoryId != null) {
+        setState(() => _resolveDraftCategory(next.value));
+      }
+    });
+    _resolveDraftCategory(ref.read(catalogueProvider).value);
     return Scaffold(
       backgroundColor: const Color(0xFFFBEFE4),
       body: Column(

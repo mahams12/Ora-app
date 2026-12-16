@@ -12,6 +12,7 @@ import '../../../../app/theme/ora_typography.dart';
 import '../../../../app/theme/widgets/widgets.dart';
 import '../../../auth/presentation/view_models/session_user_profile.dart';
 import '../../../registration/widgets/registration_scaffold.dart';
+import '../../../marketplace/data/listing_photo_codec.dart';
 import '../../domain/driver_onboarding_application.dart';
 import '../../../super_app/domain/ride_type_catalogue.dart';
 
@@ -261,20 +262,24 @@ class _DriverRegistrationViewState
       _submitting = true;
       _submitError = null;
     });
-    final application = DriverOnboardingApplication(
-      fullName: _fullNameController.text.trim(),
-      cnicNumber: _cnicController.text.trim(),
-      homeCity: _cityController.text.trim(),
-      licenseNumber: _licenseController.text.trim(),
-      licenseExpiry: _expiryController.text,
-      vehicleCategory: _vehicleCategory!,
-      vehicleMake: _makeController.text.trim(),
-      vehicleModel: _modelController.text.trim(),
-      vehicleYear: int.parse(_yearController.text.trim()),
-      vehicleColor: _vehicleColour!,
-      plateNumber: _plateController.text.trim(),
-    );
     try {
+      final vehiclePhotoData = _vehiclePhoto != null
+          ? await encodeListingPhoto(_vehiclePhoto!)
+          : null;
+      final application = DriverOnboardingApplication(
+        fullName: _fullNameController.text.trim(),
+        cnicNumber: _cnicController.text.trim(),
+        homeCity: _cityController.text.trim(),
+        licenseNumber: _licenseController.text.trim(),
+        licenseExpiry: _expiryController.text,
+        vehicleCategory: _vehicleCategory!,
+        vehicleMake: _makeController.text.trim(),
+        vehicleModel: _modelController.text.trim(),
+        vehicleYear: int.parse(_yearController.text.trim()),
+        vehicleColor: _vehicleColour!,
+        plateNumber: _plateController.text.trim(),
+        vehiclePhotoData: vehiclePhotoData,
+      );
       final result = await ref
           .read(submitDriverOnboardingUseCaseProvider)
           .call(application);

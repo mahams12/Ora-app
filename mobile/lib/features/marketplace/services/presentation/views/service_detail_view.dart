@@ -12,8 +12,9 @@ import '../../../../../app/theme/ora_radius.dart';
 import '../../../../../app/theme/ora_spacing.dart';
 import '../../../../../app/theme/ora_typography.dart';
 import '../../../../../app/theme/widgets/ora_button.dart';
-import '../../../../../core/utils/responsive.dart';
 import '../../../data/services_models.dart';
+import '../../../catalogue/catalogue_models.dart';
+import '../../../catalogue/catalogue_provider.dart';
 import '../../../data/services_providers.dart';
 import '../../../data/listing_image_cache.dart';
 import '../../../shared/widgets/ora_listing_image.dart';
@@ -130,10 +131,13 @@ class _ServiceDetailBodyState extends ConsumerState<_ServiceDetailBody> {
   Widget build(BuildContext context) {
     final listing = widget.listing;
     final reviews = ref.watch(serviceListingReviewsProvider(listing.listingId));
-    final padding = Responsive.horizontalPadding(context);
-    return ListView(
-      padding: const EdgeInsets.only(bottom: OraSpacing.xxl),
+
+    return Column(
       children: [
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.only(bottom: OraSpacing.xxl),
+            children: [
         if (listing.images.isNotEmpty)
           Padding(
             padding: const EdgeInsets.fromLTRB(
@@ -208,87 +212,130 @@ class _ServiceDetailBodyState extends ConsumerState<_ServiceDetailBody> {
               ),
             ),
           ),
-        Padding(
-          padding: EdgeInsets.fromLTRB(
-            padding,
-            OraSpacing.md,
-            padding,
-            0,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                listing.title,
-                style: OraTypography.headline(OraColors.textPrimary),
-              ),
-              const SizedBox(height: OraSpacing.xs),
-              Text(
-                'PKR ${listing.priceRupees} / ${listing.priceUnit}',
-                style: OraTypography.sectionTitle(OraColors.primary),
-              ),
-              const SizedBox(height: OraSpacing.xs),
-              Row(
-                children: [
-                  const Icon(
-                    Icons.location_on_outlined,
-                    size: 16,
-                    color: OraColors.textSecondary,
-                  ),
-                  const SizedBox(width: 2),
-                  Expanded(
-                    child: Text(
-                      [
-                        listing.city,
-                        if (listing.area != null) listing.area!,
-                      ].join(', '),
-                      style: OraTypography.body(OraColors.textSecondary),
-                    ),
-                  ),
-                  if (listing.ratingCount > 0)
-                    Text(
-                      '★ ${listing.ratingAvg.toStringAsFixed(1)} '
-                      '(${listing.ratingCount})',
-                      style: OraTypography.body(OraColors.gold),
-                    ),
-                ],
-              ),
-              const SizedBox(height: OraSpacing.md),
-              Text(
-                listing.description,
-                style: OraTypography.body(OraColors.textPrimary),
-              ),
-              if (listing.features.isNotEmpty) ...[
-                const SizedBox(height: OraSpacing.md),
-                Wrap(
-                  spacing: OraSpacing.xs,
-                  runSpacing: OraSpacing.xs,
+        // Rental-parity sheet: rounded white card slides up over the
+        // gallery bottom edge, carrying every section in the same visual
+        // order as the property detail page.
+        Transform.translate(
+          offset: const Offset(0, -OraSpacing.lg),
+          child: Container(
+            margin: const EdgeInsets.symmetric(horizontal: OraSpacing.xs),
+            padding: const EdgeInsets.fromLTRB(
+              OraSpacing.md,
+              OraSpacing.md,
+              OraSpacing.md,
+              OraSpacing.lg,
+            ),
+            decoration: BoxDecoration(
+              color: OraColors.surface,
+              borderRadius: BorderRadius.circular(OraRadius.xxl),
+              boxShadow: const [
+                BoxShadow(
+                  color: OraColors.shadow,
+                  blurRadius: 24,
+                  offset: Offset(0, 10),
+                ),
+              ],
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Title + right-aligned price — same header as rental.
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    for (final feature in listing.features)
-                      Chip(
-                        label: Text(
-                          feature,
-                          style: OraTypography.caption(OraColors.textPrimary),
-                        ),
-                        backgroundColor: OraColors.surfaceElevated,
+                    Expanded(
+                      child: Text(
+                        listing.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: OraTypography.headline(OraColors.textPrimary),
                       ),
+                    ),
+                    const SizedBox(width: OraSpacing.sm),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          'PKR ${listing.priceRupees}',
+                          style: OraTypography.headline(OraColors.primary),
+                        ),
+                        Text(
+                          '/ ${listing.priceUnit}',
+                          style: OraTypography.caption(
+                            OraColors.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
                   ],
                 ),
-              ],
-              if (listing.timing != null) ...[
-                const SizedBox(height: OraSpacing.sm),
-                Text(
-                  'Availability: ${listing.timing}',
-                  style: OraTypography.body(OraColors.textSecondary),
+                const SizedBox(height: OraSpacing.xxs),
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.location_on_outlined,
+                      size: 16,
+                      color: OraColors.textSecondary,
+                    ),
+                    const SizedBox(width: 2),
+                    Expanded(
+                      child: Text(
+                        [
+                          listing.city,
+                          if (listing.area != null) listing.area!,
+                        ].join(', '),
+                        style: OraTypography.body(OraColors.textSecondary),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-              const SizedBox(height: OraSpacing.lg),
-              _ProviderSection(
-                listing: listing,
-                onCall: _call,
-                onChat: _startChat,
-                chatBusy: _busy,
-              ),
+                const SizedBox(height: OraSpacing.xs),
+                Row(
+                  children: [
+                    if (listing.ratingCount > 0)
+                      Text(
+                        '★ ${listing.ratingAvg.toStringAsFixed(1)} '
+                        '(${listing.ratingCount})',
+                        style: OraTypography.body(OraColors.gold),
+                      )
+                    else
+                      Text(
+                        '★ New listing',
+                        style: OraTypography.body(OraColors.gold),
+                      ),
+                    const SizedBox(width: OraSpacing.sm),
+                    const Icon(
+                      Icons.verified_rounded,
+                      size: 15,
+                      color: OraColors.primary,
+                    ),
+                    const SizedBox(width: 3),
+                    Text(
+                      'Verified provider',
+                      style: OraTypography.caption(OraColors.primary)
+                          .copyWith(fontWeight: FontWeight.w700),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: OraSpacing.sm),
+                _ProviderCard(listing: listing),
+                if (listing.features.isNotEmpty) ...[
+                  const SizedBox(height: OraSpacing.sm),
+                  _FeatureStrip(features: listing.features),
+                ],
+                const SizedBox(height: OraSpacing.xs),
+                _ServiceDetailTabs(listing: listing),
+                const SizedBox(height: OraSpacing.sm),
+                _LocationCard(listing: listing),
+                _CategoryPills(listing: listing),
+                if (listing.timing != null) ...[
+                  const SizedBox(height: OraSpacing.xs),
+                  Text(
+                    'Availability: ${listing.timing}',
+                    style: OraTypography.body(OraColors.textSecondary),
+                  ),
+                ],
+                const SizedBox(height: OraSpacing.sm),
               const SizedBox(height: OraSpacing.lg),
               Text(
                 'Reviews',
@@ -317,6 +364,51 @@ class _ServiceDetailBodyState extends ConsumerState<_ServiceDetailBody> {
                       ),
               ),
             ],
+            ),
+          ),
+        ),
+            ],
+          ),
+        ),
+        // Pinned action bar — same half-width Chat / Call row the rental
+        // detail pins to the bottom edge.
+        SafeArea(
+          minimum: const EdgeInsets.fromLTRB(
+            OraSpacing.md,
+            0,
+            OraSpacing.md,
+            OraSpacing.md,
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: OraButton(
+                  label: _busy ? 'Opening…' : 'Chat',
+                  leadingIcon: Icons.chat_bubble_outline_rounded,
+                  onPressed: _busy ? null : _startChat,
+                ),
+              ),
+              const SizedBox(width: OraSpacing.sm),
+              Expanded(
+                // Privacy model: the provider's number is disclosed only
+                // after the customer opens a chat — the call affordance
+                // stays visibly disabled until then, never just absent.
+                child: OraButton(
+                  label: listing.contactNumber != null
+                      ? 'Call'
+                      : 'Chat to unlock call',
+                  leadingIcon: listing.contactNumber != null
+                      ? Icons.phone_rounded
+                      : Icons.lock_outline_rounded,
+                  foregroundColor: listing.contactNumber != null
+                      ? OraColors.textPrimary
+                      : null,
+                  onPressed: listing.contactNumber != null
+                      ? () => _call(listing.contactNumber!)
+                      : null,
+                ),
+              ),
+            ],
           ),
         ),
       ],
@@ -324,112 +416,361 @@ class _ServiceDetailBodyState extends ConsumerState<_ServiceDetailBody> {
   }
 }
 
-class _ProviderSection extends ConsumerWidget {
-  const _ProviderSection({
-    required this.listing,
-    required this.onCall,
-    required this.onChat,
-    required this.chatBusy,
-  });
+/// Provider identity card — rental "Hosted by" card translated to services.
+/// Avatar + verified badge, provider name, and the verified contact number
+/// shown OLX-style before the customer commits to a call.
+class _ProviderCard extends ConsumerWidget {
+  const _ProviderCard({required this.listing});
 
   final ServiceListing listing;
-  final Future<void> Function(String) onCall;
-  final VoidCallback onChat;
-  final bool chatBusy;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final profileData = ref.watch(
-      serviceProviderProfileProvider(listing.vendorId),
-    );
+    final name = listing.vendorDisplayName ?? 'Service provider';
+    final phone = listing.contactNumber ?? '';
     return Container(
-      padding: const EdgeInsets.all(OraSpacing.md),
+      padding: const EdgeInsets.all(OraSpacing.sm),
       decoration: BoxDecoration(
-        color: OraColors.surface,
-        borderRadius: BorderRadius.circular(OraRadius.lg),
-        border: Border.all(color: OraColors.border),
+        color: OraColors.surfaceElevated,
+        borderRadius: BorderRadius.circular(OraRadius.card),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Row(
         children: [
-          InkWell(
-            onTap: () => context.push(
-              AppRoutes.serviceProviderProfilePath(listing.vendorId),
-            ),
-            child: Row(
-              children: [
-                const CircleAvatar(
-                  backgroundColor: OraColors.surfaceElevated,
-                  child: Icon(Icons.person, color: OraColors.primary),
-                ),
-                const SizedBox(width: OraSpacing.sm),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        listing.vendorDisplayName ?? 'Service provider',
-                        style: OraTypography.title(OraColors.textPrimary),
-                      ),
-                      profileData.when(
-                        loading: () => const SizedBox.shrink(),
-                        error: (_, __) => const SizedBox.shrink(),
-                        data: (result) =>
-                            result.profile.ratingCount > 0
-                                ? Text(
-                                    '★ ${result.profile.ratingAvg.toStringAsFixed(1)}'
-                                    ' (${result.profile.ratingCount} reviews)',
-                                    style: OraTypography.caption(
-                                      OraColors.textSecondary,
-                                    ),
-                                  )
-                                : Text(
-                                    'New on Ora',
-                                    style: OraTypography.caption(
-                                      OraColors.textSecondary,
-                                    ),
-                                  ),
-                      ),
-                    ],
-                  ),
-                ),
-                const Icon(
-                  Icons.chevron_right,
-                  color: OraColors.textSecondary,
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: OraSpacing.md),
-          Row(
+          Stack(
             children: [
-              Expanded(
-                child: OraButton(
-                  label: chatBusy ? 'Opening…' : 'Chat',
-                  onPressed: chatBusy ? null : onChat,
-                  variant: OraButtonVariant.primary,
+              CircleAvatar(
+                radius: 24,
+                backgroundColor: OraColors.surface,
+                child: Text(
+                  name.isEmpty ? '?' : name[0].toUpperCase(),
+                  style: OraTypography.title(OraColors.primary),
                 ),
               ),
-              const SizedBox(width: OraSpacing.sm),
-              Expanded(
-                child: OraButton(
-                  label: listing.contactNumber != null ? 'Call' : 'Chat to unlock call',
-                  onPressed: listing.contactNumber != null
-                      ? () => onCall(listing.contactNumber!)
-                      : null,
-                  variant: OraButtonVariant.secondary,
+              const Positioned(
+                right: 0,
+                bottom: 0,
+                child: CircleAvatar(
+                  radius: 8,
+                  backgroundColor: OraColors.primary,
+                  child: Icon(
+                    Icons.check_rounded,
+                    size: 10,
+                    color: OraColors.primaryForeground,
+                  ),
                 ),
               ),
             ],
           ),
-          if (listing.contactNumber == null)
+          const SizedBox(width: OraSpacing.sm),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Provided by $name',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: OraTypography.bodyEmphasis(OraColors.textPrimary),
+                ),
+                Text(
+                  'Verified provider',
+                  style: OraTypography.caption(OraColors.textSecondary),
+                ),
+                if (phone.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.phone_rounded,
+                          size: 13,
+                          color: OraColors.primary,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          phone,
+                          style: OraTypography.caption(OraColors.primary)
+                              .copyWith(fontWeight: FontWeight.w800),
+                        ),
+                      ],
+                    ),
+                  )
+                else
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(
+                      "The provider's number is shared after you start a "
+                      'conversation.',
+                      style: OraTypography.caption(OraColors.textSecondary),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Feature tiles — the amenity-icon-strip treatment from the rental page,
+/// translated to service features with a sensible icon per known feature.
+class _FeatureStrip extends StatelessWidget {
+  const _FeatureStrip({required this.features});
+
+  final List<String> features;
+
+  static const _icons = {
+    'On-site Service': Icons.home_repair_service_rounded,
+    'Express Service': Icons.bolt_rounded,
+    'Warranty': Icons.verified_user_rounded,
+    'Parts Included': Icons.build_circle_rounded,
+    'Emergency': Icons.emergency_rounded,
+    'Same Day': Icons.today_rounded,
+    'Trained Staff': Icons.groups_rounded,
+    '24/7 Support': Icons.support_agent_rounded,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 76,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        children: [
+          for (final feature in features)
             Padding(
-              padding: const EdgeInsets.only(top: OraSpacing.xs),
-              child: Text(
-                'The provider\'s number is shared after you start a conversation.',
-                style: OraTypography.caption(OraColors.textSecondary),
+              padding: const EdgeInsets.only(right: OraSpacing.xs),
+              child: SizedBox(
+                width: 74,
+                child: Column(
+                  children: [
+                    Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        color: OraColors.primaryMuted,
+                        borderRadius:
+                            BorderRadius.circular(OraRadius.card),
+                      ),
+                      child: Icon(
+                        _icons[feature] ?? Icons.check_circle_outline_rounded,
+                        size: 20,
+                        color: OraColors.primary,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      feature,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: OraTypography.caption(OraColors.textSecondary),
+                    ),
+                  ],
+                ),
               ),
             ),
+        ],
+      ),
+    );
+  }
+}
+
+/// About / What's Included tabs — same underline-tab treatment as rental.
+class _ServiceDetailTabs extends StatefulWidget {
+  const _ServiceDetailTabs({required this.listing});
+
+  final ServiceListing listing;
+
+  @override
+  State<_ServiceDetailTabs> createState() => _ServiceDetailTabsState();
+}
+
+class _ServiceDetailTabsState extends State<_ServiceDetailTabs> {
+  var _tab = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final listing = widget.listing;
+    final labels = [
+      'About',
+      if (listing.features.isNotEmpty) "What's included",
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        DecoratedBox(
+          decoration: const BoxDecoration(
+            border: Border(bottom: BorderSide(color: OraColors.divider)),
+          ),
+          child: Row(
+            children: [
+              for (var i = 0; i < labels.length; i++)
+                Padding(
+                  padding: const EdgeInsets.only(right: OraSpacing.lg),
+                  child: GestureDetector(
+                    onTap: () => setState(() => _tab = i),
+                    behavior: HitTestBehavior.opaque,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          labels[i],
+                          style: _tab == i
+                              ? OraTypography.bodyEmphasis(OraColors.primary)
+                              : OraTypography.body(OraColors.textSecondary),
+                        ),
+                        const SizedBox(height: 6),
+                        AnimatedContainer(
+                          duration: const Duration(milliseconds: 150),
+                          height: 2.5,
+                          width: _tab == i ? 28 : 0,
+                          decoration: BoxDecoration(
+                            color: OraColors.primary,
+                            borderRadius:
+                                BorderRadius.circular(OraRadius.pill),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: OraSpacing.sm),
+        if (_tab == 0)
+          Text(
+            listing.description,
+            style: OraTypography.body(OraColors.textPrimary),
+          )
+        else
+          Wrap(
+            spacing: OraSpacing.xs,
+            runSpacing: OraSpacing.xs,
+            children: [
+              for (final feature in listing.features)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: OraSpacing.sm,
+                    vertical: OraSpacing.xxs,
+                  ),
+                  decoration: BoxDecoration(
+                    color: OraColors.surfaceElevated,
+                    borderRadius: BorderRadius.circular(OraRadius.pill),
+                  ),
+                  child: Text(
+                    feature,
+                    style: OraTypography.caption(OraColors.textPrimary),
+                  ),
+                ),
+            ],
+          ),
+      ],
+    );
+  }
+}
+
+/// Location card — rental's tinted address card translated to service
+/// city/area (services serve an area, not a fixed address).
+class _LocationCard extends StatelessWidget {
+  const _LocationCard({required this.listing});
+
+  final ServiceListing listing;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = [
+      if ((listing.address ?? '').isNotEmpty) listing.address!,
+      listing.city,
+      if (listing.area != null) listing.area!,
+    ].join(', ');
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: OraSpacing.xs),
+      padding: const EdgeInsets.all(OraSpacing.sm),
+      decoration: BoxDecoration(
+        color: OraColors.surfaceElevated,
+        borderRadius: BorderRadius.circular(OraRadius.card),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: OraColors.primaryMuted,
+              borderRadius: BorderRadius.circular(OraRadius.input),
+            ),
+            child: const Icon(
+              Icons.location_on_rounded,
+              size: 18,
+              color: OraColors.primary,
+            ),
+          ),
+          const SizedBox(width: OraSpacing.sm),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Service area',
+                  style: OraTypography.bodyEmphasis(OraColors.textPrimary),
+                ),
+                Text(
+                  text,
+                  style: OraTypography.caption(OraColors.textSecondary),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Category pills — readable catalogue names, same pill style as rental.
+class _CategoryPills extends ConsumerWidget {
+  const _CategoryPills({required this.listing});
+
+  final ServiceListing listing;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final catalogue = ref.watch(catalogueProvider).valueOrNull;
+    final cat = catalogue?.serviceCategory(listing.categoryId);
+    ServiceSubcategory? sub;
+    if (cat != null) {
+      for (final s in cat.subcategories) {
+        if (s.id == listing.subcategoryId) sub = s;
+      }
+    }
+    return Wrap(
+      spacing: OraSpacing.xs,
+      children: [
+        if (sub != null) _pill(sub.name, Icons.build_outlined),
+        if (cat != null) _pill(cat.name, Icons.category_outlined),
+      ],
+    );
+  }
+
+  Widget _pill(String label, IconData icon) {
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: OraSpacing.sm,
+        vertical: OraSpacing.xxs,
+      ),
+      decoration: BoxDecoration(
+        color: OraColors.surfaceElevated,
+        borderRadius: BorderRadius.circular(OraRadius.pill),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13, color: OraColors.primary),
+          const SizedBox(width: 4),
+          Text(label, style: OraTypography.caption(OraColors.textPrimary)),
         ],
       ),
     );

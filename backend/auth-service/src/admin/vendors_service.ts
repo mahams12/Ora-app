@@ -250,6 +250,16 @@ export class AdminVendorsService {
       .doc(typeof v.ownerUid === 'string' ? v.ownerUid : '')
       .get();
     const u = uSnap.exists ? uSnap.data()! : {};
+    // Logistics partners onboard via vendorApplications.cargo on the user
+    // doc — contact/documents live there, not in vendorPrivate.
+    const cargoApp = (
+      (u.vendorApplications as Record<string, unknown> | undefined)?.cargo as
+        | Record<string, unknown>
+        | undefined
+    ) ?? {};
+    const cargoDetails = (cargoApp.details ?? {}) as Record<string, unknown>;
+    const contactPhone =
+      p.phone ?? cargoDetails['contactNumber'];
 
     return {
       vendorId,
@@ -280,7 +290,7 @@ export class AdminVendorsService {
       private: {
         legalName: unmaskPii ? (p.legalName ?? null) : p.legalName ? '•••••' : null,
         cnicNumber: maskCnic(p.cnicNumber, unmaskPii),
-        phone: maskPhone(p.phone, unmaskPii),
+        phone: maskPhone(contactPhone, unmaskPii),
         email: unmaskPii ? (p.email ?? null) : p.email ? '•••@•••' : null,
         businessRegNo: unmaskPii
           ? (p.businessRegNo ?? null)
@@ -291,16 +301,31 @@ export class AdminVendorsService {
       // KYC document images are PII-gated exactly like the CNIC number:
       // full data URLs only with vendors.review.pii; otherwise presence only.
       documents: (() => {
-        const docs =
-          p.documents != null && typeof p.documents === 'object'
-            ? (p.documents as Record<string, unknown>)
-            : {};
-        const keys = ['cnicFront', 'cnicBack', 'businessLicense', 'servicePhoto'];
+        const docs = {
+          ...((cargoApp.documents != null &&
+          typeof cargoApp.documents === 'object'
+            ? cargoApp.documents
+            : {}) as Record<string, unknown>),
+          ...((p.documents != null && typeof p.documents === 'object'
+            ? p.documents
+            : {}) as Record<string, unknown>),
+        };
+        if (
+          docs['vehiclePhoto'] === undefined &&
+          typeof cargoApp['vehiclePhotoData'] === 'string'
+        ) {
+          docs['vehiclePhoto'] = cargoApp['vehiclePhotoData'];
+        }
+        const keys = ['cnicFront', 'cnicBack', 'businessLicense', 'servicePhoto', 'ownershipDocument', 'propertyPhoto', 'hostPhoto', 'registrationCertificate', 'cnicPhoto', 'businessDocument', 'vehiclePhoto'];
         const out: Record<string, unknown> = {};
         for (const key of keys) {
           const v2 = docs[key];
           if (typeof v2 !== 'string' || !v2) continue;
           out[key] = unmaskPii ? v2 : '•••••';
+        }
+        const photos = docs['propertyPhotos'];
+        if (Array.isArray(photos) && photos.length > 0) {
+          out['propertyPhotos'] = unmaskPii ? photos : photos.map(() => '•••••');
         }
         return Object.keys(out).length > 0 ? out : null;
       })(),

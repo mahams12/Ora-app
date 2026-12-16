@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -247,29 +248,16 @@ class RentalListingCard extends StatelessWidget {
 
   Widget _cardImage() {
     if (model.image != null) {
-      return Image(
-        image: model.image!,
-        fit: BoxFit.cover,
-        filterQuality: FilterQuality.medium,
-        errorBuilder: (context, error, stackTrace) => const _CardImageEmpty(),
-      );
+      return _BlurredContainedImage(image: model.image!);
     }
     if (model.imagePath != null) {
-      return Image.file(
-        File(model.imagePath!),
-        cacheWidth: 900,
-        fit: BoxFit.cover,
-        filterQuality: FilterQuality.medium,
-        errorBuilder: (context, error, stackTrace) => const _CardImageEmpty(),
+      return _BlurredContainedImage(
+        image: FileImage(File(model.imagePath!)),
       );
     }
     if (model.imageAsset != null) {
-      return Image.asset(
-        model.imageAsset!,
-        cacheWidth: 900,
-        fit: BoxFit.contain,
-        filterQuality: FilterQuality.medium,
-        errorBuilder: (context, error, stackTrace) => const _CardImageEmpty(),
+      return _BlurredContainedImage(
+        image: AssetImage(model.imageAsset!),
       );
     }
     return const _CardImageEmpty();
@@ -307,30 +295,27 @@ class _HorizontalRentalListingCard extends StatelessWidget {
             onTap: onTap,
             child: Row(
               children: [
-                SizedBox(
-                  width: 118,
-                  height: double.infinity,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
+                // Zameen-style photo block: a wider, self-contained image
+                // card inset from the card edge — reads as a deliberate
+                // thumbnail rather than a cropped edge strip.
+                Padding(
+                  padding: const EdgeInsets.all(OraSpacing.xs),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(OraRadius.input),
+                    child: SizedBox(
+                      width: 148,
+                      height: double.infinity,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
                       const Positioned.fill(
                         child: ColoredBox(color: OraColors.primaryMuted),
                       ),
                       if (model.image != null)
-                        Image(
-                          image: model.image!,
-                          fit: BoxFit.cover,
-                          filterQuality: FilterQuality.medium,
-                          errorBuilder: (context, error, stackTrace) =>
-                              const ColoredBox(color: OraColors.surfaceStrong),
-                        )
+                        _BlurredContainedImage(image: model.image!)
                       else if (model.imagePath != null)
-                        Image.file(
-                          File(model.imagePath!),
-                          fit: BoxFit.cover,
-                          filterQuality: FilterQuality.medium,
-                          errorBuilder: (context, error, stackTrace) =>
-                              const ColoredBox(color: OraColors.surfaceStrong),
+                        _BlurredContainedImage(
+                          image: FileImage(File(model.imagePath!)),
                         )
                       else if (model.imageAsset != null)
                         Image.asset(
@@ -367,7 +352,9 @@ class _HorizontalRentalListingCard extends StatelessWidget {
                             ),
                           ),
                         ),
-                    ],
+                        ],
+                      ),
+                    ),
                   ),
                 ),
                 Expanded(
@@ -546,6 +533,48 @@ class _VerifiedBadge extends StatelessWidget {
           OraColors.textPrimary,
         ).copyWith(fontSize: 9),
       ),
+    );
+  }
+}
+
+
+/// Blur-backed contained listing photo: the full frame fills with a
+/// blurred cover-fit copy of the photo while the foreground renders the
+/// COMPLETE image contained — no head-chopping cover crops, no flat
+/// letterbox bars. Same visual language as the property detail gallery.
+class _BlurredContainedImage extends StatelessWidget {
+  const _BlurredContainedImage({required this.image});
+
+  final ImageProvider image;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Image(
+          image: image,
+          fit: BoxFit.cover,
+          filterQuality: FilterQuality.low,
+          errorBuilder: (context, error, stackTrace) =>
+              const ColoredBox(color: OraColors.primaryMuted),
+        ),
+        ClipRect(
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+            child: ColoredBox(
+              color: OraColors.photoScrim.withValues(alpha: 0.18),
+            ),
+          ),
+        ),
+        Image(
+          image: image,
+          fit: BoxFit.contain,
+          filterQuality: FilterQuality.high,
+          errorBuilder: (context, error, stackTrace) =>
+              const _CardImageEmpty(),
+        ),
+      ],
     );
   }
 }

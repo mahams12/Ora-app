@@ -30,6 +30,7 @@ interface DriverOnboardingApplication {
   vehicleYear: number;
   vehicleColor: string;
   plateNumber: string;
+  vehiclePhotoData?: string;
 }
 
 export interface SubmitDriverOnboardingInput {
@@ -140,6 +141,24 @@ function parseApplication(body: unknown): DriverOnboardingApplication {
     return invalid('plateNumber', 'must be between 2 and 16 characters.');
   }
 
+  // Optional vehicle photo — same contract as vendor applications:
+  // data:image/* base64 under 400KB.
+  let vehiclePhotoData: string | undefined;
+  const photoRaw = fields.vehiclePhotoData;
+  if (photoRaw !== undefined && photoRaw !== null) {
+    if (
+      typeof photoRaw !== 'string' ||
+      !photoRaw.startsWith('data:image/') ||
+      photoRaw.length > 400_000
+    ) {
+      return invalid(
+        'vehiclePhotoData',
+        'must be a data:image/* URL under 400KB.',
+      );
+    }
+    vehiclePhotoData = photoRaw;
+  }
+
   return {
     fullName,
     cnicNumber,
@@ -152,6 +171,7 @@ function parseApplication(body: unknown): DriverOnboardingApplication {
     vehicleYear,
     vehicleColor,
     plateNumber: plateNumber.toUpperCase(),
+    vehiclePhotoData,
   };
 }
 
@@ -266,6 +286,9 @@ export class DriverOnboardingService {
           color: application.vehicleColor,
           plateNumber: application.plateNumber,
         },
+        ...(application.vehiclePhotoData
+          ? { vehiclePhotoUrl: application.vehiclePhotoData }
+          : {}),
         documents: {
           cnicNumber: application.cnicNumber,
           licenseNumber: application.licenseNumber,

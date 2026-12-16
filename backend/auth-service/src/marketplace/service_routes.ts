@@ -48,6 +48,10 @@ import {
   confirmServiceCompletion,
 } from './service_inquiry_service';
 import {
+  projectChatAccessToRtdb,
+  projectInquiryMessageToRtdb,
+} from './chat_rtdb';
+import {
   createServiceReview,
   listListingReviews,
   listProviderReviews,
@@ -392,6 +396,7 @@ export function createServicesMarketplaceRouter(db: Firestore): Router {
       }
       try {
         const result = await createServiceInquiry(db, uid, body, getRequestId(req));
+        await projectInquiryMessageToRtdb(result.thread, result.message, 'service');
         const bodyOut = {
           data: {
             thread: publicServiceThread(result.thread),
@@ -437,6 +442,7 @@ export function createServicesMarketplaceRouter(db: Firestore): Router {
             ? Number.parseInt(req.query.limit, 10)
             : undefined,
       });
+      await projectChatAccessToRtdb(result.thread);
       sendData(req, res, 200, {
         thread: publicServiceThread(result.thread),
         messages: result.messages.map(publicServiceMessage),
@@ -457,6 +463,7 @@ export function createServicesMarketplaceRouter(db: Firestore): Router {
         body.body,
         getRequestId(req),
       );
+      await projectInquiryMessageToRtdb(result.thread, result.message, 'service');
       sendData(req, res, 201, {
         thread: publicServiceThread(result.thread),
         message: publicServiceMessage(result.message),

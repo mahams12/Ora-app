@@ -168,6 +168,17 @@ export class AdminOperatorsService {
       typeof body.notes === 'string' && body.notes.trim()
         ? body.notes.trim().slice(0, 500)
         : null;
+    // Direct credential provisioning — the super admin sets the login
+    // password at creation time instead of relying on an invite email.
+    const password =
+      typeof body.password === 'string' && body.password ? body.password : null;
+    if (body.password !== undefined && (!password || password.length < 8)) {
+      throw new OperatorError(
+        'VALIDATION_ERROR',
+        400,
+        'password must be at least 8 characters.',
+      );
+    }
 
     let uid: string;
     let authUserCreated = false;
@@ -190,7 +201,8 @@ export class AdminOperatorsService {
         const created = await this.auth.createUser({
           email: email!,
           displayName: displayName ?? undefined,
-          emailVerified: false,
+          emailVerified: Boolean(password),
+          ...(password ? { password } : {}),
         });
         uid = created.uid;
         authUserCreated = true;
@@ -220,7 +232,7 @@ export class AdminOperatorsService {
       updatedAt: nowIso,
     });
 
-    const emailSent = authUserCreated && email
+    const emailSent = authUserCreated && email && !password
       ? await sendPasswordSetupEmail(email)
       : false;
 
@@ -268,6 +280,11 @@ export class AdminOperatorsService {
     if (body.role !== undefined) {
       const role = roleOrInvalid(body.role);
       if (role !== cur.role) {
+        // Demoting the last active super admin would lock the console out
+        // of operator management — same guard as disable().
+        if (cur.role === 'super_admin' && role !== 'super_admin') {
+          await this.assertNotLastActiveSuper(cur);
+        }
         patch.role = role;
         diff.role = { from: cur.role, to: role };
         // role change without explicit permissions → apply new role defaults
@@ -294,6 +311,11 @@ export class AdminOperatorsService {
         throw new OperatorError('VALIDATION_ERROR', 400, 'Invalid status.');
       }
       if (status !== cur.status) {
+        // Deactivating via PATCH must pass the same last-super guard as
+        // POST /disable — otherwise the route is a bypass.
+        if (status === 'disabled') {
+          await this.assertNotLastActiveSuper(cur);
+        }
         patch.status = status;
         diff.status = { from: cur.status, to: status };
       }
@@ -327,6 +349,54 @@ export class AdminOperatorsService {
     };
   }
 
+  /** Lockout guard: refuse when this operator is the last active super. */
+  private async assertNotLastActiveSuper(
+    cur: FirebaseFirestore.DocumentData,
+  ): Promise<void> {
+    if (cur.role !== 'super_admin' || cur.status !== 'active') return;
+    const supers = await this.col()
+      .where('role', '==', 'super_admin')
+      .where('status', '==', 'active')
+      .count()
+      .get();
+    if (supers.data().count <= 1) {
+      throw new OperatorError(
+        'LAST_SUPER_ADMIN',
+        409,
+        'Cannot disable the last active super admin.',
+      );
+    }
+  }
+
+  /**
+   * Hard delete — removes the operator grant AND the Firebase Auth user, so
+   * the credentials die with the record. Cannot delete self or the last
+   * active super_admin.
+   */
+  async remove(caller: AdminOperator, uid: string): Promise<void> {
+    if (uid === caller.uid) {
+      throw new OperatorError(
+        'CANNOT_MODIFY_SELF',
+        409,
+        'Operators cannot delete their own record.',
+      );
+    }
+    const ref = this.col().doc(uid);
+    const snap = await ref.get();
+    if (!snap.exists) {
+      throw new OperatorError('NOT_FOUND', 404, 'Operator not found.');
+    }
+    await this.assertNotLastActiveSuper(snap.data()!);
+    await ref.delete();
+    try {
+      await this.auth.deleteUser(uid);
+    } catch (err) {
+      // Auth user may never have completed provisioning — the grant doc is
+      // already gone either way, so only propagate real failures.
+      if ((err as { code?: string }).code !== 'auth/user-not-found') throw err;
+    }
+  }
+
   /** status→disabled. Cannot disable self or the last active super_admin. */
   async disable(caller: AdminOperator, uid: string): Promise<void> {
     if (uid === caller.uid) {
@@ -344,20 +414,7 @@ export class AdminOperatorsService {
     const cur = snap.data()!;
     if (cur.status === 'disabled') return; // idempotent
 
-    if (cur.role === 'super_admin' && cur.status === 'active') {
-      const supers = await this.col()
-        .where('role', '==', 'super_admin')
-        .where('status', '==', 'active')
-        .count()
-        .get();
-      if (supers.data().count <= 1) {
-        throw new OperatorError(
-          'LAST_SUPER_ADMIN',
-          409,
-          'Cannot disable the last active super admin.',
-        );
-      }
-    }
+    await this.assertNotLastActiveSuper(cur);
     await ref.update({
       status: 'disabled',
       updatedAt: new Date().toISOString(),

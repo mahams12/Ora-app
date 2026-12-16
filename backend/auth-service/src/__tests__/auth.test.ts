@@ -222,6 +222,12 @@ describe('auth HTTP security', () => {
     expect(b.status).toBe(200);
     expect(a.body.uid).toBe('uid-1');
     expect(b.body.uid).toBe('uid-1');
-    expect([...db.store.keys()]).toEqual(['users/uid-1']);
+    // Register grants the welcome bonus — the wallet account + ledger entry
+    // post inside the same transaction, exactly once across retries.
+    expect([...db.store.keys()].sort()).toEqual([
+      'users/uid-1',
+      'walletAccounts/uid-1',
+      'walletLedgerEntries/welcome-uid-1',
+    ]);
   });
 });

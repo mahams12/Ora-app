@@ -62,7 +62,11 @@ const _categories = [
     icon: Icons.business_center_rounded,
   ),
   (id: 'education', label: 'Education', icon: Icons.school_rounded),
-  (id: 'health', label: 'Health', icon: Icons.favorite_outline_rounded),
+  (
+    id: 'health',
+    label: 'Health & Pharmacy',
+    icon: Icons.favorite_outline_rounded,
+  ),
   (id: 'family_pet', label: 'Family & Pets', icon: Icons.pets_rounded),
   (id: 'automobile', label: 'Automobile', icon: Icons.directions_car_rounded),
   (id: 'daily_life', label: 'Daily Life', icon: Icons.home_rounded),
@@ -660,7 +664,9 @@ class _ServiceVendorRegistrationViewState
               onFile: _docsOnFile.contains('cnicFront'),
               key: const Key('vendor-upload-cnic-front'),
               title: 'CNIC Front *',
-              subtitle: 'Required',
+              subtitle: (_cnicFront != null || _docsOnFile.contains('cnicFront'))
+                  ? 'Uploaded'
+                  : 'Required',
               icon: Icons.badge_outlined,
               file: _cnicFront,
               onPick: () => _pickPhoto((f) {
@@ -672,7 +678,9 @@ class _ServiceVendorRegistrationViewState
               onFile: _docsOnFile.contains('cnicBack'),
               key: const Key('vendor-upload-cnic-back'),
               title: 'CNIC Back *',
-              subtitle: 'Required',
+              subtitle: (_cnicBack != null || _docsOnFile.contains('cnicBack'))
+                  ? 'Uploaded'
+                  : 'Required',
               icon: Icons.badge_rounded,
               file: _cnicBack,
               onPick: () => _pickPhoto((f) {

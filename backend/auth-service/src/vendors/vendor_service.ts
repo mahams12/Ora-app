@@ -66,6 +66,10 @@ export interface VendorDocuments {
    *  and host photos — same validation pipeline as the service documents. */
   ownershipDocument?: string;
   propertyPhoto?: string;
+  /** Rental hosts can attach several photos of the place — array of image
+   *  data URLs (max 4), same per-image validation and shared byte budget
+   *  as the single-document keys. */
+  propertyPhotos?: string[];
   hostPhoto?: string;
 }
 
@@ -101,9 +105,8 @@ function parseDocuments(value: unknown): VendorDocuments | null {
   }
   const out: VendorDocuments = {};
   let total = 0;
-  for (const key of DOCUMENT_KEYS) {
-    const raw = (value as Record<string, unknown>)[key];
-    if (raw == null) continue;
+  const checkOne = (key: string, raw: unknown): string | null => {
+    if (raw == null) return null;
     const isImage = typeof raw === 'string' && DOCUMENT_IMAGE_RE.test(raw);
     const isPdf = typeof raw === 'string' && DOCUMENT_PDF_RE.test(raw);
     if (typeof raw !== 'string' || (!isImage && !isPdf)) {
@@ -121,7 +124,23 @@ function parseDocuments(value: unknown): VendorDocuments | null {
       );
     }
     total += size;
-    out[key] = raw;
+    return raw;
+  };
+  for (const key of DOCUMENT_KEYS) {
+    const checked = checkOne(key, (value as Record<string, unknown>)[key]);
+    if (checked != null) out[key] = checked;
+  }
+  const photosRaw = (value as Record<string, unknown>).propertyPhotos;
+  if (photosRaw != null) {
+    if (!Array.isArray(photosRaw) || photosRaw.length > 4) {
+      return invalid('documents.propertyPhotos', 'must be an array of at most 4 images.');
+    }
+    const photos: string[] = [];
+    for (const item of photosRaw) {
+      const checked = checkOne('propertyPhotos', item);
+      if (checked != null) photos.push(checked);
+    }
+    if (photos.length > 0) out.propertyPhotos = photos;
   }
   if (total > MAX_DOCUMENT_TOTAL_BYTES) {
     return invalid(
@@ -372,11 +391,13 @@ export class VendorService {
     const priorDocs =
       priv.documents != null && typeof priv.documents === 'object'
         ? Object.keys(priv.documents as Record<string, unknown>).filter(
-            (k) =>
-              typeof (priv.documents as Record<string, unknown>)[k] ===
-                'string' &&
-              ((priv.documents as Record<string, unknown>)[k] as string)
-                .length > 0,
+            (k) => {
+              const v = (priv.documents as Record<string, unknown>)[k];
+              // Arrays count too — propertyPhotos is a string[] so a host
+              // resubmitting sees their photos are already on file.
+              if (Array.isArray(v)) return v.length > 0;
+              return typeof v === 'string' && v.length > 0;
+            },
           )
         : [];
     const application = {

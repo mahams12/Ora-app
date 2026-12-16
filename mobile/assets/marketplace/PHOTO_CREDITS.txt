@@ -82,7 +82,7 @@ services/subs/construction_inspection.webp | No third-party licence | AI-generat
 services/subs/data_recovery.webp | No third-party licence | AI-generated 3D render created for ORA | No attribution required
 services/subs/exam_prep.webp | No third-party licence | AI-generated 3D render created for ORA | No attribution required
 services/subs/lab_collection.webp | No third-party licence | AI-generated 3D render created for ORA | No attribution required
-services/subs/mental_wellness.webp | No third-party licence | AI-generated 3D render created for ORA | No attribution required
+services/subs/mental_wellness.webp | CC0 | Pill-bottle render from SwisserDev fivem-inventory-icons (public domain) | No attribution required
 services/subs/childcare.webp | No third-party licence | AI-generated 3D render created for ORA | No attribution required
 services/subs/special_needs.webp | No third-party licence | AI-generated 3D render created for ORA | No attribution required
 services/subs/mobile_car_wash.webp | No third-party licence | AI-generated 3D render created for ORA | No attribution required

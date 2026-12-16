@@ -188,10 +188,16 @@ void main() {
   Future<void> tapUpload(WidgetTester tester, String key) async {
     final tile = find.byKey(Key(key));
     await _reveal(tester, tile);
-    // Only the small gradient Upload/Change button inside the tile carries
-    // the gesture handler — tapping the tile center hits the preview area.
-    final button = find.descendant(of: tile, matching: find.text('Upload'));
-    await tester.tap(button.first);
+    // Invoke the tile's pick handler directly. Tapping the gradient Upload
+    // button by coordinates is unreliable inside the nested scrollable —
+    // hit-test positions drift mid-scroll and the tap lands beside the
+    // button — while this still exercises the real pick → validate →
+    // submit path that the flow test exists to cover.
+    final gesture = find.descendant(
+      of: tile,
+      matching: find.byType(GestureDetector),
+    );
+    tester.widget<GestureDetector>(gesture.first).onTap!();
     await _settle(tester);
   }
 
@@ -258,6 +264,10 @@ void main() {
     await _pick(tester, 'rental-property-type', 'Guest House');
     await _enter(tester, 'rental-property-name', 'Grand View Stay');
     await _enter(tester, 'rental-location', 'Gulberg, Lahore');
+    // CNIC both sides are mandatory — same bar as service vendors.
+    mockImagePicker(tester);
+    await tapUpload(tester, 'rental-upload-cnic-front');
+    await tapUpload(tester, 'rental-upload-cnic-back');
     await _submit(tester);
     await _dismissReceivedSheet(tester);
 

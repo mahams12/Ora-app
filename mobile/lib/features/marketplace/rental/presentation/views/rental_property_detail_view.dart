@@ -896,10 +896,13 @@ class _RentalPropertyDetailViewState
   // ── Tabs: About | Amenities | House Rules ───────────────────────────────
 
   Widget _tabBar() {
-    const labels = {
+    // House Rules only appears when the listing actually carries rules —
+    // the posting form doesn't collect them yet, so the tab was dead UI
+    // showing a placeholder that read like a missing feature.
+    final labels = {
       _DetailTab.about: 'About',
       _DetailTab.amenities: 'Amenities',
-      _DetailTab.rules: 'House Rules',
+      if (model.rules.isNotEmpty) _DetailTab.rules: 'House Rules',
     };
     return DecoratedBox(
       decoration: const BoxDecoration(
@@ -948,6 +951,9 @@ class _RentalPropertyDetailViewState
   }
 
   Widget _tabContent() {
+    if (_tab == _DetailTab.rules && model.rules.isEmpty) {
+      _tab = _DetailTab.about;
+    }
     switch (_tab) {
       case _DetailTab.about:
         return _aboutContent();

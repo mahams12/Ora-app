@@ -29,6 +29,24 @@
         "expiresAtMs"
       ]
     },
+    "chatAccess": {
+      "$threadId": {
+        ".read": false,
+        ".write": false
+      }
+    },
+    "chatMessages": {
+      "$threadId": {
+        ".read": "auth != null && root.child('chatAccess').child($threadId).child(auth.uid).val() === true",
+        ".write": false
+      }
+    },
+    "chatInbox": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": false
+      }
+    },
     "rideChats": {
       "$rideId": {
         ".read": "auth != null && root.child('rideAccess').child($rideId).child(auth.uid).val() === true",

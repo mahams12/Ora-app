@@ -11,6 +11,7 @@ class DriverOnboardingApplication {
     required this.vehicleYear,
     required this.vehicleColor,
     required this.plateNumber,
+    this.vehiclePhotoData,
   });
 
   final String fullName;
@@ -24,6 +25,7 @@ class DriverOnboardingApplication {
   final int vehicleYear;
   final String vehicleColor;
   final String plateNumber;
+  final String? vehiclePhotoData;
 }
 
 class DriverOnboardingResult {

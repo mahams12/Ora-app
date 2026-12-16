@@ -196,13 +196,66 @@
     return json;
   }
 
+  /** Binary download (PDF exports) — same auth flow, returns a Blob. */
+  async function apiFetchBlob(path, options = {}) {
+    const token = await idToken();
+    if (!token) {
+      signOut();
+      location.hash = '#/login';
+      throw { code: 'UNAUTHENTICATED', message: 'Session expired — sign in again.' };
+    }
+    const res = await fetch(`${API_BASE}${path}`, {
+      ...options,
+      headers: { Authorization: `Bearer ${token}`, ...(options.headers || {}) },
+    });
+    if (!res.ok) {
+      if (res.status === 401) { signOut(); location.hash = '#/login'; }
+      throw { code: `HTTP_${res.status}`, message: `Download failed (${res.status})` };
+    }
+    return res.blob();
+  }
+
   function hasSession() { return Boolean(readTokens()); }
+  /** Session expiry info for the Security page — timestamps only, never
+   * the token values themselves. */
+  function sessionInfo() {
+    const t = readTokens();
+    if (!t) return null;
+    return { expiresAt: t.expiresAt || null, authMode };
+  }
   function operator() {
     try { return JSON.parse(sessionStorage.getItem(OPERATOR_KEY) || 'null'); }
     catch { return null; }
   }
   function setOperator(op) { writeOperator(op); }
   function signOut() { writeTokens(null); writeOperator(null); }
+
+  /** Re-authenticate with the current password — verifies the credential
+   * before allowing sensitive changes. Mode-agnostic like signIn: tries the
+   * backend the session came from, falls back to the other. */
+  async function verifyPassword(email, password) {
+    const url = (base) =>
+      base === AUTH_PROD
+        ? `${base}/v1/accounts:signInWithPassword?key=${API_KEY}`
+        : `${base}/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${API_KEY}`;
+    const preferred = authMode === 'emulator' ? AUTH_EMU : AUTH_PROD;
+    const fallback = preferred === AUTH_EMU ? AUTH_PROD : AUTH_EMU;
+    let lastErr = null;
+    for (const base of [preferred, fallback]) {
+      try {
+        const res = await postJson(url(base), { email, password, returnSecureToken: true });
+        // A token the backend doesn't accept is the wrong realm — keep
+        // trying; a token it does accept confirms the credential.
+        if (await probeBackend(res.idToken)) {
+          authMode = base === AUTH_EMU ? 'emulator' : 'prod';
+          return res;
+        }
+      } catch (err) {
+        lastErr = err;
+      }
+    }
+    throw lastErr || { code: 'AUTH', message: 'Could not verify password.' };
+  }
 
   /** Identity Toolkit password change — real credential mutation against
    * whichever auth backend the session came from. Returns fresh tokens. */
@@ -230,5 +283,5 @@
     return res;
   }
 
-  window.OraApi = { signIn, apiFetch, idToken, hasSession, operator, setOperator, signOut, changePassword };
+  window.OraApi = { signIn, apiFetch, apiFetchBlob, idToken, hasSession, operator, setOperator, signOut, changePassword, sessionInfo, verifyPassword };
 })();

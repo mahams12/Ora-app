@@ -12,6 +12,7 @@ import {
   WalletError,
   type LedgerType,
   type PartnerRole,
+  type PayoutAccount,
   type TopupStatus,
   type WalletAccount,
   type WalletConfig,
@@ -84,12 +85,20 @@ export function parseWalletConfig(raw: unknown): WalletConfig {
     raw.serviceListingFeePoints <= 1_000_000
       ? raw.serviceListingFeePoints
       : cfg.serviceListingFeePoints;
+  const welcomeBonusPoints =
+    typeof raw.welcomeBonusPoints === 'number' &&
+    Number.isInteger(raw.welcomeBonusPoints) &&
+    raw.welcomeBonusPoints >= 0 &&
+    raw.welcomeBonusPoints <= 1_000_000
+      ? raw.welcomeBonusPoints
+      : cfg.welcomeBonusPoints;
   return {
     minorPerPoint,
     commissionBps: bps,
     lowBalanceWarnMinor,
     rentalListingFeePoints,
     serviceListingFeePoints,
+    welcomeBonusPoints,
   };
 }
 
@@ -146,6 +155,17 @@ export async function approvedPartnerRoles(
   >;
   for (const type of ['cargo', 'rental', 'service'] as VendorType[]) {
     if (apps[type]?.status === 'approved') roles.push(type);
+  }
+  // New vendor model: approval lives on vendors/{uid}_{kind} and never
+  // touches users/{uid} (D-02) — recognise it so approved marketplace
+  // vendors can hold a partner wallet.
+  const vendorsCol = db.collection('vendors');
+  for (const type of ['cargo', 'rental', 'service'] as VendorType[]) {
+    if (roles.includes(type)) continue;
+    const vSnap = await vendorsCol.doc(`${caller.uid}_${type}`).get();
+    if (vSnap.exists && vSnap.data()?.status === 'approved') {
+      roles.push(type);
+    }
   }
   if (roles.length === 0) {
     err(
@@ -229,6 +249,12 @@ function toTopup(id: string, data: Record<string, unknown>): WalletTopup {
   };
 }
 
+export interface WelcomeBonusReward {
+  points: number;
+  /** False until the app acknowledges the congratulations popup. */
+  seen: boolean;
+}
+
 export interface WalletSnapshot {
   account: WalletAccount;
   points: number;
@@ -237,6 +263,30 @@ export interface WalletSnapshot {
   lowBalance: boolean;
   /** True while balance < 0 — partner cannot accept new work until topped up. */
   acceptBlocked: boolean;
+  welcomeBonus: WelcomeBonusReward | null;
+  /** Bank/wallet account the partner attached for payouts, if any. */
+  payoutAccount: PayoutAccount | null;
+}
+
+function toPayoutAccount(raw: unknown): PayoutAccount | null {
+  if (!isObj(raw)) return null;
+  const accountTitle = String(raw.accountTitle ?? '').trim();
+  const bankName = String(raw.bankName ?? '').trim();
+  const accountNumber = String(raw.accountNumber ?? '').trim();
+  if (!accountTitle || !bankName || !accountNumber) return null;
+  return {
+    accountTitle,
+    bankName,
+    accountNumber,
+    updatedAt: String(raw.updatedAt ?? ''),
+  };
+}
+
+function toWelcomeBonus(raw: unknown): WelcomeBonusReward | null {
+  if (!isObj(raw)) return null;
+  const points = Number(raw.points ?? 0);
+  if (!Number.isInteger(points) || points <= 0) return null;
+  return { points, seen: typeof raw.seenAt === 'string' && raw.seenAt.length > 0 };
 }
 
 /** Lazily creates the wallet on first read — balance starts at zero. */
@@ -247,6 +297,8 @@ export async function getWallet(
 ): Promise<WalletSnapshot> {
   const roles = await approvedPartnerRoles(db, caller);
   const config = await loadConfig(db);
+  const userSnap = await db.collection(USERS).doc(caller.uid).get();
+  const userData = userSnap.data() ?? {};
   const ref = db.collection(WALLET_ACCOUNTS).doc(caller.uid);
   const account = await db.runTransaction(async (tx) => {
     const snap = await tx.get(ref);
@@ -274,7 +326,136 @@ export async function getWallet(
       account.balanceMinor < config.lowBalanceWarnMinor &&
       account.balanceMinor >= 0,
     acceptBlocked: account.balanceMinor < 0,
+    welcomeBonus: toWelcomeBonus(
+      isObj(userData.rewards) ? userData.rewards.welcomeBonus : null,
+    ),
+    payoutAccount: toPayoutAccount(userData.payoutAccount),
   };
+}
+
+// ---------------------------------------------------------------------------
+// Welcome bonus — granted once per user inside the registration transaction.
+// The deterministic ledger id `welcome-{uid}` makes retries/backfills
+// idempotent by construction. Performs its own transaction reads FIRST
+// (config, ledger, account) so callers must invoke it before any tx writes.
+// ---------------------------------------------------------------------------
+
+/**
+ * Grants the configured welcome bonus inside `tx` when the user has not
+ * already received it. Returns the points granted (0 when disabled or
+ * already granted — safe to call from backfills).
+ */
+export async function grantWelcomeBonusInsideTx(
+  db: Firestore,
+  tx: FirebaseFirestore.Transaction,
+  uid: string,
+  now: Date,
+): Promise<number> {
+  const config = await loadConfig(db, tx);
+  const points = config.welcomeBonusPoints;
+  if (points <= 0) return 0;
+  const ledgerRef = db.collection(WALLET_LEDGER).doc(`welcome-${uid}`);
+  const ledgerSnap = await tx.get(ledgerRef);
+  if (ledgerSnap.exists) return 0;
+  const accountRef = db.collection(WALLET_ACCOUNTS).doc(uid);
+  const accountSnap = await tx.get(accountRef);
+  const nowIso = now.toISOString();
+  const account = accountSnap.exists
+    ? toAccount(uid, accountSnap.data() ?? {})
+    : ({
+        userId: uid,
+        balanceMinor: 0,
+        currency: 'PKR',
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        version: 0,
+      } satisfies WalletAccount);
+  const amountMinor = points * config.minorPerPoint;
+  const balanceAfterMinor = account.balanceMinor + amountMinor;
+  const entry: WalletLedgerEntry = {
+    entryId: `welcome-${uid}`,
+    accountId: uid,
+    userId: uid,
+    type: 'WELCOME_CREDIT',
+    pointsDelta: points,
+    amountMinor,
+    sourceType: 'admin',
+    balanceAfterMinor,
+    description: `Welcome bonus — ${points} ORA points`,
+    status: 'POSTED',
+    idempotencyKey: `welcome-${uid}`,
+    createdAt: nowIso,
+  };
+  tx.set(ledgerRef, entry as unknown as Record<string, unknown>);
+  tx.set(accountRef, {
+    userId: uid,
+    balanceMinor: balanceAfterMinor,
+    currency: 'PKR',
+    createdAt: account.createdAt || nowIso,
+    updatedAt: nowIso,
+    version: account.version + 1,
+  });
+  return points;
+}
+
+/** Marks the welcome bonus popup as shown — the app calls this once. */
+export async function ackWelcomeBonus(
+  db: Firestore,
+  caller: AuthenticatedCaller,
+  now: Date,
+): Promise<void> {
+  const ref = db.collection(USERS).doc(caller.uid);
+  const snap = await ref.get();
+  if (!snap.exists) {
+    err('USER_NOT_FOUND', 404, 'User profile does not exist.');
+  }
+  const rewards = (snap.data()?.rewards ?? {}) as Record<string, unknown>;
+  if (!isObj(rewards.welcomeBonus)) return;
+  if (typeof rewards.welcomeBonus.seenAt === 'string') return;
+  await ref.update({
+    'rewards.welcomeBonus.seenAt': now.toISOString(),
+    updatedAt: now.toISOString(),
+  });
+}
+
+/** Saves the partner's payout bank/wallet account on their user doc. */
+export async function setPayoutAccount(
+  db: Firestore,
+  caller: AuthenticatedCaller,
+  payload: unknown,
+  now: Date,
+): Promise<PayoutAccount> {
+  await approvedPartnerRoles(db, caller);
+  if (!isObj(payload)) {
+    err('VALIDATION_ERROR', 400, 'Body must be an object.');
+  }
+  const field = (name: string, max: number): string => {
+    const v = payload[name];
+    if (
+      typeof v !== 'string' ||
+      v.trim().length === 0 ||
+      v.trim().length > max
+    ) {
+      err('VALIDATION_ERROR', 400, `${name} must be 1–${max} characters.`);
+    }
+    return v.trim();
+  };
+  const account: PayoutAccount = {
+    accountTitle: field('accountTitle', 80),
+    bankName: field('bankName', 80),
+    accountNumber: field('accountNumber', 40),
+    updatedAt: now.toISOString(),
+  };
+  const ref = db.collection(USERS).doc(caller.uid);
+  const snap = await ref.get();
+  if (!snap.exists) {
+    err('USER_NOT_FOUND', 404, 'User profile does not exist.');
+  }
+  await ref.update({
+    payoutAccount: account,
+    updatedAt: now.toISOString(),
+  });
+  return account;
 }
 
 export async function listLedger(
@@ -308,9 +489,10 @@ export async function listTopups(
 }
 
 // ---------------------------------------------------------------------------
-// Top-ups — PENDING only. Points never credit from a client request; an
-// internal/admin resolution (standing in for the PSP webhook) posts the
-// ledger entry. Idempotent per (uid, idempotencyKey).
+// Top-ups. Credit requests credit points instantly (self-service — the
+// partner already holds the wallet); debit/withdrawal requests stay PENDING
+// for server-side resolution since payouts must be verified.
+// Idempotent per (uid, idempotencyKey).
 // ---------------------------------------------------------------------------
 
 export async function createTopup(
@@ -391,6 +573,13 @@ export async function createTopup(
       topup as unknown as Record<string, unknown>,
     );
     return topup;
+  }).then((created) => {
+    if (created.kind !== 'credit' || created.status !== 'PENDING') {
+      return created;
+    }
+    // Instant credit — resolveTopup posts the ledger entry and moves the
+    // balance atomically; its idempotency makes a retried resolve a no-op.
+    return resolveTopup(db, created.topupId, 'approve', caller.uid, now);
   });
 }
 

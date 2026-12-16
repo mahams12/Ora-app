@@ -74,7 +74,7 @@ flutter build apk --debug \
   --dart-define=ORA_ALLOW_HTTP_API=true \
   --dart-define=ORA_FIREBASE_EMULATOR_HOST="$EMU_HOST" \
   --dart-define=MAPLIBRE_TILE_KEY="$MAPTILER" \
-  --dart-define=ORA_DEMO_LISTINGS="${ORA_DEMO_LISTINGS:-true}" \
+  --dart-define=ORA_DEMO_LISTINGS="${ORA_DEMO_LISTINGS:-false}" \
   --dart-define=ORA_ADAPTIVE_PRESENCE="${ORA_ADAPTIVE_PRESENCE:-true}"
 # NOTE: ORA_GOOGLE_PLACES_API_KEY is deliberately never passed to local-device
 # builds — Places is a billable production API. Local builds use the free
