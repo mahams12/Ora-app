@@ -135,14 +135,13 @@ export type CargoPartnerClass = (typeof CARGO_PARTNER_CLASSES)[number];
  * - Pickups & Light Commercial → pickups + vans
  * - Vans & Mini Trucks         → vans + trucks
  * - Medium & Heavy Trucks      → trucks + vans
- * - Trailers & Containers      → every request group above Pickup level
- *                                that a road vehicle can serve:
- *                                vans, trucks, trailers, specialized —
- *                                subject to capacity + the 4-job cap.
- *                                `freight` (air/rail/sea) is excluded:
- *                                it is a modal category, not a road
- *                                vehicle class, and freight partners
- *                                serve only their own category.
+ * - Trailers & Containers      → vans + trucks only (Vans & Mini
+ *                                Trucks and Medium & Heavy Trucks
+ *                                request groups), subject to capacity
+ *                                + the 4-job cap. Pickups, bikes,
+ *                                three-wheelers, trailers-level,
+ *                                specialized and freight requests are
+ *                                all excluded.
  * - Specialized Vehicles       → specialized only
  * - Air/Rail & Sea Freight     → freight only
  */
@@ -155,7 +154,7 @@ const PARTNER_ALLOWED_MOVE_GROUPS: Record<
   pickups: ['pickups', 'vans'],
   vans: ['vans', 'trucks'],
   trucks: ['trucks', 'vans'],
-  trailers: ['vans', 'trucks', 'trailers', 'specialized'],
+  trailers: ['vans', 'trucks'],
   specialized: ['specialized'],
   freight: ['freight'],
 };
