@@ -140,7 +140,17 @@ const RIDE_CATEGORIES = [
   'executive',
 ] as const;
 
+// Granular catalogue group ids + the four legacy move_* classes — every
+// value the backend accepts on a move booking.
 const MOVE_CATEGORIES = [
+  'bikes',
+  'three_wheeler',
+  'pickups',
+  'vans',
+  'trucks',
+  'trailers',
+  'specialized',
+  'freight',
   'move_loader',
   'move_pickup',
   'move_van',
@@ -311,15 +321,25 @@ describe('rides vehicle matrix (pure)', () => {
 // ---------------------------------------------------------------------------
 
 describe('logistics vehicle matrix (pure)', () => {
+  // Approved matrix in granular request-group space, plus the legacy
+  // move_* categories each partner class may still serve (legacy ids
+  // resolve to their implied group sets — never reinterpreted).
   const EXPECTED: Record<string, readonly string[]> = {
-    bikes: ['move_loader'],
-    three_wheeler: ['move_loader'],
-    pickups: ['move_pickup', 'move_van'],
-    vans: ['move_van', 'move_truck'],
-    trucks: ['move_truck', 'move_van'],
-    trailers: ['move_van', 'move_truck'],
-    specialized: [],
-    freight: [],
+    bikes: ['bikes', 'three_wheeler', 'move_loader'],
+    three_wheeler: ['three_wheeler', 'move_loader'],
+    pickups: ['pickups', 'vans', 'move_pickup', 'move_van'],
+    vans: ['vans', 'trucks', 'move_van', 'move_truck'],
+    trucks: ['trucks', 'vans', 'move_van', 'move_truck'],
+    trailers: [
+      'vans',
+      'trucks',
+      'trailers',
+      'specialized',
+      'move_van',
+      'move_truck',
+    ],
+    specialized: ['specialized', 'move_truck'],
+    freight: ['freight'],
   };
 
   it('covers every partner class × every move category', () => {
@@ -723,7 +743,7 @@ describe('logistics matching end-to-end', () => {
     seedPartner(db, 'p-van', 'Cargo Van', { capacityKg: 10000 });
     seedPartner(db, 'p-truck', 'Truck / Lorry', { capacityKg: 10000 });
     seedPartner(db, 'p-trailer', 'Trailer', { capacityKg: 20000 });
-    seedPartner(db, 'p-spec', 'Forklift', { capacityKg: 5000 });
+    seedPartner(db, 'p-spec', 'Forklift', { capacityKg: 12000 });
     seedPartner(db, 'p-freight', 'Sea Freight', { capacityKg: 50000 });
 
     const rideLoader = await setupMoveRide(db, 'move_loader', 50, 'pa');
@@ -748,8 +768,11 @@ describe('logistics matching end-to-end', () => {
       ['p-trailer', rideVan.rideId, 201], // trailers → van+truck
       ['p-trailer', rideTruck.rideId, 201],
       ['p-trailer', ridePickup.rideId, 422], // trailers ✗ pickup level
-      ['p-spec', rideTruck.rideId, 422], // specialized → nothing yet
-      ['p-freight', rideTruck.rideId, 422], // freight → nothing yet
+      // Legacy move_truck resolves to {trucks, trailers, specialized} —
+      // a specialized partner may serve it (backward compatibility),
+      // freight never can.
+      ['p-spec', rideTruck.rideId, 201],
+      ['p-freight', rideTruck.rideId, 422],
     ];
     for (const [partner, rideId, expected] of cases) {
       const res = await submitOffer(
@@ -889,23 +912,141 @@ describe('logistics matching end-to-end', () => {
     expect(ids).not.toContain(loaderRide.rideId);
   });
 
-  it('specialized/freight partners see no move requests (fail closed)', async () => {
+  it('specialized/freight partners see only their own request categories', async () => {
     const db = memoryDb();
     seedPassenger(db, 'p-sf');
+    seedPassenger(db, 'p-sf2');
+    seedPassenger(db, 'p-sf3');
     seedMovePricing(db);
     seedPartner(db, 'p-spec2', 'Forklift', { capacityKg: 5000 });
-    await createRide(
+    seedPartner(db, 'p-freight2', 'Sea Freight', { capacityKg: 50000 });
+    const trucksRide = await createRide(
       db,
       'p-sf',
-      moveBody('move_truck', 4000, 'sf-truck'),
-      'idem-sf-truck',
+      moveBody('trucks', 4000, 'sf-trucks'),
+      'idem-sf-trucks',
     );
-    const res = await request(appFor(db, 'p-spec2'))
+    const specRide = await createRide(
+      db,
+      'p-sf2',
+      moveBody('specialized', 4000, 'sf-spec'),
+      'idem-sf-spec',
+    );
+    const freightRide = await createRide(
+      db,
+      'p-sf3',
+      moveBody('freight', 20000, 'sf-freight'),
+      'idem-sf-freight',
+    );
+
+    const specRes = await request(appFor(db, 'p-spec2'))
       .get('/v1/rides/open')
       .query({ serviceType: 'move' })
       .set('Authorization', 'Bearer t');
-    expect(res.status).toBe(200);
-    expect(res.body.data.rides).toHaveLength(0);
+    expect(specRes.status).toBe(200);
+    const specIds = specRes.body.data.rides.map(
+      (r: { rideId: string }) => r.rideId,
+    );
+    expect(specIds).toContain(specRide.rideId);
+    expect(specIds).not.toContain(trucksRide.rideId);
+    expect(specIds).not.toContain(freightRide.rideId);
+
+    const freightRes = await request(appFor(db, 'p-freight2'))
+      .get('/v1/rides/open')
+      .query({ serviceType: 'move' })
+      .set('Authorization', 'Bearer t');
+    expect(freightRes.status).toBe(200);
+    const freightIds = freightRes.body.data.rides.map(
+      (r: { rideId: string }) => r.rideId,
+    );
+    expect(freightIds).toContain(freightRide.rideId);
+    expect(freightIds).not.toContain(specRide.rideId);
+    expect(freightIds).not.toContain(trucksRide.rideId);
+  });
+
+  it('granular move categories enforced end-to-end at offer submission', async () => {
+    const db = memoryDb();
+    seedPartner(db, 'g-bikes', 'Bicycle', { capacityKg: 100 });
+    seedPartner(db, 'g-3w', 'Loader Rickshaw', { capacityKg: 500 });
+    seedPartner(db, 'g-pickup', 'Shehzore', { capacityKg: 1500 });
+    seedPartner(db, 'g-van', 'Cargo Van', { capacityKg: 3000 });
+    seedPartner(db, 'g-truck', 'Truck / Lorry', { capacityKg: 10000 });
+    seedPartner(db, 'g-trailer', 'Container Truck', { capacityKg: 25000 });
+    seedPartner(db, 'g-spec', 'Concrete Mixer', { capacityKg: 8000 });
+    seedPartner(db, 'g-freight', 'Cargo Ship', { capacityKg: 100000 });
+
+    const groups = [
+      'bikes',
+      'three_wheeler',
+      'pickups',
+      'vans',
+      'trucks',
+      'trailers',
+      'specialized',
+      'freight',
+    ] as const;
+    const rides = new Map<string, string>();
+    for (const [i, g] of groups.entries()) {
+      const ride = await setupMoveRide(db, g, 100, `pg${i}`);
+      rides.set(g, ride.rideId);
+    }
+
+    const cases: Array<[string, string, number]> = [
+      // bikes partner → bikes + three_wheeler only
+      ['g-bikes', 'bikes', 201],
+      ['g-bikes', 'three_wheeler', 201],
+      ['g-bikes', 'pickups', 422],
+      ['g-bikes', 'vans', 422],
+      // three_wheeler partner → three_wheeler only
+      ['g-3w', 'three_wheeler', 201],
+      ['g-3w', 'bikes', 422],
+      ['g-3w', 'pickups', 422],
+      // pickups → pickups + vans
+      ['g-pickup', 'pickups', 201],
+      ['g-pickup', 'vans', 201],
+      ['g-pickup', 'three_wheeler', 422],
+      ['g-pickup', 'trucks', 422],
+      // vans → vans + trucks
+      ['g-van', 'vans', 201],
+      ['g-van', 'trucks', 201],
+      ['g-van', 'pickups', 422],
+      ['g-van', 'trailers', 422],
+      // trucks → trucks + vans
+      ['g-truck', 'trucks', 201],
+      ['g-truck', 'vans', 201],
+      ['g-truck', 'trailers', 422],
+      // trailers → above pickup: vans, trucks, trailers, specialized
+      ['g-trailer', 'vans', 201],
+      ['g-trailer', 'trucks', 201],
+      ['g-trailer', 'trailers', 201],
+      ['g-trailer', 'specialized', 201],
+      ['g-trailer', 'pickups', 422],
+      ['g-trailer', 'bikes', 422],
+      ['g-trailer', 'freight', 422],
+      // specialized → specialized only
+      ['g-spec', 'specialized', 201],
+      ['g-spec', 'trucks', 422],
+      ['g-spec', 'trailers', 422],
+      // freight → freight only
+      ['g-freight', 'freight', 201],
+      ['g-freight', 'trucks', 422],
+      ['g-freight', 'specialized', 422],
+    ];
+    for (const [partner, group, expected] of cases) {
+      const res = await submitOffer(
+        db,
+        rides.get(group)!,
+        partner,
+        471000,
+        `o-g-${partner}-${group}`,
+      );
+      expect(res.status, `${partner} on ${group}`).toBe(expected);
+      if (expected === 422) {
+        expect(res.body.error?.code ?? res.body.code).toBe(
+          'DRIVER_VEHICLE_MISMATCH',
+        );
+      }
+    }
   });
 });
 

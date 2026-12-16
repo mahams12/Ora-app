@@ -2003,7 +2003,7 @@ void main() {
       vm.seedCategory('bikes');
 
       final s = c.read(rideRequestViewModelProvider);
-      expect(s.categoryId, 'move_loader');
+      expect(s.categoryId, 'bikes');
       expect(s.moveVehicleOptionId, 'bikes');
       expect(s.selectedMoveOptionId, 'bikes');
     });
@@ -2023,7 +2023,7 @@ void main() {
 
       vm.selectMoveOption('trailers');
       s = c.read(rideRequestViewModelProvider);
-      expect(s.categoryId, 'move_truck');
+      expect(s.categoryId, 'trailers');
       expect(s.selectedMoveOptionId, 'trailers');
     });
 

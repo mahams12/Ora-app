@@ -441,7 +441,9 @@ void main() {
 
         final s = c.read(rideRequestViewModelProvider);
         expect(s.serviceType, 'move');
-        expect(s.categoryId, 'move_truck');
+        // 'trucks' is itself the canonical backend category now; the
+        // legacy move_truck class upgrades on restore.
+        expect(s.categoryId, 'trucks');
         expect(s.selectedMoveOptionId, 'trucks');
         // The stored pickup city wins — never re-inferred from 'Islamabad'.
         expect(s.citySlug, 'lahore');

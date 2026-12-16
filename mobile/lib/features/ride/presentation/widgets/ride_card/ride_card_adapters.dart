@@ -616,6 +616,22 @@ class RideCardAdapters {
         return ('Van', RideCardCategoryTone.none);
       case 'move_truck':
         return ('Truck', RideCardCategoryTone.none);
+      case 'bikes':
+        return ('Bikes', RideCardCategoryTone.none);
+      case 'three_wheeler':
+        return ('Three-Wheeler', RideCardCategoryTone.none);
+      case 'pickups':
+        return ('Pickup', RideCardCategoryTone.none);
+      case 'vans':
+        return ('Van', RideCardCategoryTone.none);
+      case 'trucks':
+        return ('Truck', RideCardCategoryTone.none);
+      case 'trailers':
+        return ('Trailer', RideCardCategoryTone.none);
+      case 'specialized':
+        return ('Specialized', RideCardCategoryTone.none);
+      case 'freight':
+        return ('Freight', RideCardCategoryTone.none);
       default:
         final t = raw.trim();
         if (t.isEmpty) return (null, RideCardCategoryTone.none);

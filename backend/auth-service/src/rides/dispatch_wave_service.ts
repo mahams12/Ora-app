@@ -21,7 +21,7 @@ import { logSafe } from '../http/errors';
 import type { DispatchTaskScheduler } from '../tasks/dispatch_tasks';
 import {
   driverCourierVehicle,
-  MOVE_VEHICLES,
+  isMoveRequestCategory,
   type RideDoc,
 } from './types';
 import {
@@ -345,7 +345,7 @@ export class DispatchWaveService {
         null;
       if (
         ride.serviceType === 'move' &&
-        (MOVE_VEHICLES as readonly string[]).includes(ride.category)
+        isMoveRequestCategory(ride.category)
       ) {
         const cargoApp = (
           (candidateUserDoc?.['vendorApplications'] ?? {}) as Record<

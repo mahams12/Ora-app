@@ -60,10 +60,66 @@ const kRideCategoryOptions = <RideCategoryOption>[
   ),
 ];
 
-/// Ora Move — cargo vehicle classes for `serviceType == 'move'`. The id is
-/// sent as the ride `category`; backend validates membership in MOVE_VEHICLES
-/// and uses it for pricing, dispatch matching and the driver offer gate.
+/// Ora Move — canonical cargo request categories for `serviceType ==
+/// 'move'`. The id is sent verbatim as the ride `category`; these are the
+/// catalogue logistics vehicle-group ids the backend accepts
+/// (MOVE_REQUEST_GROUPS) and uses for pricing, dispatch matching and the
+/// partner offer gate.
 const kMoveCategoryOptions = <RideCategoryOption>[
+  RideCategoryOption(
+    id: 'bikes',
+    name: 'Bikes & Two-Wheelers',
+    blurb: 'Documents & small parcels',
+    icon: Icons.two_wheeler_rounded,
+  ),
+  RideCategoryOption(
+    id: 'three_wheeler',
+    name: 'Three-Wheelers',
+    blurb: 'Loaders for local goods',
+    icon: Icons.electric_rickshaw,
+  ),
+  RideCategoryOption(
+    id: 'pickups',
+    name: 'Pickups',
+    blurb: 'Furniture, appliances, shop stock',
+    icon: Icons.local_shipping_outlined,
+  ),
+  RideCategoryOption(
+    id: 'vans',
+    name: 'Vans & Mini Trucks',
+    blurb: 'Enclosed cargo vans',
+    icon: Icons.airport_shuttle_rounded,
+  ),
+  RideCategoryOption(
+    id: 'trucks',
+    name: 'Medium & Heavy Trucks',
+    blurb: 'Large & heavy loads',
+    icon: Icons.local_shipping_rounded,
+  ),
+  RideCategoryOption(
+    id: 'trailers',
+    name: 'Trailers & Containers',
+    blurb: 'Container & trailer transport',
+    icon: Icons.inventory_2_outlined,
+  ),
+  RideCategoryOption(
+    id: 'specialized',
+    name: 'Specialized Vehicles',
+    blurb: 'Machinery & specialist transport',
+    icon: Icons.precision_manufacturing,
+  ),
+  RideCategoryOption(
+    id: 'freight',
+    name: 'Air/Rail & Sea Freight',
+    blurb: 'Long-haul freight modes',
+    icon: Icons.public,
+  ),
+];
+
+/// Legacy `move_*` cargo classes — still accepted by the backend for
+/// existing records and older clients, resolved for display/draft
+/// restore but never offered as new selections.
+const kLegacyMoveCategoryOptions = <RideCategoryOption>[
   RideCategoryOption(
     id: 'move_loader',
     name: 'Loader',
@@ -90,21 +146,17 @@ const kMoveCategoryOptions = <RideCategoryOption>[
   ),
 ];
 
-/// Ora Move — catalogue vehicle group → cargo vehicle class. Covers every
-/// group rendered by the Logistics hub (catalogue_v1.json `logistics`
-/// section). Hub tiles deep-link the group id; the request composer maps it
-/// to the backend MOVE_VEHICLES class that drives pricing, dispatch
-/// matching and the driver offer gate.
-const kMoveCategoryByVehicleGroup = <String, String>{
-  'bikes': 'move_loader',
-  'three_wheeler': 'move_loader',
-  'pickups': 'move_pickup',
-  'vans': 'move_van',
-  'trucks': 'move_truck',
-  'trailers': 'move_truck',
-  'specialized': 'move_truck',
-  'freight': 'move_truck',
-};
+/// Every move category id the backend accepts — granular group ids plus
+/// the legacy `move_*` classes.
+bool isMoveCategoryId(String id) =>
+    kMoveCategoryOptions.any((o) => o.id == id) ||
+    kLegacyMoveCategoryOptions.any((o) => o.id == id);
+
+/// Move option/category id → backend `category`. Granular group ids ARE
+/// the category now; legacy `move_*` ids pass through unchanged. Returns
+/// null for anything else (fail closed — never remap unknown ids).
+String? moveCategoryIdForOption(String? optionId) =>
+    (optionId != null && isMoveCategoryId(optionId)) ? optionId : null;
 
 RideCategoryOption? rideCategoryById(String? id) {
   if (id == null) return null;
@@ -117,6 +169,9 @@ RideCategoryOption? rideCategoryById(String? id) {
 RideCategoryOption? moveCategoryById(String? id) {
   if (id == null) return null;
   for (final c in kMoveCategoryOptions) {
+    if (c.id == id) return c;
+  }
+  for (final c in kLegacyMoveCategoryOptions) {
     if (c.id == id) return c;
   }
   return null;

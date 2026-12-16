@@ -115,7 +115,7 @@ void main() {
       final state = container.read(rideRequestViewModelProvider);
 
       expect(state.serviceType, 'move');
-      expect(state.categoryId, 'move_truck');
+      expect(state.categoryId, 'trucks');
       expect(state.selectedMoveOptionId, 'trucks');
       expect(tester.takeException(), isNull);
     },

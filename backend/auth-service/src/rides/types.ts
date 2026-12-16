@@ -441,6 +441,75 @@ export const MOVE_VEHICLES = [
 export type MoveVehicle = (typeof MOVE_VEHICLES)[number];
 
 /**
+ * Canonical granular move request categories — the catalogue logistics
+ * vehicle-group ids (`catalogue_v1.json` `logistics` section). These are
+ * the preferred `ride.category` values for new `serviceType === 'move'`
+ * bookings: they let matching distinguish bikes vs three-wheelers,
+ * vans vs trucks, and dedicated specialized/freight requests.
+ *
+ * `vans` is the catalogue "Vans & Mini Trucks" group — mini trucks are
+ * not a separate request category because the catalogue does not split
+ * them; both vehicle types share the `vans` request class.
+ */
+export const MOVE_REQUEST_GROUPS = [
+  'bikes',
+  'three_wheeler',
+  'pickups',
+  'vans',
+  'trucks',
+  'trailers',
+  'specialized',
+  'freight',
+] as const;
+export type MoveRequestGroup = (typeof MOVE_REQUEST_GROUPS)[number];
+
+/**
+ * Every category value accepted on a `serviceType === 'move'` booking:
+ * the granular catalogue group ids plus the four legacy `move_*` classes
+ * kept for backward compatibility with existing records and older
+ * clients. Unknown values are rejected — never silently remapped.
+ */
+export const MOVE_REQUEST_CATEGORIES = [
+  ...MOVE_REQUEST_GROUPS,
+  ...MOVE_VEHICLES,
+] as const;
+
+export function isMoveRequestCategory(category: string): boolean {
+  return (MOVE_REQUEST_CATEGORIES as readonly string[]).includes(category);
+}
+
+/**
+ * Legacy `move_*` request class → the granular request groups it
+ * historically covered. Used ONLY to match pre-existing records: a
+ * legacy `move_truck` booking may have been a truck, trailer or
+ * specialized load, so it resolves to the truck-level groups that old
+ * clients could actually book. `freight` is excluded — freight requests
+ * never collapsed onto road-vehicle classes in practice and freight
+ * partners were never eligible for `move_*` requests.
+ */
+const LEGACY_MOVE_CATEGORY_GROUPS: Record<string, readonly MoveRequestGroup[]> = {
+  move_loader: ['bikes', 'three_wheeler'],
+  move_pickup: ['pickups'],
+  move_van: ['vans'],
+  move_truck: ['trucks', 'trailers', 'specialized'],
+};
+
+/**
+ * Resolve any accepted move request category to the set of granular
+ * request groups it represents. Granular group ids resolve to
+ * themselves; legacy `move_*` ids resolve to their implied group set;
+ * anything else → null (fail closed).
+ */
+export function moveRequestGroups(
+  category: string,
+): readonly MoveRequestGroup[] | null {
+  if ((MOVE_REQUEST_GROUPS as readonly string[]).includes(category)) {
+    return [category as MoveRequestGroup];
+  }
+  return LEGACY_MOVE_CATEGORY_GROUPS[category] ?? null;
+}
+
+/**
  * Move vehicle class → cargo-partner `details.vehicleType` values that
  * qualify. Cargo partners register their vehicle on the logistics
  * application (`users/{uid}.vendorApplications.cargo.details.vehicleType`)

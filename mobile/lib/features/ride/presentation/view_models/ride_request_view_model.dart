@@ -659,10 +659,10 @@ class RideRequestViewModel extends AutoDisposeNotifier<RideRequestUiState> {
         draft.moveVehicleOptionId != null &&
         draft.moveVehicleOptionId!.isNotEmpty) {
       final optionId = draft.moveVehicleOptionId!;
-      // Keep categoryId (the backend class) consistent with the restored
-      // option, mirroring selectMoveOption's group→class mapping.
-      final mapped = kMoveCategoryByVehicleGroup[optionId] ??
-          (moveCategoryById(optionId) != null ? optionId : null);
+      // Keep categoryId consistent with the restored option — granular
+      // group ids ARE the backend category now; legacy move_* ids pass
+      // through. Mirrors selectMoveOption's option→category resolution.
+      final mapped = moveCategoryIdForOption(optionId);
       next = mapped != null
           ? next.copyWith(categoryId: mapped, moveVehicleOptionId: optionId)
           : next.copyWith(moveVehicleOptionId: optionId);
@@ -819,10 +819,9 @@ class RideRequestViewModel extends AutoDisposeNotifier<RideRequestUiState> {
   void seedCategory(String? categoryId) {
     if (categoryId == null || categoryId.isEmpty) return;
     // Ora Move — a Logistics-hub vehicle group id (e.g. `vans`, `bikes`)
-    // deep-links the matching merged option; its mapped class seeds
-    // categoryId so pricing/submit stay backend-valid.
-    final groupCategory =
-        state.isMove ? kMoveCategoryByVehicleGroup[categoryId] : null;
+    // deep-links the matching merged option; the group id IS the backend
+    // category, so it seeds categoryId directly for pricing/submit.
+    final groupCategory = state.isMove ? moveCategoryIdForOption(categoryId) : null;
     if (groupCategory != null) {
       state = state.copyWith(
         categoryId: groupCategory,
@@ -1871,8 +1870,7 @@ class RideRequestViewModel extends AutoDisposeNotifier<RideRequestUiState> {
   /// selected on screen.
   void selectMoveOption(String optionId) {
     if (!state.isMove) return;
-    final categoryId = kMoveCategoryByVehicleGroup[optionId] ??
-        (moveCategoryById(optionId) != null ? optionId : null);
+    final categoryId = moveCategoryIdForOption(optionId);
     if (categoryId == null) return;
     if (optionId == state.selectedMoveOptionId) return;
     _invalidatePricing();

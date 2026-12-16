@@ -21,7 +21,11 @@
  */
 
 import type { Firestore, Transaction } from 'firebase-admin/firestore';
-import { RideDomainError, type MoveVehicle } from './types';
+import {
+  RideDomainError,
+  moveRequestGroups,
+  type MoveRequestGroup,
+} from './types';
 
 // ---------------------------------------------------------------------------
 // Rides — driver vehicle class → request category matrix
@@ -118,36 +122,42 @@ export const CARGO_PARTNER_CLASSES = [
 export type CargoPartnerClass = (typeof CARGO_PARTNER_CLASSES)[number];
 
 /**
- * Approved partner-class → request-category matrix, expressed against the
- * canonical backend move classes (`ride.category`). The request side only
- * distinguishes the four MOVE_VEHICLES classes; finer catalogue groups
- * (bikes/three_wheeler → move_loader, trailers/specialized/freight →
- * move_truck) collapse onto them, which is why `specialized` and `freight`
- * partners currently match nothing — their dedicated request categories do
- * not exist server-side yet. They fail closed rather than mis-serving.
+ * Approved partner-class → request-group matrix, expressed against the
+ * canonical catalogue group ids (`MOVE_REQUEST_GROUPS`). Request
+ * categories are resolved through [moveRequestGroups], so legacy
+ * `move_*` categories keep their historical coverage instead of being
+ * reinterpreted.
  *
- * - Bikes & Two-Wheelers      → move_loader (bikes + three-wheeler requests)
- * - Three-Wheelers            → move_loader
- * - Pickups & Light Commercial→ move_pickup + move_van
- * - Vans & Mini Trucks        → move_van + move_truck
- * - Medium & Heavy Trucks     → move_truck + move_van
- * - Trailers & Containers     → move_van + move_truck (above pickup level),
- *                              subject to capacity + concurrent-job cap
- * - Specialized               → (no compatible request category yet)
- * - Air/Rail & Sea Freight    → (no compatible request category yet)
+ * - Bikes & Two-Wheelers       → bikes + three_wheeler
+ * - Three-Wheelers             → three_wheeler (own class only — the
+ *                                approved matrix grants bikes partners
+ *                                three-wheeler work, not the reverse)
+ * - Pickups & Light Commercial → pickups + vans
+ * - Vans & Mini Trucks         → vans + trucks
+ * - Medium & Heavy Trucks      → trucks + vans
+ * - Trailers & Containers      → every request group above Pickup level
+ *                                that a road vehicle can serve:
+ *                                vans, trucks, trailers, specialized —
+ *                                subject to capacity + the 4-job cap.
+ *                                `freight` (air/rail/sea) is excluded:
+ *                                it is a modal category, not a road
+ *                                vehicle class, and freight partners
+ *                                serve only their own category.
+ * - Specialized Vehicles       → specialized only
+ * - Air/Rail & Sea Freight     → freight only
  */
-const PARTNER_ALLOWED_MOVE_CATEGORIES: Record<
+const PARTNER_ALLOWED_MOVE_GROUPS: Record<
   CargoPartnerClass,
-  readonly MoveVehicle[]
+  readonly MoveRequestGroup[]
 > = {
-  bikes: ['move_loader'],
-  three_wheeler: ['move_loader'],
-  pickups: ['move_pickup', 'move_van'],
-  vans: ['move_van', 'move_truck'],
-  trucks: ['move_truck', 'move_van'],
-  trailers: ['move_van', 'move_truck'],
-  specialized: [],
-  freight: [],
+  bikes: ['bikes', 'three_wheeler'],
+  three_wheeler: ['three_wheeler'],
+  pickups: ['pickups', 'vans'],
+  vans: ['vans', 'trucks'],
+  trucks: ['trucks', 'vans'],
+  trailers: ['vans', 'trucks', 'trailers', 'specialized'],
+  specialized: ['specialized'],
+  freight: ['freight'],
 };
 
 /**
@@ -239,19 +249,74 @@ const VEHICLE_TYPE_TO_PARTNER_CLASS: Record<string, CargoPartnerClass> = {
   'air freight': 'freight',
   'rail freight': 'freight',
   'sea freight': 'freight',
+  // Catalogue type ids (catalogue_v1.json logistics groups) — partners may
+  // register either the group name or a specific vehicle type id.
+  cargo_aircraft: 'freight',
+  cargo_helicopter: 'freight',
+  freight_train: 'freight',
+  cargo_ship: 'freight',
+  inland_vessel: 'freight',
+  // specialized — catalogue type ids
+  dumper_tipper: 'specialized',
+  dump_truck: 'specialized',
+  concrete_mixer: 'specialized',
+  mobile_crane: 'specialized',
+  recovery_towing: 'specialized',
+  car_carrier: 'specialized',
+  machinery_transporter: 'specialized',
+  water_fuel_tanker: 'specialized',
+  livestock_refrigerated: 'specialized',
+  garbage_vehicle: 'specialized',
+  // bikes / three_wheeler / pickups / vans / trucks / trailers — catalogue
+  // type ids so every selectable catalogue vehicle resolves to its group.
+  // (bicycle/motorcycle already mapped above.)
+  loader_rickshaw: 'three_wheeler',
+  qingqi_loader: 'three_wheeler',
+  suzuki_ravi: 'pickups',
+  cabin_pickup: 'pickups',
+  small_medium_pickup: 'pickups',
+  mazda_truck: 'pickups',
+  cargo_van: 'vans',
+  high_roof_van: 'vans',
+  mini_truck: 'vans',
+  covered_delivery_van: 'vans',
+  refrigerated_van: 'vans',
+  passenger_cargo_van: 'vans',
+  truck_6_8_10: 'trucks',
+  truck_12_14_16: 'trucks',
+  heavy_duty_truck: 'trucks',
+  open_covered_truck: 'trucks',
+  flatbed_truck: 'trucks',
+  container_20_40: 'trailers',
+  high_cube_container: 'trailers',
+  flatbed_lowbed_trailer: 'trailers',
+  extendable_skeletal_trailer: 'trailers',
+  curtain_side_trailer: 'trailers',
+  refrigerated_trailer: 'trailers',
+  tanker_trailer: 'trailers',
 };
+
+/** Separator-insensitive lookup — 'cargo_ship', 'Cargo Ship' and
+ * 'cargo-ship' all resolve identically. */
+const VEHICLE_TYPE_LOOKUP: Record<string, CargoPartnerClass> = {};
+for (const [key, cls] of Object.entries(VEHICLE_TYPE_TO_PARTNER_CLASS)) {
+  VEHICLE_TYPE_LOOKUP[key.trim().toLowerCase().replace(/[\s\-_]+/g, ' ')] = cls;
+}
 
 /**
  * Map a cargo-partner `details.vehicleType` value to its partner class —
- * case-insensitive; null/unknown values yield null (fail closed).
+ * case/separator-insensitive; null/unknown values yield null (fail closed).
  */
 export function cargoPartnerClassFromVehicleType(
   vehicleType: string | null | undefined,
 ): CargoPartnerClass | null {
   if (vehicleType == null) return null;
-  const normalized = vehicleType.trim().toLowerCase().replace(/\s+/g, ' ');
+  const normalized = vehicleType
+    .trim()
+    .toLowerCase()
+    .replace(/[\s\-_]+/g, ' ');
   if (!normalized) return null;
-  return VEHICLE_TYPE_TO_PARTNER_CLASS[normalized] ?? null;
+  return VEHICLE_TYPE_LOOKUP[normalized] ?? null;
 }
 
 /**
@@ -287,17 +352,21 @@ export function cargoPartnerClass(
   );
 }
 
-/** May a partner of [partnerClass] serve a move request of [category]? */
+/**
+ * May a partner of [partnerClass] serve a move request of [category]?
+ * [category] may be a granular catalogue group id or a legacy `move_*`
+ * class — both resolve through [moveRequestGroups]; unknown values and
+ * null partner classes fail closed.
+ */
 export function cargoPartnerServesMoveCategory(
   partnerClass: CargoPartnerClass | null,
   category: string,
 ): boolean {
   if (partnerClass == null) return false;
-  // Unknown request categories simply aren't in the allowed list — the
-  // matrix lookup fails closed without any special-casing.
-  return (
-    PARTNER_ALLOWED_MOVE_CATEGORIES[partnerClass] as readonly string[]
-  ).includes(category);
+  const requestGroups = moveRequestGroups(category);
+  if (requestGroups == null) return false;
+  const allowed = PARTNER_ALLOWED_MOVE_GROUPS[partnerClass];
+  return requestGroups.some((g) => (allowed as readonly string[]).includes(g));
 }
 
 // ---------------------------------------------------------------------------
@@ -326,6 +395,12 @@ export function cargoPartnerCapacityKg(
   const details = (cargo as Record<string, unknown>)['details'];
   if (details == null || typeof details !== 'object') return null;
   const d = details as Record<string, unknown>;
+
+  // Explicitly unverified capacity fails closed. The field is optional —
+  // partners registered before verification existed carry declared
+  // capacity only, which remains usable (their cargo application
+  // approval is the verification of record today).
+  if (d['capacityVerified'] === false) return null;
 
   const numeric = d['capacityKg'];
   if (typeof numeric === 'number' && Number.isFinite(numeric) && numeric > 0) {

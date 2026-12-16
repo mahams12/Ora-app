@@ -84,7 +84,7 @@ import {
   IDEMPOTENCY_TTL_MS,
   IdempotencyReplay,
   MAX_OFFERS_SUPERSEDE_IN_TXN,
-  MOVE_VEHICLES,
+  isMoveRequestCategory,
   PARCEL_CATEGORIES,
   PARCEL_SIZES,
   RIDE_NO_SHOW_WAIT_MS,
@@ -1314,7 +1314,7 @@ function vehicleMatchAllows(
   }
   if (
     ride.serviceType === 'move' &&
-    (MOVE_VEHICLES as readonly string[]).includes(ride.category)
+    isMoveRequestCategory(ride.category)
   ) {
     return (
       cargoPartnerServesMoveCategory(actor.cargoPartnerClass, ride.category) &&
@@ -1867,11 +1867,11 @@ export class RideService {
       // The move category IS the cargo vehicle class — move bookings pick
       // logistics vehicles (3-wheeler/pickup/van/truck), never passenger
       // categories. It drives pricing, dispatch matching and the offer gate.
-      if (!(MOVE_VEHICLES as readonly string[]).includes(category)) {
+      if (!isMoveRequestCategory(category)) {
         throw new RideDomainError(
           'VALIDATION_ERROR',
           400,
-          `category must be a cargo vehicle for move bookings: ${MOVE_VEHICLES.join(', ')}.`,
+          `category must be a cargo vehicle for move bookings.`,
         );
       }
     } else if (body.cargo !== undefined) {
@@ -1880,7 +1880,7 @@ export class RideService {
         400,
         'cargo is only valid for move bookings.',
       );
-    } else if ((MOVE_VEHICLES as readonly string[]).includes(category)) {
+    } else if (isMoveRequestCategory(category)) {
       throw new RideDomainError(
         'VALIDATION_ERROR',
         400,
@@ -2997,7 +2997,7 @@ export class RideService {
         // capacity/class re-check runs again inside selectOffer.
         if (
           ride.serviceType === 'move' &&
-          (MOVE_VEHICLES as readonly string[]).includes(ride.category)
+          isMoveRequestCategory(ride.category)
         ) {
           if (
             !cargoPartnerServesMoveCategory(
@@ -3877,7 +3877,7 @@ export class RideService {
         }
         if (
           ride.serviceType === 'move' &&
-          (MOVE_VEHICLES as readonly string[]).includes(ride.category)
+          isMoveRequestCategory(ride.category)
         ) {
           const partnerClass = cargoPartnerClass(driver);
           if (!cargoPartnerServesMoveCategory(partnerClass, ride.category)) {
