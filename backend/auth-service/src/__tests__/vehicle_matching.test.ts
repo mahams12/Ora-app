@@ -328,9 +328,16 @@ describe('logistics vehicle matrix (pure)', () => {
     bikes: ['bikes', 'three_wheeler', 'move_loader'],
     three_wheeler: ['three_wheeler', 'move_loader'],
     pickups: ['pickups', 'vans', 'move_pickup', 'move_van'],
-    vans: ['vans', 'trucks', 'move_van', 'move_truck'],
-    trucks: ['trucks', 'vans', 'move_van', 'move_truck'],
-    trailers: ['vans', 'trucks', 'move_van', 'move_truck'],
+    vans: [
+      'pickups',
+      'vans',
+      'trucks',
+      'move_pickup',
+      'move_van',
+      'move_truck',
+    ],
+    trucks: ['vans', 'trucks', 'move_van', 'move_truck'],
+    trailers: ['vans', 'trucks', 'trailers', 'move_van', 'move_truck'],
     specialized: ['specialized', 'move_truck'],
     freight: ['freight'],
   };
@@ -754,7 +761,7 @@ describe('logistics matching end-to-end', () => {
       ['p-pickup', rideTruck.rideId, 422],
       ['p-van', rideVan.rideId, 201],
       ['p-van', rideTruck.rideId, 201], // vans → truck
-      ['p-van', ridePickup.rideId, 422],
+      ['p-van', ridePickup.rideId, 201], // vans → pickups (corrected matrix)
       ['p-truck', rideTruck.rideId, 201],
       ['p-truck', rideVan.rideId, 201], // trucks → van
       ['p-truck', rideLoader.rideId, 422],
@@ -999,21 +1006,23 @@ describe('logistics matching end-to-end', () => {
       ['g-pickup', 'vans', 201],
       ['g-pickup', 'three_wheeler', 422],
       ['g-pickup', 'trucks', 422],
-      // vans → vans + trucks
+      // vans → pickups + vans + trucks (Pickup & Light Commercial
+      // included per the corrected matrix)
       ['g-van', 'vans', 201],
       ['g-van', 'trucks', 201],
-      ['g-van', 'pickups', 422],
+      ['g-van', 'pickups', 201],
       ['g-van', 'trailers', 422],
-      // trucks → trucks + vans
+      ['g-van', 'bikes', 422],
+      // trucks → vans + trucks only
       ['g-truck', 'trucks', 201],
       ['g-truck', 'vans', 201],
+      ['g-truck', 'pickups', 422],
       ['g-truck', 'trailers', 422],
-      // trailers → vans + trucks ONLY (Vans & Mini Trucks +
-      // Medium & Heavy Trucks); pickups, trailers-level, specialized,
-      // freight and light classes are all excluded
+      // trailers → vans + trucks + trailers (Trailers & Containers
+      // requests are valid and served by trailer partners only)
       ['g-trailer', 'vans', 201],
       ['g-trailer', 'trucks', 201],
-      ['g-trailer', 'trailers', 422],
+      ['g-trailer', 'trailers', 201],
       ['g-trailer', 'specialized', 422],
       ['g-trailer', 'pickups', 422],
       ['g-trailer', 'bikes', 422],

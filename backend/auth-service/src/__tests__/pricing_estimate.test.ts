@@ -378,4 +378,67 @@ describe('POST /v1/pricing/estimate', () => {
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('VALIDATION_ERROR');
   });
+
+  it('move tile categories price through their vehicle class, preserving the customer category', async () => {
+    const db = memoryDb();
+    // Pricing rules are seeded per move_* vehicle class — no 'trailers'
+    // or 'vans' rule exists.
+    const truckSeed = buildPricingRuleSeed({
+      city: 'lahore',
+      category: 'move_truck',
+      version: '2026-12-16:move-test',
+      baseFare: 2000,
+      ratePerKm: 220,
+      ratePerMin: 15,
+      minFare: 2400,
+      maxFare: 200000,
+    });
+    db.seed(PRICING_RULES_COLLECTION, truckSeed.ruleId, { ...truckSeed });
+    const vanSeed = buildPricingRuleSeed({
+      city: 'lahore',
+      category: 'move_van',
+      version: '2026-12-16:move-test',
+      baseFare: 1200,
+      ratePerKm: 160,
+      ratePerMin: 12,
+      minFare: 1400,
+      maxFare: 120000,
+    });
+    db.seed(PRICING_RULES_COLLECTION, vanSeed.ruleId, { ...vanSeed });
+    const app = appWith(db, mockRouting({ distanceKm: 5.8, durationMin: 14 }));
+
+    // 'trailers' → move_truck pricing; 'vans' → move_van pricing.
+    for (const [tile, seed] of [
+      ['trailers', truckSeed],
+      ['vans', vanSeed],
+    ] as const) {
+      const res = await request(app)
+        .post('/v1/pricing/estimate')
+        .set('Authorization', 'Bearer t')
+        .send({ ...validBody, serviceType: 'move', category: tile });
+      expect(res.status, tile).toBe(200);
+      // Customer-facing category is preserved end-to-end.
+      expect(res.body.data.category).toBe(tile);
+      const expected = calculateFare({
+        distanceKm: 5.8,
+        durationMin: 14,
+        category: seed.category,
+        city: 'lahore',
+        rules: seed,
+      });
+      expect(res.body.data.recommendedFareMinor).toBe(
+        expected.recommendedFareMinor,
+      );
+      // Snapshot keeps the tile id so createRide's consistency check
+      // accepts the customer-facing category verbatim.
+      const snap = db.getDoc(
+        PRICING_SNAPSHOTS_COLLECTION,
+        res.body.data.pricingSnapshotId,
+      );
+      expect((snap?.inputs as { category?: string }).category).toBe(tile);
+      expect((snap?.inputs as { categoryId?: string }).categoryId).toBe(
+        seed.category,
+      );
+    }
+  });
 });

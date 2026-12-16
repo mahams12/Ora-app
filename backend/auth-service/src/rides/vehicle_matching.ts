@@ -133,15 +133,15 @@ export type CargoPartnerClass = (typeof CARGO_PARTNER_CLASSES)[number];
  *                                approved matrix grants bikes partners
  *                                three-wheeler work, not the reverse)
  * - Pickups & Light Commercial → pickups + vans
- * - Vans & Mini Trucks         → vans + trucks
- * - Medium & Heavy Trucks      → trucks + vans
- * - Trailers & Containers      → vans + trucks only (Vans & Mini
- *                                Trucks and Medium & Heavy Trucks
+ * - Vans & Mini Trucks         → pickups + vans + trucks
+ * - Medium & Heavy Trucks      → vans + trucks
+ * - Trailers & Containers      → vans + trucks + trailers
+ *                                (Vans & Mini Trucks, Medium & Heavy
+ *                                Trucks and Trailers & Containers
  *                                request groups), subject to capacity
- *                                + the 4-job cap. Pickups, bikes,
- *                                three-wheelers, trailers-level,
- *                                specialized and freight requests are
- *                                all excluded.
+ *                                + the 4-job cap. Bikes,
+ *                                three-wheelers, pickups, specialized
+ *                                and freight requests are excluded.
  * - Specialized Vehicles       → specialized only
  * - Air/Rail & Sea Freight     → freight only
  */
@@ -152,9 +152,9 @@ const PARTNER_ALLOWED_MOVE_GROUPS: Record<
   bikes: ['bikes', 'three_wheeler'],
   three_wheeler: ['three_wheeler'],
   pickups: ['pickups', 'vans'],
-  vans: ['vans', 'trucks'],
-  trucks: ['trucks', 'vans'],
-  trailers: ['vans', 'trucks'],
+  vans: ['vans', 'trucks', 'pickups'],
+  trucks: ['vans', 'trucks'],
+  trailers: ['vans', 'trucks', 'trailers'],
   specialized: ['specialized'],
   freight: ['freight'],
 };
