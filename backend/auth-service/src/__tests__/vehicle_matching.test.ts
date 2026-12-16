@@ -326,9 +326,10 @@ describe('logistics vehicle matrix (pure)', () => {
   // resolve to their implied group sets — never reinterpreted).
   const EXPECTED: Record<string, readonly string[]> = {
     bikes: ['bikes', 'three_wheeler', 'move_loader'],
-    three_wheeler: ['three_wheeler', 'move_loader'],
-    pickups: ['pickups', 'vans', 'move_pickup', 'move_van'],
-    vans: [
+    three_wheeler: ['bikes', 'three_wheeler', 'move_loader'],
+    pickups: ['three_wheeler', 'pickups', 'move_loader', 'move_pickup'],
+    vans: ['pickups', 'vans', 'move_pickup', 'move_van'],
+    trucks: [
       'pickups',
       'vans',
       'trucks',
@@ -336,8 +337,15 @@ describe('logistics vehicle matrix (pure)', () => {
       'move_van',
       'move_truck',
     ],
-    trucks: ['vans', 'trucks', 'move_van', 'move_truck'],
-    trailers: ['vans', 'trucks', 'trailers', 'move_van', 'move_truck'],
+    trailers: [
+      'pickups',
+      'vans',
+      'trucks',
+      'trailers',
+      'move_pickup',
+      'move_van',
+      'move_truck',
+    ],
     specialized: ['specialized', 'move_truck'],
     freight: ['freight'],
   };
@@ -752,22 +760,31 @@ describe('logistics matching end-to-end', () => {
     const rideTruck = await setupMoveRide(db, 'move_truck', 8000, 'pd');
 
     const cases: Array<[string, string, number]> = [
-      // [partner, rideId, expectedStatus]
+      // [partner, rideId, expectedStatus] — legacy move_* categories
+      // resolve to their implied group sets, then intersect the
+      // FINAL partner matrix.
       ['p-bikes', rideLoader.rideId, 201], // bikes → move_loader
       ['p-bikes', ridePickup.rideId, 422], // bikes ✗ pickup
-      ['p-pickup', rideLoader.rideId, 422], // pickups ✗ loader
+      // pickups → pickups + three_wheeler: move_loader resolves to
+      // {bikes, three_wheeler} so it matches via three_wheeler;
+      // move_van {vans} does not.
+      ['p-pickup', rideLoader.rideId, 201],
       ['p-pickup', ridePickup.rideId, 201],
-      ['p-pickup', rideVan.rideId, 201], // pickups → van
+      ['p-pickup', rideVan.rideId, 422],
       ['p-pickup', rideTruck.rideId, 422],
       ['p-van', rideVan.rideId, 201],
-      ['p-van', rideTruck.rideId, 201], // vans → truck
-      ['p-van', ridePickup.rideId, 201], // vans → pickups (corrected matrix)
+      ['p-van', rideTruck.rideId, 422], // vans ✗ move_truck now
+      ['p-van', ridePickup.rideId, 201], // vans → pickups
+      // trucks → trucks + vans + pickups
       ['p-truck', rideTruck.rideId, 201],
       ['p-truck', rideVan.rideId, 201], // trucks → van
+      ['p-truck', ridePickup.rideId, 201], // trucks → pickups
       ['p-truck', rideLoader.rideId, 422],
-      ['p-trailer', rideVan.rideId, 201], // trailers → van+truck
+      // trailers → trailers + trucks + vans + pickups
+      ['p-trailer', rideVan.rideId, 201],
       ['p-trailer', rideTruck.rideId, 201],
-      ['p-trailer', ridePickup.rideId, 422], // trailers ✗ pickup level
+      ['p-trailer', ridePickup.rideId, 201], // trailers → pickups
+      ['p-trailer', rideLoader.rideId, 422], // trailers ✗ loader level
       // Legacy move_truck resolves to {trucks, trailers, specialized} —
       // a specialized partner may serve it (backward compatibility),
       // freight never can.
@@ -887,7 +904,7 @@ describe('logistics matching end-to-end', () => {
     const db = memoryDb();
     seedPassenger(db, 'p-md');
     seedMovePricing(db);
-    seedPartner(db, 'p-md-pickup', 'Shehzore', { capacityKg: 1500 });
+    seedPartner(db, 'p-md-pickup', 'Cargo Van', { capacityKg: 1500 });
     seedPassenger(db, 'p-md2');
     const vanRide = await createRide(
       db,
@@ -907,7 +924,7 @@ describe('logistics matching end-to-end', () => {
       .set('Authorization', 'Bearer t');
     expect(res.status).toBe(200);
     const ids = res.body.data.rides.map((r: { rideId: string }) => r.rideId);
-    // pickups serve move_van + move_pickup, not move_loader
+    // vans serve move_van + pickups-level requests, not move_loader
     expect(ids).toContain(vanRide.rideId);
     expect(ids).not.toContain(loaderRide.rideId);
   });
@@ -992,49 +1009,64 @@ describe('logistics matching end-to-end', () => {
     }
 
     const cases: Array<[string, string, number]> = [
-      // bikes partner → bikes + three_wheeler only
+      // FINAL MATRIX — bikes → bikes + three_wheeler
       ['g-bikes', 'bikes', 201],
       ['g-bikes', 'three_wheeler', 201],
       ['g-bikes', 'pickups', 422],
       ['g-bikes', 'vans', 422],
-      // three_wheeler partner → three_wheeler only
+      ['g-bikes', 'trucks', 422],
+      ['g-bikes', 'trailers', 422],
+      ['g-bikes', 'specialized', 422],
+      ['g-bikes', 'freight', 422],
+      // three_wheeler → bikes + three_wheeler
+      ['g-3w', 'bikes', 201],
       ['g-3w', 'three_wheeler', 201],
-      ['g-3w', 'bikes', 422],
       ['g-3w', 'pickups', 422],
-      // pickups → pickups + vans
+      ['g-3w', 'vans', 422],
+      ['g-3w', 'trucks', 422],
+      ['g-3w', 'trailers', 422],
+      // pickups (Pickup & Light Container) → pickups + three_wheeler
       ['g-pickup', 'pickups', 201],
-      ['g-pickup', 'vans', 201],
-      ['g-pickup', 'three_wheeler', 422],
+      ['g-pickup', 'three_wheeler', 201],
+      ['g-pickup', 'bikes', 422],
+      ['g-pickup', 'vans', 422],
       ['g-pickup', 'trucks', 422],
-      // vans → pickups + vans + trucks (Pickup & Light Commercial
-      // included per the corrected matrix)
+      ['g-pickup', 'trailers', 422],
+      // vans (Vans & Mini Trucks) → vans + pickups
       ['g-van', 'vans', 201],
-      ['g-van', 'trucks', 201],
       ['g-van', 'pickups', 201],
-      ['g-van', 'trailers', 422],
+      ['g-van', 'trucks', 422],
+      ['g-van', 'three_wheeler', 422],
       ['g-van', 'bikes', 422],
-      // trucks → vans + trucks only
+      ['g-van', 'trailers', 422],
+      ['g-van', 'specialized', 422],
+      // trucks (Medium & Heavy Trucks) → trucks + vans + pickups
       ['g-truck', 'trucks', 201],
       ['g-truck', 'vans', 201],
-      ['g-truck', 'pickups', 422],
+      ['g-truck', 'pickups', 201],
       ['g-truck', 'trailers', 422],
-      // trailers → vans + trucks + trailers (Trailers & Containers
-      // requests are valid and served by trailer partners only)
-      ['g-trailer', 'vans', 201],
-      ['g-trailer', 'trucks', 201],
+      ['g-truck', 'three_wheeler', 422],
+      ['g-truck', 'bikes', 422],
+      ['g-truck', 'specialized', 422],
+      // trailers (Trailers & Containers) → trailers + trucks + vans +
+      // pickups — trailers requests are valid and trailer-only
       ['g-trailer', 'trailers', 201],
-      ['g-trailer', 'specialized', 422],
-      ['g-trailer', 'pickups', 422],
-      ['g-trailer', 'bikes', 422],
+      ['g-trailer', 'trucks', 201],
+      ['g-trailer', 'vans', 201],
+      ['g-trailer', 'pickups', 201],
       ['g-trailer', 'three_wheeler', 422],
+      ['g-trailer', 'bikes', 422],
+      ['g-trailer', 'specialized', 422],
       ['g-trailer', 'freight', 422],
       // specialized → specialized only
       ['g-spec', 'specialized', 201],
       ['g-spec', 'trucks', 422],
       ['g-spec', 'trailers', 422],
+      ['g-spec', 'vans', 422],
       // freight → freight only
       ['g-freight', 'freight', 201],
       ['g-freight', 'trucks', 422],
+      ['g-freight', 'trailers', 422],
       ['g-freight', 'specialized', 422],
     ];
     for (const [partner, group, expected] of cases) {
