@@ -74,7 +74,8 @@ import {
   IDEMPOTENCY_TTL_MS,
   IdempotencyReplay,
   MAX_OFFERS_SUPERSEDE_IN_TXN,
-  MOVE_VEHICLES,
+  MOVE_CATEGORIES,
+  moveVehicleClass,
   PARCEL_CATEGORIES,
   PARCEL_SIZES,
   RIDE_NO_SHOW_WAIT_MS,
@@ -1775,14 +1776,15 @@ export class RideService {
     let cargo: CargoDetails | undefined;
     if (serviceType === 'move') {
       cargo = parseCargoDetails(body.cargo, city);
-      // The move category IS the cargo vehicle class — move bookings pick
-      // logistics vehicles (3-wheeler/pickup/van/truck), never passenger
-      // categories. It drives pricing, dispatch matching and the offer gate.
-      if (!(MOVE_VEHICLES as readonly string[]).includes(category)) {
+      // The move category is a logistics tile id (or a legacy vehicle
+      // class) — move bookings pick logistics vehicles, never passenger
+      // categories. It drives pricing; dispatch and the offer gate resolve
+      // it to a vehicle class via [moveVehicleClass].
+      if (moveVehicleClass(category) === null) {
         throw new RideDomainError(
           'VALIDATION_ERROR',
           400,
-          `category must be a cargo vehicle for move bookings: ${MOVE_VEHICLES.join(', ')}.`,
+          `category must be a cargo vehicle for move bookings: ${MOVE_CATEGORIES.join(', ')}.`,
         );
       }
     } else if (body.cargo !== undefined) {
@@ -1791,7 +1793,7 @@ export class RideService {
         400,
         'cargo is only valid for move bookings.',
       );
-    } else if ((MOVE_VEHICLES as readonly string[]).includes(category)) {
+    } else if (moveVehicleClass(category) !== null) {
       throw new RideDomainError(
         'VALIDATION_ERROR',
         400,
@@ -2789,12 +2791,11 @@ export class RideService {
         // Ora Move — same gate for cargo bookings: the ride category carries
         // the requested cargo vehicle class; a partner whose registered
         // cargo vehicle doesn't match cannot offer.
-        if (
-          ride.serviceType === 'move' &&
-          (MOVE_VEHICLES as readonly string[]).includes(ride.category)
-        ) {
+        const requiredMoveClass = moveVehicleClass(ride.category);
+        if (ride.serviceType === 'move' && requiredMoveClass !== null) {
           if (
-            moveVehicleFromCargoType(actor.cargoVehicleType) !== ride.category
+            moveVehicleFromCargoType(actor.cargoVehicleType) !==
+            requiredMoveClass
           ) {
             throw new RideDomainError(
               'DRIVER_VEHICLE_MISMATCH',

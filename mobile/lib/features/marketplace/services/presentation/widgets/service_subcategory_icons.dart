@@ -64,7 +64,7 @@ const Map<String, IconData> serviceSubcategoryIcons = {
   'medical_equipment': Icons.medication_rounded,
   'vaccination': Icons.vaccines_rounded,
   'dietitian': Icons.restaurant_rounded,
-  'mental_wellness': Icons.psychology_rounded,
+  'mental_wellness': Icons.local_pharmacy_rounded,
   'dental_eye': Icons.visibility_rounded,
   'childcare': Icons.child_care_rounded,
   'special_needs': Icons.accessible_rounded,

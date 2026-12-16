@@ -441,6 +441,38 @@ export const MOVE_VEHICLES = [
 export type MoveVehicle = (typeof MOVE_VEHICLES)[number];
 
 /**
+ * Marketplace logistics tiles → the cargo vehicle class they dispatch to.
+ * Customers pick a tile (e.g. "Pickups & Light Commercial"); the tile id is
+ * carried on `ride.category` as the pricing key, while partner matching
+ * still resolves through the coarser vehicle class.
+ */
+export const MOVE_VEHICLE_GROUPS: Readonly<Record<string, MoveVehicle>> = {
+  bikes: 'move_loader',
+  three_wheeler: 'move_loader',
+  pickups: 'move_pickup',
+  vans: 'move_van',
+  trucks: 'move_truck',
+  trailers: 'move_truck',
+  specialized: 'move_truck',
+  freight: 'move_truck',
+};
+
+/** Any value that may legitimately appear on a move ride's `category`. */
+export const MOVE_CATEGORIES = [
+  ...MOVE_VEHICLES,
+  ...Object.keys(MOVE_VEHICLE_GROUPS),
+] as const;
+
+/** Resolve a move `category` (tile id or legacy class) to its vehicle class. */
+export function moveVehicleClass(category: unknown): MoveVehicle | null {
+  const value = typeof category === 'string' ? category.trim() : '';
+  if ((MOVE_VEHICLES as readonly string[]).includes(value)) {
+    return value as MoveVehicle;
+  }
+  return MOVE_VEHICLE_GROUPS[value] ?? null;
+}
+
+/**
  * Move vehicle class → cargo-partner `details.vehicleType` values that
  * qualify. Cargo partners register their vehicle on the logistics
  * application (`users/{uid}.vendorApplications.cargo.details.vehicleType`)

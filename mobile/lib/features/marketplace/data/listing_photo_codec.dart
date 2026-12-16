@@ -15,10 +15,10 @@ import 'package:image_picker/image_picker.dart';
 /// with headroom. 6 × 90KB + 24KB + 5KB ≈ 569KB — comfortable.
 const maxPhotos = 6;
 const maxPhotoBytes = 90 * 1024;
-const maxCoverThumbBytes = 24 * 1024;
+const maxCoverThumbBytes = 80 * 1024;
 const maxImageTotalBytes = 600 * 1024;
 const _maxEdge = 1280;
-const _coverEdge = 320;
+const _coverEdge = 720;
 
 /// Thrown when the photo set cannot fit the per-listing budget even after
 /// maximum compression — the form surfaces this verbatim so vendors know

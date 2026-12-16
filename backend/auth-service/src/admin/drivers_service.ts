@@ -8,6 +8,10 @@ import {
 } from '../drivers/driver_lifecycle';
 import type { GeoProjectionService } from '../geo/geo_projection';
 import { DRIVER_VEHICLE_CATEGORIES } from '../drivers/driver_onboarding_service';
+import {
+  cargoPartnerMoveVehicle,
+  moveVehicleClass,
+} from '../rides/types';
 
 const USERS = 'users';
 const DRIVERS = 'drivers';
@@ -15,6 +19,7 @@ const RIDES = 'rides';
 const RATINGS = 'ratings';
 const NOTES = 'adminUserNotes';
 const CATEGORIES = 'categories';
+const VENDORS = 'vendors';
 
 const DRIVER_LIST_LIMIT = 50;
 const APPLICATION_QUEUE_LIMIT = 50;
@@ -86,6 +91,12 @@ export interface DriverDirectoryItem {
   availabilityState: string;
   rating: number | null;
   submittedAt: string | null;
+  /** 'driver' = ride onboarding; 'logistics' = cargo vendor partner. */
+  role?: 'driver' | 'logistics';
+  /** vendors/{vendorId} for logistics partners — links to vendor review. */
+  vendorId?: string;
+  /** Resolved category: vehicle.category for drivers, move class for partners. */
+  category?: string | null;
 }
 
 export interface DriverDirectoryResult {
@@ -134,6 +145,193 @@ export class AdminDriversService {
    * drivers-doc fields and avoid composite-index requirements.
    */
   async list(opts: {
+    status?: string;
+    q?: string;
+    availabilityState?: string;
+    homeCity?: string;
+    category?: string;
+    /** 'driver' | 'logistics' | unset (both populations merged). */
+    role?: string;
+    limit?: number;
+  }): Promise<DriverDirectoryResult> {
+    const limit = Math.min(opts.limit ?? DRIVER_LIST_LIMIT, 100);
+    const role = (opts.role ?? 'all').trim();
+    const zero = { total: 0, approved: 0, underReview: 0, suspended: 0 };
+    const parts: DriverDirectoryResult[] = [];
+    if (role !== 'logistics') parts.push(await this.driverEntries(opts));
+    if (role !== 'driver') parts.push(await this.logisticsEntries(opts));
+    const stats = parts.reduce(
+      (acc, p) => ({
+        total: acc.total + p.stats.total,
+        approved: acc.approved + p.stats.approved,
+        underReview: acc.underReview + p.stats.underReview,
+        suspended: acc.suspended + p.stats.suspended,
+      }),
+      zero,
+    );
+    const drivers = parts
+      .flatMap((p) => p.drivers)
+      .sort((a, b) =>
+        String(b.submittedAt ?? '').localeCompare(String(a.submittedAt ?? '')),
+      )
+      .slice(0, limit);
+    return { drivers, stats, nextCursor: null };
+  }
+
+  /**
+   * Logistics (cargo) partners never live in the drivers collection — their
+   * application lands on users/{uid}.vendorApplications.cargo (the field
+   * dispatch + eligibility read). vendors/{uid}_logistics docs mirror them
+   * for the review pipeline (dual-written at submit); both sources are
+   * scanned and merged by owner uid so pre-dual-write applications still
+   * list. Category filters resolve through the move vehicle class (a
+   * "Trailers" filter matches every partner whose truck class serves it).
+   */
+  private async logisticsEntries(opts: {
+    status?: string;
+    q?: string;
+    category?: string;
+    limit?: number;
+  }): Promise<DriverDirectoryResult> {
+    const limit = Math.min(opts.limit ?? DRIVER_LIST_LIMIT, 100);
+    const CARGO_APP_STATUSES: EffectiveStatus[] = [
+      'pending',
+      'under_review',
+      'info_requested',
+      'approved',
+      'rejected',
+      'suspended',
+    ];
+    const [appSnap, vendorSnap] = await Promise.all([
+      this.db
+        .collection(USERS)
+        .where(
+          'vendorApplications.cargo.status',
+          'in',
+          CARGO_APP_STATUSES as string[],
+        )
+        .limit(DRIVER_SEARCH_SCAN_CAP)
+        .get(),
+      this.db
+        .collection(VENDORS)
+        .where('kind', '==', 'logistics')
+        .limit(DRIVER_SEARCH_SCAN_CAP)
+        .get(),
+    ]);
+
+    const vendorByOwner = new Map<
+      string,
+      FirebaseFirestore.QueryDocumentSnapshot
+    >();
+    for (const doc of vendorSnap.docs) {
+      const owner = doc.data().ownerUid;
+      if (typeof owner === 'string' && owner) vendorByOwner.set(owner, doc);
+    }
+
+    // Owner population = cargo applicants ∪ vendors-doc owners; fetch user
+    // docs for owners that only exist on the vendors side.
+    const appUsers = new Map(appSnap.docs.map((s) => [s.id, s.data()!]));
+    const missingOwners = [...vendorByOwner.keys()].filter(
+      (id) => !appUsers.has(id),
+    );
+    if (missingOwners.length) {
+      const extra = await this.db.getAll(
+        ...missingOwners.map((id) => this.db.collection(USERS).doc(id)),
+      );
+      for (const s of extra) if (s.exists) appUsers.set(s.id, s.data()!);
+    }
+    const ownerIds = [...new Set([...appUsers.keys(), ...vendorByOwner.keys()])];
+
+    const q = (opts.q ?? '').trim().toLowerCase();
+    const wantClass = opts.category ? moveVehicleClass(opts.category) : undefined;
+    const items: DriverDirectoryItem[] = [];
+    const stats = { total: 0, approved: 0, underReview: 0, suspended: 0 };
+    for (const uid of ownerIds) {
+      const u = appUsers.get(uid);
+      const vDoc = vendorByOwner.get(uid);
+      const v = vDoc?.data();
+      const cargoApp = (
+        (u?.vendorApplications as Record<string, unknown> | undefined)?.cargo as
+          | Record<string, unknown>
+          | undefined
+      );
+      const status = (
+        typeof v?.status === 'string'
+          ? v.status
+          : typeof cargoApp?.status === 'string'
+            ? cargoApp.status
+            : 'pending'
+      ) as EffectiveStatus;
+      stats.total += 1;
+      if (status === 'approved') stats.approved += 1;
+      if (
+        status === 'pending' ||
+        status === 'under_review' ||
+        status === 'info_requested'
+      ) {
+        stats.underReview += 1;
+      }
+      if (status === 'suspended') stats.suspended += 1;
+      if (opts.status && opts.status !== 'all' && status !== opts.status) {
+        continue;
+      }
+      const moveClass = cargoPartnerMoveVehicle(u ?? null);
+      if (wantClass !== undefined) {
+        // A ride-category filter can never match a logistics partner.
+        if (wantClass === null || moveClass !== wantClass) continue;
+      }
+      const details = cargoApp?.details as
+        | Record<string, unknown>
+        | undefined;
+      const businessName =
+        (typeof v?.businessName === 'string' && v.businessName) ||
+        (typeof details?.businessName === 'string' && details.businessName) ||
+        '';
+      const fullName =
+        (typeof v?.displayName === 'string' && v.displayName !== '—' && v.displayName) ||
+        (u?.displayName as string | undefined) ||
+        businessName ||
+        '—';
+      if (
+        q &&
+        !fullName.toLowerCase().includes(q) &&
+        !businessName.toLowerCase().includes(q) &&
+        !uid.toLowerCase().includes(q) &&
+        !(vDoc?.id.toLowerCase().includes(q) ?? false)
+      ) {
+        continue;
+      }
+      items.push({
+        driverId: uid,
+        vendorId: vDoc?.id ?? `${uid}_logistics`,
+        role: 'logistics',
+        fullName,
+        phone: maskPhone(u?.phoneNumber, false),
+        homeCity: typeof v?.city === 'string' ? v.city : '—',
+        vehicleLabel:
+          (typeof details?.vehicleType === 'string' && details.vehicleType) ||
+          (typeof details?.vehicleMake === 'string' && details.vehicleMake) ||
+          '—',
+        status,
+        availabilityState: 'offline',
+        rating: null,
+        submittedAt:
+          typeof v?.onboardingSubmittedAt === 'string'
+            ? v.onboardingSubmittedAt
+            : typeof cargoApp?.submittedAt === 'string'
+              ? cargoApp.submittedAt
+              : null,
+        category: moveClass,
+      });
+      if (items.length >= limit) break;
+    }
+    items.sort((a, b) =>
+      String(b.submittedAt ?? '').localeCompare(String(a.submittedAt ?? '')),
+    );
+    return { drivers: items, stats, nextCursor: null };
+  }
+
+  private async driverEntries(opts: {
     status?: string;
     q?: string;
     availabilityState?: string;
@@ -239,6 +437,11 @@ export class AdminDriversService {
               availabilityState: d.availabilityState ?? 'offline',
               rating: typeof d.rating === 'number' ? d.rating : null,
               submittedAt: d.onboardingSubmittedAt ?? u?.createdAt ?? null,
+              role: 'driver' as const,
+              category:
+                (d.vehicle as Record<string, unknown> | undefined)?.category as
+                  | string
+                  | null ?? null,
             };
           });
         return {
@@ -291,6 +494,11 @@ export class AdminDriversService {
               availabilityState: d.availabilityState ?? 'offline',
               rating: typeof d.rating === 'number' ? d.rating : null,
               submittedAt: d.onboardingSubmittedAt ?? u?.createdAt ?? null,
+              role: 'driver' as const,
+              category:
+                (d.vehicle as Record<string, unknown> | undefined)?.category as
+                  | string
+                  | null ?? null,
             };
           });
         return {
@@ -321,6 +529,11 @@ export class AdminDriversService {
         availabilityState: d.availabilityState ?? 'offline',
         rating: typeof d.rating === 'number' ? d.rating : null,
         submittedAt: d.onboardingSubmittedAt ?? u?.createdAt ?? null,
+        role: 'driver' as const,
+        category:
+          (d.vehicle as Record<string, unknown> | undefined)?.category as
+            | string
+            | null ?? null,
       };
     });
 
@@ -496,6 +709,16 @@ export class AdminDriversService {
       applicationVersion:
         typeof d.applicationVersion === 'number' ? d.applicationVersion : 1,
       vehicle: d.vehicle ?? null,
+      // Same precedence as the ride-driver snapshot: onboarding photo on the
+      // driver doc first, then the cargo vendor application's photo.
+      vehiclePhotoUrl:
+        (typeof d.vehiclePhotoUrl === 'string' && d.vehiclePhotoUrl) ||
+        (typeof (u.vendorApplications as Record<string, unknown> | undefined)
+          ?.cargo === 'object' &&
+        u.vendorApplications?.cargo !== null
+          ? ((u.vendorApplications.cargo as Record<string, unknown>)
+              .vehiclePhotoData as string | undefined) ?? null
+          : null),
       documents: unmaskPii
         ? {
             cnicNumber: docs.cnicNumber ?? null,

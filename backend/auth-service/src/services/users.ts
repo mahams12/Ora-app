@@ -1,7 +1,13 @@
 import type { Firestore } from 'firebase-admin/firestore';
+import { FieldValue } from 'firebase-admin/firestore';
+import { grantWelcomeBonusInsideTx } from '../wallet/wallet';
 import { toPublicProfile, normalizeAvatarData } from './profile';
 import { normalizeDisplayName } from './display_name';
 import { N3_BUSY_RIDE_STATES } from '../drivers/nearby_service';
+import {
+  vendorDocId,
+  VENDOR_RESUBMIT_REVIEW_FIELDS,
+} from '../vendors/vendor_lifecycle';
 import type {
   ActiveMode,
   AuthenticatedCaller,
@@ -64,6 +70,15 @@ export async function registerUser(
       return;
     }
 
+    // Welcome bonus — reads config/ledger/account first (Firestore requires
+    // all reads before writes), then posts the credit inside this tx.
+    const bonusPoints = await grantWelcomeBonusInsideTx(
+      db,
+      tx,
+      caller.uid,
+      now,
+    );
+
     tx.set(ref, {
       uid: caller.uid,
       phoneNumber: caller.phoneNumber ?? '',
@@ -73,6 +88,16 @@ export async function registerUser(
       activeMode: 'passenger',
       isActive: true,
       banned: false,
+      ...(bonusPoints > 0
+        ? {
+            rewards: {
+              welcomeBonus: {
+                points: bonusPoints,
+                grantedAt: now.toISOString(),
+              },
+            },
+          }
+        : {}),
       createdAt: now.toISOString(),
       updatedAt: now.toISOString(),
     });
@@ -624,6 +649,58 @@ export async function applyVendorApplication(
         : {}),
       updatedAt: nowIso,
     });
+    if (type === 'cargo') {
+      // Dual-write into the vendors review pipeline: cargo applications
+      // historically lived only on users.vendorApplications.cargo, which no
+      // admin surface reads — so applicants could never be approved. The
+      // vendors/{uid}_logistics doc makes them reviewable through the normal
+      // vendors queue; applyVendorReviewTransition syncs the status back to
+      // the user doc (which dispatch/eligibility reads).
+      const cargoStatus = autoApprove ? 'approved' : 'pending';
+      const resubmitClears = Object.fromEntries(
+        VENDOR_RESUBMIT_REVIEW_FIELDS.map((f) => [f, FieldValue.delete()]),
+      );
+      const vendorId = vendorDocId(caller.uid, 'logistics');
+      const detailStr = (k: string) =>
+        typeof details?.[k] === 'string' && details[k]
+          ? (details[k] as string)
+          : null;
+      tx.set(
+        db.collection('vendors').doc(vendorId),
+        {
+          ownerUid: caller.uid,
+          kind: 'logistics',
+          status: cargoStatus,
+          displayName:
+            typeof data.displayName === 'string' && data.displayName
+              ? data.displayName
+              : '—',
+          businessName: detailStr('businessName'),
+          businessType: detailStr('businessType'),
+          businessAddress: detailStr('businessAddress'),
+          city: '—',
+          onboardingSubmittedAt: nowIso,
+          applicationVersion: FieldValue.increment(1),
+          updatedAt: nowIso,
+          ...(cargoStatus === 'pending' ? resubmitClears : {}),
+        },
+        { merge: true },
+      );
+      // KYC contact + documents — cargo applications collect these in
+      // details/documents on the user doc; mirror them so the admin
+      // vendor-review Private/KYC section renders real data.
+      tx.set(
+        db.collection('vendorPrivate').doc(vendorId),
+        {
+          vendorId,
+          ownerUid: caller.uid,
+          phone: detailStr('contactNumber'),
+          ...(documents ? { documents } : {}),
+          updatedAt: nowIso,
+        },
+        { merge: true },
+      );
+    }
   });
 
   const profile = await getMe(db, caller);

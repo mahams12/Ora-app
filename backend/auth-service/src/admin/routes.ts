@@ -5,7 +5,11 @@ import { sendApiError } from '../http/errors';
 import { getRequestId } from '../http/request_id';
 import { createAdminAuthMiddleware, requireAdminPermission, requireStepUp } from './admin_auth';
 import type { AdminRequest } from './types';
-import { ADMIN_ROLES, ROLE_DEFAULT_PERMISSIONS } from './types';
+import {
+  ADMIN_OPERATORS_COLLECTION,
+  ADMIN_ROLES,
+  ROLE_DEFAULT_PERMISSIONS,
+} from './types';
 import { AdminDashboardService } from './dashboard_service';
 import { AdminDriversService } from './drivers_service';
 import { GeoProjectionService } from '../geo/geo_projection';
@@ -14,6 +18,7 @@ import { AdminOperatorsService, OperatorError } from './operators_service';
 import { AdminUsersService } from './users_service';
 import type { UserMutationResult } from './users_service';
 import { AdminRidesService } from './rides_service';
+import { buildRidesPdf } from './rides_export';
 import { AdminConfigService } from './config_service';
 import { AdminDisputesService } from './disputes_service';
 import { AdminFinanceService } from './finance_service';
@@ -155,6 +160,8 @@ export function createAdminRouter(
           typeof req.query.category === 'string'
             ? req.query.category
             : undefined,
+        role:
+          typeof req.query.role === 'string' ? req.query.role : undefined,
         limit:
           typeof req.query.limit === 'string'
             ? Number(req.query.limit)
@@ -738,21 +745,30 @@ export function createAdminRouter(
         typeof req.query.targetType === 'string' ? req.query.targetType : null;
       const targetId =
         typeof req.query.targetId === 'string' ? req.query.targetId : null;
+      const adminUid =
+        typeof req.query.adminUid === 'string' ? req.query.adminUid : null;
+      const action =
+        typeof req.query.action === 'string' ? req.query.action : null;
       let q: FirebaseFirestore.Query = db
         .collection(ADMIN_AUDIT_LOGS_COLLECTION)
         .orderBy('createdAt', 'desc')
         .limit(limit);
+      // Filtered reads drop orderBy (avoids composite-index requirements) —
+      // results are re-sorted in memory below, matching the existing
+      // targetId path.
+      const filters: Array<[string, string]> = [];
       if (targetType && targetId) {
-        q = db
-          .collection(ADMIN_AUDIT_LOGS_COLLECTION)
-          .where('targetType', '==', targetType)
-          .where('targetId', '==', targetId)
-          .limit(limit);
+        filters.push(['targetType', targetType], ['targetId', targetId]);
       } else if (targetId) {
-        q = db
-          .collection(ADMIN_AUDIT_LOGS_COLLECTION)
-          .where('targetId', '==', targetId)
-          .limit(limit);
+        filters.push(['targetId', targetId]);
+      }
+      if (adminUid) filters.push(['adminUid', adminUid]);
+      if (action) filters.push(['action', action]);
+      if (filters.length) {
+        q = filters.reduce(
+          (acc, [field, value]) => acc.where(field, '==', value),
+          db.collection(ADMIN_AUDIT_LOGS_COLLECTION) as FirebaseFirestore.Query,
+        ).limit(limit);
       }
       const snap = await q.get();
       const items = snap.docs
@@ -1482,6 +1498,52 @@ export function createAdminRouter(
     }
   });
 
+  /**
+   * GET /v1/admin/rides/export?ids=a,b,c — professional PDF record of one or
+   * more bookings (rides.read). Names unmask only with rides.read_pii; every
+   * export is audit-logged since it carries PII either way.
+   */
+  router.get('/rides/export', adminAuth, async (req: AdminRequest, res) => {
+    if (!requireAdminPermission(req, res, 'rides.read')) return;
+    const ids = String(req.query.ids ?? '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, 100);
+    if (!ids.length) {
+      sendApiError(req, res, 400, 'VALIDATION_ERROR', 'ids is required (comma-separated ride ids, max 100).');
+      return;
+    }
+    const unmask = req.admin!.permissions.includes('rides.read_pii');
+    try {
+      const details = [];
+      for (const id of ids) {
+        details.push(await rides.detail(id, { unmask }));
+      }
+      const pdf = await buildRidesPdf(details, req.admin!.email ?? req.admin!.uid);
+      await writeAuditLog(db, req, req.admin!, {
+        action: 'ride.export',
+        targetType: 'ride',
+        targetId: ids.join(','),
+      });
+      const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="ora-bookings-${stamp}.pdf"`,
+      );
+      res.status(200).send(pdf);
+    } catch (err) {
+      if (err instanceof OperatorError) {
+        sendApiError(req, res, err.httpStatus, err.code, err.message);
+        return;
+      }
+      sendApiError(req, res, 500, 'INTERNAL', 'Failed to export rides.', {
+        message: err instanceof Error ? err.message : String(err),
+      });
+    }
+  });
+
   /** GET /v1/admin/rides/:rideId — ride detail (rides.read; unmasked only w/ rides.read_pii → audited). */
   router.get('/rides/:rideId', adminAuth, async (req: AdminRequest, res) => {
     if (!requireAdminPermission(req, res, 'rides.read')) return;
@@ -1617,7 +1679,9 @@ export function createAdminRouter(
     if (!requireStepUp(req, res)) return;
     try {
       // Independently mutable per-module listing fees — rental and services
-      // never share fee policy. At least one must be present per request.
+      // never share fee policy. commissionBps sets the per-role percentage
+      // commission charged on completed bookings. At least one of these
+      // must be present per request.
       const feeKeys = ['rentalListingFeePoints', 'serviceListingFeePoints'] as const;
       const patch: Record<string, unknown> = {};
       for (const key of feeKeys) {
@@ -1640,13 +1704,68 @@ export function createAdminRouter(
         }
         patch[key] = raw;
       }
+      // commissionBps: {driver, cargo, rental, service} — basis points each
+      // (100 = 1%, 10000 = 100%). Merges over the existing per-role map.
+      const bpsRaw = req.body?.commissionBps;
+      if (bpsRaw !== undefined) {
+        const roles = ['driver', 'cargo', 'rental', 'service'] as const;
+        if (typeof bpsRaw !== 'object' || bpsRaw === null) {
+          sendApiError(
+            req,
+            res,
+            400,
+            'VALIDATION_ERROR',
+            'commissionBps must be an object keyed by partner role.',
+          );
+          return;
+        }
+        const bps: Record<string, number> = {};
+        for (const role of roles) {
+          const v = bpsRaw[role];
+          if (v === undefined) continue;
+          if (
+            typeof v !== 'number' ||
+            !Number.isInteger(v) ||
+            v < 0 ||
+            v > 10_000
+          ) {
+            sendApiError(
+              req,
+              res,
+              400,
+              'VALIDATION_ERROR',
+              `commissionBps.${role} must be an integer between 0 and 10,000.`,
+            );
+            return;
+          }
+          bps[role] = v;
+        }
+        if (Object.keys(bps).length === 0) {
+          sendApiError(
+            req,
+            res,
+            400,
+            'VALIDATION_ERROR',
+            'commissionBps must set at least one of: driver, cargo, rental, service.',
+          );
+          return;
+        }
+        const beforeSnapForBps = await db
+          .collection(WALLET_CONFIG)
+          .doc(WALLET_CONFIG_DOC)
+          .get();
+        const current = parseWalletConfig(
+          beforeSnapForBps.exists ? beforeSnapForBps.data() : null,
+        );
+        patch.commissionBps = { ...current.commissionBps, ...bps };
+      }
       if (Object.keys(patch).length === 0) {
         sendApiError(
           req,
           res,
           400,
           'VALIDATION_ERROR',
-          'Provide rentalListingFeePoints and/or serviceListingFeePoints.',
+          'Provide rentalListingFeePoints, serviceListingFeePoints, and/or commissionBps.',
         );
         return;
       }
@@ -1885,6 +2004,33 @@ export function createAdminRouter(
       });
     }
   });
+
+  /** DELETE /v1/admin/operators/:uid — remove grant + auth user (operators.write). */
+  router.delete(
+    '/operators/:uid',
+    adminAuth,
+    async (req: AdminRequest, res) => {
+      if (!requireAdminPermission(req, res, 'operators.write')) return;
+      if (!requireStepUp(req, res)) return;
+      try {
+        await operators.remove(req.admin!, req.params.uid);
+        await writeAuditLog(db, req, req.admin!, {
+          action: 'operator.delete',
+          targetType: 'operator',
+          targetId: req.params.uid,
+        });
+        res.status(200).json({ data: { deleted: true } });
+      } catch (err) {
+        if (err instanceof OperatorError) {
+          sendApiError(req, res, err.httpStatus, err.code, err.message);
+          return;
+        }
+        sendApiError(req, res, 500, 'INTERNAL', 'Failed to delete operator.', {
+          message: err instanceof Error ? err.message : String(err),
+        });
+      }
+    },
+  );
 
   /** POST /v1/admin/operators/:uid/disable — revoke grant (operators.write). */
   router.post(

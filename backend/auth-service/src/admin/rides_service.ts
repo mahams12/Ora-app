@@ -94,37 +94,48 @@ export class AdminRidesService {
   }) {
     const limit = Math.min(opts.limit ?? RIDE_LIST_LIMIT, 100);
 
+    const serviceTypes = (opts.serviceType ?? '')
+      .split(',')
+      .map((t) => t.trim())
+      .filter(Boolean);
+
+    const countWhere = async (
+      col: FirebaseFirestore.CollectionReference,
+      states: string[] | null,
+    ): Promise<number> => {
+      if (!serviceTypes.length) {
+        const q = states
+          ? col.where('state', 'in', states).count()
+          : col.count();
+        return q.get().then((s) => s.data().count).catch(() => 0);
+      }
+      // One `in` (state) + one `==` (serviceType) per query is allowed, so
+      // count each service type separately and sum.
+      const counts = await Promise.all(
+        serviceTypes.map((t) => {
+          const q = states
+            ? col.where('serviceType', '==', t).where('state', 'in', states).count()
+            : col.where('serviceType', '==', t).count();
+          return q.get().then((s) => s.data().count).catch(() => 0);
+        }),
+      );
+      return counts.reduce((a, b) => a + b, 0);
+    };
+
+    const ridesCol = this.db.collection(RIDES);
     const [total, completed, cancelled, active] = await Promise.all([
-      this.db.collection(RIDES).count().get().then((s) => s.data().count),
-      this.db
-        .collection(RIDES)
-        .where('state', 'in', ['RIDE_COMPLETED', 'RIDE_CLOSED'])
-        .count()
-        .get()
-        .then((s) => s.data().count)
-        .catch(() => 0),
-      this.db
-        .collection(RIDES)
-        .where('state', 'in', ['CANCELLED', 'EXPIRED', 'NO_SHOW', 'RETURNED', 'DELIVERY_FAILED'])
-        .count()
-        .get()
-        .then((s) => s.data().count)
-        .catch(() => 0),
-      this.db
-        .collection(RIDES)
-        .where('state', 'in', [
-          'SEARCHING',
-          'OFFERS_AVAILABLE',
-          'DRIVER_ASSIGNED',
-          'DRIVER_EN_ROUTE',
-          'DRIVER_ARRIVED',
-          'RIDE_STARTED',
-          'RETURNING',
-        ])
-        .count()
-        .get()
-        .then((s) => s.data().count)
-        .catch(() => 0),
+      countWhere(ridesCol, null),
+      countWhere(ridesCol, ['RIDE_COMPLETED', 'RIDE_CLOSED']),
+      countWhere(ridesCol, ['CANCELLED', 'EXPIRED', 'NO_SHOW', 'RETURNED', 'DELIVERY_FAILED']),
+      countWhere(ridesCol, [
+        'SEARCHING',
+        'OFFERS_AVAILABLE',
+        'DRIVER_ASSIGNED',
+        'DRIVER_EN_ROUTE',
+        'DRIVER_ARRIVED',
+        'RIDE_STARTED',
+        'RETURNING',
+      ]),
     ]);
     const stats = { total, completed, cancelled, inProgress: active };
 
@@ -149,7 +160,9 @@ export class AdminRidesService {
         return b === wantBucket;
       });
     }
-    if (opts.serviceType) docs = docs.filter((d) => d.data().serviceType === opts.serviceType);
+    if (serviceTypes.length) {
+      docs = docs.filter((d) => serviceTypes.includes(String(d.data().serviceType ?? '')));
+    }
     if (opts.category) docs = docs.filter((d) => d.data().category === opts.category);
     if (opts.city) docs = docs.filter((d) => String(d.data().city ?? '').toLowerCase() === opts.city!.toLowerCase());
     if (opts.passengerId) docs = docs.filter((d) => d.data().passengerId === opts.passengerId);
@@ -380,10 +393,35 @@ export class AdminRidesService {
       paymentMethod: r.paymentMethod ?? null,
       cancelledBy: r.cancelledBy ?? null,
       cancellationReason: r.cancellationReason ?? null,
+      cancellationFeeMinor:
+        typeof r.cancellationFeeMinor === 'number'
+          ? r.cancellationFeeMinor
+          : null,
+      disputeStatus: typeof r.disputeStatus === 'string' ? r.disputeStatus : null,
+      partialFulfillment: r.partialFulfillment === true,
       adminIntervention: r.adminIntervention === true,
       createdAt: iso(r.createdAt),
+      assignedAt: iso(r.assignedAt),
+      arrivedAt: iso(r.arrivedAt),
       startedAt: iso(r.startedAt),
       completedAt: iso(r.completedAt),
+      closedAt: iso(r.closedAt),
+      expiresAt: iso(r.expiresAt),
+      // No dedicated field — the ride.cancelled outbox event carries the
+      // timestamp; fall back to the last mutation for cancelled states.
+      cancelledAt:
+        (eventsSnap?.docs ?? [])
+          .map((e) => e.data())
+          .find((ev) => ev.eventType === 'ride.cancelled')
+          ? iso(
+              (eventsSnap?.docs ?? [])
+                .map((e) => e.data())
+                .find((ev) => ev.eventType === 'ride.cancelled')
+                ?.occurredAt,
+            )
+          : bucketOf(state) === 'cancelled'
+            ? iso(r.updatedAt)
+            : null,
       updatedAt: iso(r.updatedAt),
       events: (eventsSnap?.docs ?? [])
         .map((e) => {

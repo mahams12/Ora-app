@@ -680,6 +680,9 @@ export function createInternalRouter(
     await run('rideStateFcm', () =>
       rideStateFcm.sweep({ correlationId: requestId, limit }),
     );
+    await run('marketplaceFcm', () =>
+      marketplaceFcm.sweep({ correlationId: requestId, limit }),
+    );
     if (typeof geoStore?.sweepExpired === 'function') {
       await run('geoPresence', async () => ({
         removed: await geoStore.sweepExpired!(),

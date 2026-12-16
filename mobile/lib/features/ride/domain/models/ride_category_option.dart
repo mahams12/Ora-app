@@ -60,10 +60,66 @@ const kRideCategoryOptions = <RideCategoryOption>[
   ),
 ];
 
-/// Ora Move — cargo vehicle classes for `serviceType == 'move'`. The id is
-/// sent as the ride `category`; backend validates membership in MOVE_VEHICLES
-/// and uses it for pricing, dispatch matching and the driver offer gate.
+/// Ora Move — logistics tiles for `serviceType == 'move'`. These mirror the
+/// Logistics hub grid (catalogue_v1.json `logistics` section) one-to-one:
+/// the tile id is sent as the ride `category` and is the pricing key; the
+/// backend resolves it to a cargo vehicle class for dispatch matching and
+/// the driver offer gate.
 const kMoveCategoryOptions = <RideCategoryOption>[
+  RideCategoryOption(
+    id: 'bikes',
+    name: 'Bikes & Two-Wheelers',
+    blurb: 'Documents & small parcels',
+    icon: Icons.two_wheeler_rounded,
+  ),
+  RideCategoryOption(
+    id: 'three_wheeler',
+    name: 'Three-Wheeler',
+    blurb: 'Loaders for local goods',
+    icon: Icons.electric_rickshaw,
+  ),
+  RideCategoryOption(
+    id: 'pickups',
+    name: 'Pickups & Light Commercial',
+    blurb: 'Furniture, appliances, shop stock',
+    icon: Icons.local_shipping_outlined,
+  ),
+  RideCategoryOption(
+    id: 'vans',
+    name: 'Vans & Mini Trucks',
+    blurb: 'Covered and temperature-controlled',
+    icon: Icons.airport_shuttle_rounded,
+  ),
+  RideCategoryOption(
+    id: 'trucks',
+    name: 'Medium & Heavy Trucks',
+    blurb: 'Bulk goods and long hauls',
+    icon: Icons.local_shipping_rounded,
+  ),
+  RideCategoryOption(
+    id: 'trailers',
+    name: 'Trailers & Container Transport',
+    blurb: 'Containers, port and industrial cargo',
+    icon: Icons.local_shipping_rounded,
+  ),
+  RideCategoryOption(
+    id: 'specialized',
+    name: 'Specialized Vehicles & Machinery',
+    blurb: 'Construction, towing and special cargo',
+    icon: Icons.precision_manufacturing_outlined,
+  ),
+  RideCategoryOption(
+    id: 'freight',
+    name: 'Air, Rail & Sea Freight',
+    blurb: 'National and international freight',
+    icon: Icons.flight_takeoff_rounded,
+  ),
+];
+
+/// Legacy cargo vehicle classes — rides created before tile-level pricing
+/// still carry `move_*` categories; keep them resolvable for display and
+/// driver-side filters.
+const kMoveLegacyCategoryOptions = <RideCategoryOption>[
   RideCategoryOption(
     id: 'move_loader',
     name: 'Loader',
@@ -90,20 +146,22 @@ const kMoveCategoryOptions = <RideCategoryOption>[
   ),
 ];
 
-/// Ora Move — catalogue vehicle group → cargo vehicle class. Covers every
-/// group rendered by the Logistics hub (catalogue_v1.json `logistics`
-/// section). Hub tiles deep-link the group id; the request composer maps it
-/// to the backend MOVE_VEHICLES class that drives pricing, dispatch
-/// matching and the driver offer gate.
+/// Ora Move — catalogue vehicle group → backend `category`. Every hub tile
+/// id is itself the pricing key (tile-level pricing); legacy `move_*` class
+/// ids stay valid for older app builds.
 const kMoveCategoryByVehicleGroup = <String, String>{
-  'bikes': 'move_loader',
-  'three_wheeler': 'move_loader',
-  'pickups': 'move_pickup',
-  'vans': 'move_van',
-  'trucks': 'move_truck',
-  'trailers': 'move_truck',
-  'specialized': 'move_truck',
-  'freight': 'move_truck',
+  'bikes': 'bikes',
+  'three_wheeler': 'three_wheeler',
+  'pickups': 'pickups',
+  'vans': 'vans',
+  'trucks': 'trucks',
+  'trailers': 'trailers',
+  'specialized': 'specialized',
+  'freight': 'freight',
+  'move_loader': 'move_loader',
+  'move_pickup': 'move_pickup',
+  'move_van': 'move_van',
+  'move_truck': 'move_truck',
 };
 
 RideCategoryOption? rideCategoryById(String? id) {
@@ -117,6 +175,9 @@ RideCategoryOption? rideCategoryById(String? id) {
 RideCategoryOption? moveCategoryById(String? id) {
   if (id == null) return null;
   for (final c in kMoveCategoryOptions) {
+    if (c.id == id) return c;
+  }
+  for (final c in kMoveLegacyCategoryOptions) {
     if (c.id == id) return c;
   }
   return null;

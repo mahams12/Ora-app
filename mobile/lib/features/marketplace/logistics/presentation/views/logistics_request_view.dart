@@ -111,14 +111,16 @@ class _LogisticsRequestViewState extends ConsumerState<LogisticsRequestView> {
     );
   }
 
-  /// Ora Move — internal vehicle classes first, then every catalogue
-  /// logistics group, so the form contains the original options PLUS the
-  /// options the hub displays (names verbatim from the catalogue).
+  /// Ora Move — the vehicle picker shows the catalogue logistics groups
+  /// (names verbatim, matching the hub tiles); when the catalogue hasn't
+  /// loaded, the mirrored [kMoveCategoryOptions] stands in for it.
   static List<RideCategoryOption> _mergedVehicleOptions(
     MarketplaceCatalogue? catalogue,
-  ) => [
-    ...kMoveCategoryOptions,
-    if (catalogue != null)
+  ) {
+    if (catalogue == null || catalogue.logistics.isEmpty) {
+      return kMoveCategoryOptions;
+    }
+    return [
       for (final group in catalogue.logistics)
         RideCategoryOption(
           id: group.id,
@@ -126,7 +128,8 @@ class _LogisticsRequestViewState extends ConsumerState<LogisticsRequestView> {
           blurb: group.blurb,
           icon: _vehicleGroupIcon(group.id),
         ),
-  ];
+    ];
+  }
 
   static IconData _vehicleGroupIcon(String groupId) => switch (groupId) {
     'bikes' => Icons.two_wheeler_rounded,

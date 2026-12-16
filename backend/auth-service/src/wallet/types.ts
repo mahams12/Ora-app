@@ -49,6 +49,12 @@ export interface WalletConfig {
    * fee policy. Admin-configured via PUT /v1/admin/wallet-config.
    */
   serviceListingFeePoints: number;
+  /**
+   * Points granted once to every newly registered user. The credit posts in
+   * the registration transaction; the user doc carries a seen flag so the
+   * app can show the reward popup exactly once. 0 disables the bonus.
+   */
+  welcomeBonusPoints: number;
 }
 
 export const DEFAULT_WALLET_CONFIG: WalletConfig = {
@@ -57,6 +63,7 @@ export const DEFAULT_WALLET_CONFIG: WalletConfig = {
   lowBalanceWarnMinor: 50_000,
   rentalListingFeePoints: 0,
   serviceListingFeePoints: 0,
+  welcomeBonusPoints: 5_000,
 };
 
 export interface WalletAccount {
@@ -71,6 +78,7 @@ export interface WalletAccount {
 
 export type LedgerType =
   | 'TOPUP_CREDIT'
+  | 'WELCOME_CREDIT'
   | 'COMMISSION_DEBIT'
   | 'WITHDRAWAL_DEBIT'
   | 'ADJUSTMENT';
@@ -100,6 +108,14 @@ export interface WalletLedgerEntry {
 }
 
 export type TopupStatus = 'PENDING' | 'CREDITED' | 'REJECTED';
+
+/** Bank / wallet account a partner attaches for payouts. users/{uid}.payoutAccount */
+export interface PayoutAccount {
+  accountTitle: string;
+  bankName: string;
+  accountNumber: string;
+  updatedAt: string;
+}
 
 export interface WalletTopup {
   topupId: string;

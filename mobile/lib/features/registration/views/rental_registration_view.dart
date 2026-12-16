@@ -1,3 +1,6 @@
+import 'dart:io';
+import '../../../app/theme/ora_radius.dart';
+import '../../../app/theme/ora_elevation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../marketplace/shared/widgets/ora_map_location_picker.dart';
@@ -60,7 +63,7 @@ class _RentalRegistrationViewState
 
   String? _propertyType;
   XFile? _hostPhoto;
-  XFile? _propertyPhoto;
+  final List<XFile> _propertyPhotos = [];
   XFile? _cnicFront;
   XFile? _cnicBack;
   XFile? _ownershipDocument;
@@ -175,8 +178,40 @@ class _RentalRegistrationViewState
     if (_locationController.text.trim().length < 3) {
       _errors['location'] = 'Enter the property location.';
     }
+    // CNIC both sides are mandatory — same bar as service vendor
+    // registration. A previously-submitted document on file satisfies the
+    // requirement on resubmission rounds.
+    final cnicFrontMissing =
+        _cnicFront == null && !_docsOnFile.contains('cnicFront');
+    final cnicBackMissing =
+        _cnicBack == null && !_docsOnFile.contains('cnicBack');
+    if (cnicFrontMissing || cnicBackMissing) {
+      _errors['cnicDocs'] = cnicFrontMissing && cnicBackMissing
+          ? 'Attach photos of your CNIC front and back.'
+          : cnicFrontMissing
+              ? 'Attach a photo of your CNIC front.'
+              : 'Attach a photo of your CNIC back.';
+    }
     setState(() {});
     return _errors.isEmpty;
+  }
+
+  static const _maxPropertyPhotos = 4;
+
+  Future<void> _addPropertyPhotos() async {
+    final remaining = _maxPropertyPhotos - _propertyPhotos.length;
+    if (remaining <= 0) return;
+    List<XFile> picked = const [];
+    try {
+      picked = await ImagePicker().pickMultiImage(
+        maxWidth: 1600,
+        imageQuality: 85,
+      );
+    } catch (_) {
+      picked = const [];
+    }
+    if (picked.isEmpty || !mounted) return;
+    setState(() => _propertyPhotos.addAll(picked.take(remaining)));
   }
 
   Future<void> _pickLocationOnMap() async {
@@ -239,7 +274,7 @@ class _RentalRegistrationViewState
       // Documents are optional at registration for rental hosts by design
       // ("optional at first, mandatory later") — but when the host does
       // attach them they must actually reach the backend, not just the UI.
-      final documents = <String, String>{
+      final documents = <String, Object>{
         if (_cnicFront != null)
           'cnicFront': await encodeRegistrationDocument(_cnicFront!),
         if (_cnicBack != null)
@@ -250,8 +285,13 @@ class _RentalRegistrationViewState
         if (_businessLicense != null)
           'businessLicense':
               await encodeRegistrationDocument(_businessLicense!),
-        if (_propertyPhoto != null)
-          'propertyPhoto': await encodeRegistrationDocument(_propertyPhoto!),
+        // Multi-photo pipeline (added with the 4-photo property tile) —
+        // the array key is what the backend validates and admin renders.
+        if (_propertyPhotos.isNotEmpty)
+          'propertyPhotos': [
+            for (final photo in _propertyPhotos)
+              await encodeRegistrationDocument(photo),
+          ],
         if (_hostPhoto != null)
           'hostPhoto': await encodeRegistrationDocument(_hostPhoto!),
       };
@@ -469,66 +509,70 @@ class _RentalRegistrationViewState
               hint: 'Grand View Hotel',
               capitalization: TextCapitalization.words,
             ),
-            _field(
-              field: 'location',
-              icon: Icons.location_on_outlined,
-              label: 'Location *',
-              controller: _locationController,
-              hint: 'e.g. Bahria Town, Lahore',
-              capitalization: TextCapitalization.words,
-              trailing: IconButton(
-                icon: const Icon(
-                  Icons.my_location_rounded,
-                  size: 18,
-                  color: OraColors.gold,
-                ),
-                tooltip: 'Pick on map',
-                onPressed: _pickLocationOnMap,
-              ),
-            ),
           ],
         ),
         const SizedBox(height: OraSpacing.sm),
-        RegRow(
-          children: [
-            RegUploadTile(
-              onFile: _docsOnFile.contains('propertyPhoto'),
-              title: 'Property Photos',
-              subtitle: 'Add good quality photos',
-              icon: Icons.villa_outlined,
-              file: _propertyPhoto,
-              onPick: () => _pickPhoto((f) => _propertyPhoto = f),
+        // Location gets its own full-width row — squeezed into the triple
+        // row above, the label wrapped vertically and the field was
+        // unusable. Room here for the map-pick affordance too.
+        _field(
+          field: 'location',
+          icon: Icons.location_on_outlined,
+          label: 'Location *',
+          controller: _locationController,
+          hint: 'e.g. Bahria Town, Lahore',
+          capitalization: TextCapitalization.words,
+          trailing: IconButton(
+            icon: const Icon(
+              Icons.my_location_rounded,
+              size: 18,
+              color: OraColors.gold,
             ),
-            _field(
-              field: 'property-details',
-              icon: Icons.notes_rounded,
-              label: 'Property Details',
-              controller: _detailsController,
-              hint: 'e.g. Luxury hotel, 2 rooms, WiFi, parking etc.',
-              capitalization: TextCapitalization.sentences,
-              maxLines: 4,
-            ),
-          ],
+            tooltip: 'Pick on map',
+            onPressed: _pickLocationOnMap,
+          ),
+        ),
+        const SizedBox(height: OraSpacing.sm),
+        _PropertyPhotosTile(
+          photos: _propertyPhotos,
+          onAdd: _addPropertyPhotos,
+          onRemove: (index) => setState(() => _propertyPhotos.removeAt(index)),
+        ),
+        const SizedBox(height: OraSpacing.sm),
+        _field(
+          field: 'property-details',
+          icon: Icons.notes_rounded,
+          label: 'Property Details',
+          controller: _detailsController,
+          hint: 'e.g. Luxury hotel, 2 rooms, WiFi, parking etc.',
+          capitalization: TextCapitalization.sentences,
+          maxLines: 4,
         ),
         const SizedBox(height: OraSpacing.lg),
         const RegSection(
           number: 3,
-          title: 'Required Documents (Optional at First, Mandatory Later)',
+          title: 'Required Documents (CNIC mandatory)',
         ),
         RegRow(
           children: [
             RegUploadTile(
               onFile: _docsOnFile.contains('cnicFront'),
+              key: const ValueKey('rental-upload-cnic-front'),
               title: 'CNIC Front',
-              subtitle: 'Optional for now',
+              subtitle: (_cnicFront != null || _docsOnFile.contains('cnicFront'))
+                  ? 'Uploaded'
+                  : 'Required',
               icon: Icons.badge_outlined,
               file: _cnicFront,
               onPick: () => _pickPhoto((f) => _cnicFront = f),
             ),
             RegUploadTile(
+              key: const ValueKey('rental-upload-cnic-back'),
               onFile: _docsOnFile.contains('cnicBack'),
               title: 'CNIC Back',
-              subtitle: 'Optional for now',
+              subtitle: (_cnicBack != null || _docsOnFile.contains('cnicBack'))
+                  ? 'Uploaded'
+                  : 'Required',
               icon: Icons.badge_rounded,
               file: _cnicBack,
               onPick: () => _pickPhoto((f) => _cnicBack = f),
@@ -543,6 +587,17 @@ class _RentalRegistrationViewState
             ),
           ],
         ),
+        if (_errors['cnicDocs'] != null)
+          Padding(
+            padding: const EdgeInsets.only(
+              top: OraSpacing.xxs,
+              left: OraSpacing.xs,
+            ),
+            child: Text(
+              _errors['cnicDocs']!,
+              style: OraTypography.caption(OraColors.danger),
+            ),
+          ),
         const SizedBox(height: OraSpacing.sm),
         RegRow(
           children: [
@@ -558,6 +613,125 @@ class _RentalRegistrationViewState
         ),
       ],
 
+    );
+  }
+}
+
+
+/// Property photos picker — up to 4 images with thumbnail previews and
+/// per-photo removal. Replaces the old single-shot upload tile: hosts
+/// showcase the place properly, and the backend stores the array under
+/// documents.propertyPhotos.
+class _PropertyPhotosTile extends StatelessWidget {
+  const _PropertyPhotosTile({
+    required this.photos,
+    required this.onAdd,
+    required this.onRemove,
+  });
+
+  final List<XFile> photos;
+  final VoidCallback onAdd;
+  final ValueChanged<int> onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(OraSpacing.sm),
+      decoration: BoxDecoration(
+        color: OraColors.surface,
+        borderRadius: BorderRadius.circular(OraRadius.card),
+        boxShadow: OraElevation.cardShadow,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Property Photos',
+                  style: OraTypography.bodyEmphasis(OraColors.textPrimary),
+                ),
+              ),
+              Text(
+                '${photos.length}/4',
+                style: OraTypography.caption(OraColors.textMuted),
+              ),
+            ],
+          ),
+          const SizedBox(height: OraSpacing.xxs),
+          Text(
+            'Add good quality photos — up to 4',
+            style: OraTypography.caption(OraColors.textMuted),
+          ),
+          const SizedBox(height: OraSpacing.xs),
+          SizedBox(
+            height: 84,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              children: [
+                for (var i = 0; i < photos.length; i++)
+                  Padding(
+                    padding: const EdgeInsets.only(right: OraSpacing.xs),
+                    child: Stack(
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(
+                            OraRadius.input,
+                          ),
+                          child: Image.file(
+                            File(photos[i].path),
+                            width: 84,
+                            height: 84,
+                            fit: BoxFit.cover,
+                          ),
+                        ),
+                        Positioned(
+                          top: 2,
+                          right: 2,
+                          child: GestureDetector(
+                            onTap: () => onRemove(i),
+                            child: const CircleAvatar(
+                              radius: 10,
+                              backgroundColor: OraColors.photoScrim,
+                              child: Icon(
+                                Icons.close_rounded,
+                                size: 13,
+                                color: OraColors.onPhoto,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                if (photos.length < 4)
+                  GestureDetector(
+                    onTap: onAdd,
+                    child: Container(
+                      width: 84,
+                      height: 84,
+                      decoration: BoxDecoration(
+                        color: OraColors.primaryMuted.withValues(alpha: 0.3),
+                        borderRadius: BorderRadius.circular(
+                          OraRadius.input,
+                        ),
+                        border: Border.all(
+                          color: OraColors.goldSoft.withValues(alpha: 0.5),
+                        ),
+                      ),
+                      child: const Icon(
+                        Icons.add_photo_alternate_outlined,
+                        size: 28,
+                        color: OraColors.goldSoft,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

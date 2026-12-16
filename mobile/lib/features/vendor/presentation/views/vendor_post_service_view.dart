@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -14,6 +15,7 @@ import '../../../../app/theme/ora_typography.dart';
 import '../../../../app/theme/ora_motion.dart';
 import '../../../../app/theme/widgets/widgets.dart';
 import '../../../../app/di/providers.dart';
+import '../../../../core/storage/form_draft_store.dart';
 import '../../../auth/presentation/view_models/session_user_profile.dart';
 import '../../../marketplace/catalogue/catalogue_models.dart';
 import '../../../marketplace/catalogue/catalogue_provider.dart';
@@ -22,6 +24,8 @@ import '../../../marketplace/data/listing_photo_codec.dart';
 import '../../../marketplace/data/marketplace_models.dart';
 import '../../../marketplace/data/services_models.dart';
 import '../../../marketplace/data/services_providers.dart';
+import '../../../wallet/partner_wallet.dart';
+import '../../../../core/errors/app_failure.dart';
 import '../../../registration/widgets/registration_scaffold.dart'
     show RegOption, showRegOptions;
 import '../widgets/vendor_ui_kit.dart';
@@ -94,6 +98,16 @@ class _VendorPostServiceViewState extends ConsumerState<VendorPostServiceView> {
 
   bool get _isEdit => widget.existing != null;
 
+  // ── Draft autosave (new posts only) ────────────────────────────────
+  // Backs up the in-progress form so an accidental back-nav or app kill
+  // doesn't wipe a half-written listing. Cleared on successful submit.
+  static const _draftKey = 'service_post';
+  Timer? _draftSaveTimer;
+  bool _draftCleared = false;
+  String? _pendingDraftCategoryId;
+  String? _pendingDraftSubcategoryId;
+  bool _draftRestoreNotified = false;
+
   // Visual top-to-bottom order of validatable fields — drives both the
   // SnackBar summary ordering and which field scrolls into view first.
   static const _validationOrder = [
@@ -162,6 +176,23 @@ class _VendorPostServiceViewState extends ConsumerState<VendorPostServiceView> {
   @override
   void initState() {
     super.initState();
+    for (final c in [
+      _titleController,
+      _descriptionController,
+      _locationController,
+      _priceController,
+      _timingController,
+    ]) {
+      c.addListener(_scheduleDraftSave);
+    }
+    if (!_isEdit) _restoreDraft();
+    // Structural edits (photo picks, category, dates, features) don't fire
+    // controller listeners — this periodic net catches them even if the
+    // vendor gets killed mid-flow.
+    _draftSaveTimer = Timer.periodic(
+      const Duration(seconds: 3),
+      (_) => _saveDraft(),
+    );
     final existing = widget.existing;
     if (existing == null) return;
     _titleController.text = existing.title;
@@ -185,12 +216,111 @@ class _VendorPostServiceViewState extends ConsumerState<VendorPostServiceView> {
 
   @override
   void dispose() {
+    _draftSaveTimer?.cancel();
+    _debounceSave?.cancel();
+    // Last-chance capture — covers the accidental back-nav case where the
+    // debounce never fired. Skipped after a successful submit cleared it.
+    if (!_isEdit && !_draftCleared) _saveDraft();
     _titleController.dispose();
     _descriptionController.dispose();
     _locationController.dispose();
     _priceController.dispose();
     _timingController.dispose();
     super.dispose();
+  }
+
+  Timer? _debounceSave;
+
+  void _scheduleDraftSave() {
+    if (_isEdit || _draftCleared) return;
+    _debounceSave?.cancel();
+    _debounceSave = Timer(const Duration(milliseconds: 500), _saveDraft);
+  }
+
+  Map<String, dynamic> _draftSnapshot() => {
+        'title': _titleController.text,
+        'description': _descriptionController.text,
+        'location': _locationController.text,
+        'price': _priceController.text,
+        'timing': _timingController.text,
+        'priceUnit': _priceUnit,
+        'categoryId': _category?.id ?? _pendingDraftCategoryId,
+        'subcategoryId': _subcategory?.id ?? _pendingDraftSubcategoryId,
+        'features': _features.toList(),
+        'availableFrom': _availableFrom?.toIso8601String(),
+        'availableTo': _availableTo?.toIso8601String(),
+        'lat': _pickedLat,
+        'lng': _pickedLng,
+        'photoPaths': _photos.map((f) => f.path).toList(),
+      };
+
+  void _saveDraft() {
+    if (_isEdit || _draftCleared) return;
+    final snap = _draftSnapshot();
+    final empty = (snap['title'] as String).trim().isEmpty &&
+        (snap['description'] as String).trim().isEmpty &&
+        (snap['photoPaths'] as List).isEmpty;
+    if (empty) return; // nothing worth restoring — don't litter storage
+    FormDraftStore.save(_draftKey, snap);
+  }
+
+  Future<void> _restoreDraft() async {
+    final draft = await FormDraftStore.load(_draftKey);
+    if (draft == null || !mounted || _isEdit) return;
+    setState(() {
+      _titleController.text = draft['title'] as String? ?? '';
+      _descriptionController.text = draft['description'] as String? ?? '';
+      _locationController.text = draft['location'] as String? ?? '';
+      _priceController.text = draft['price'] as String? ?? '';
+      _timingController.text = draft['timing'] as String? ?? '';
+      if (draft['priceUnit'] is String &&
+          _priceUnits.containsKey(draft['priceUnit'])) {
+        _priceUnit = draft['priceUnit'] as String;
+      }
+      _pendingDraftCategoryId = draft['categoryId'] as String?;
+      _pendingDraftSubcategoryId = draft['subcategoryId'] as String?;
+      if (draft['features'] is List) {
+        _features.addAll((draft['features'] as List).whereType<String>());
+      }
+      _availableFrom = DateTime.tryParse(draft['availableFrom'] as String? ?? '');
+      _availableTo = DateTime.tryParse(draft['availableTo'] as String? ?? '');
+      _pickedLat = (draft['lat'] as num?)?.toDouble();
+      _pickedLng = (draft['lng'] as num?)?.toDouble();
+      // Photo paths survive in the picker cache most of the time — restore
+      // only the ones the OS hasn't cleaned out yet.
+      if (draft['photoPaths'] is List) {
+        for (final path in (draft['photoPaths'] as List).whereType<String>()) {
+          if (File(path).existsSync()) _photos.add(XFile(path));
+        }
+      }
+    });
+  }
+
+  /// Category/subcategory objects resolve once the catalogue finishes
+  /// loading — the draft only carries their ids.
+  void _resolveDraftCategory(MarketplaceCatalogue? catalogue) {
+    if (catalogue == null || _pendingDraftSubcategoryId == null) return;
+    final cat = catalogue.serviceCategory(_pendingDraftCategoryId ?? '');
+    if (cat != null) {
+      _category = cat;
+      for (final sub in cat.subcategories) {
+        if (sub.id == _pendingDraftSubcategoryId) _subcategory = sub;
+      }
+    }
+    _pendingDraftCategoryId = null;
+    _pendingDraftSubcategoryId = null;
+    if (!_draftRestoreNotified) {
+      _draftRestoreNotified = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Draft restored — pick up where you left off.'),
+            duration: Duration(seconds: 2),
+          ),
+        );
+      });
+    }
   }
 
   void _clearError(String field) => setState(() => _errors.remove(field));
@@ -357,12 +487,117 @@ class _VendorPostServiceViewState extends ConsumerState<VendorPostServiceView> {
     });
   }
 
+  /// Shows the admin-configured services listing fee before the vendor
+  /// commits, and blocks early when the wallet clearly can't cover it.
+  /// Returns false when the vendor cancels or can't pay. The server remains
+  /// the authoritative enforcer — when the preview can't load we proceed and
+  /// let the backend decide (its INSUFFICIENT_BALANCE error is handled in
+  /// [_submit]).
+  Future<bool> _confirmListingFee() async {
+    ListingFeePreview preview;
+    try {
+      preview = await ref.read(serviceListingFeePreviewProvider.future);
+    } catch (_) {
+      return true; // Preview unavailable — server enforces either way.
+    }
+    if (preview.feePoints <= 0) return true; // Fee disabled by admin.
+    if (!mounted) return false;
+
+    final feeMinor = preview.feePoints * preview.minorPerPoint;
+    final feeRs = feeMinor / 100;
+    final balanceRs = preview.balanceMinor / 100;
+    final action = _isEdit ? 'save these changes' : 'publish this listing';
+
+    if (preview.balanceMinor < feeMinor) {
+      await _showInsufficientBalanceSheet(
+        feePoints: preview.feePoints,
+        feeRs: feeRs,
+        balancePoints: preview.balancePoints,
+        balanceRs: balanceRs,
+      );
+      return false;
+    }
+
+    final confirmed = await showOraBottomSheet<bool>(
+      context: context,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          OraSectionHeader(
+            title: 'Listing fee',
+            description: 'A fee of ${preview.feePoints} points '
+                '(Rs ${feeRs.toStringAsFixed(0)}) will be deducted from your '
+                'wallet to $action.\n\n'
+                'Your balance: ${preview.balancePoints} points '
+                '(Rs ${balanceRs.toStringAsFixed(0)}) — '
+                '${preview.balancePoints - preview.feePoints} points left '
+                'after this.',
+          ),
+          const SizedBox(height: OraSpacing.lg),
+          OraButton(
+            label: 'Confirm and pay ${preview.feePoints} points',
+            onPressed: () => Navigator.of(context).pop(true),
+          ),
+          const SizedBox(height: OraSpacing.sm),
+          OraButton(
+            label: 'Cancel',
+            variant: OraButtonVariant.secondary,
+            onPressed: () => Navigator.of(context).pop(false),
+          ),
+        ],
+      ),
+    );
+    return confirmed == true;
+  }
+
+  Future<void> _showInsufficientBalanceSheet({
+    required int feePoints,
+    required double feeRs,
+    required int balancePoints,
+    required double balanceRs,
+  }) async {
+    if (!mounted) return;
+    await showOraBottomSheet<void>(
+      context: context,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          OraSectionHeader(
+            title: 'Not enough balance',
+            description: "Sorry! You don't have enough balance in your "
+                'wallet to publish this listing. Please add points to your '
+                'wallet and try again.\n\n'
+                'Required fee: $feePoints points (Rs ${feeRs.toStringAsFixed(0)})\n'
+                'Your balance: $balancePoints points (Rs ${balanceRs.toStringAsFixed(0)})',
+          ),
+          const SizedBox(height: OraSpacing.lg),
+          OraButton(
+            label: 'Add points to wallet',
+            onPressed: () {
+              Navigator.of(context).pop();
+              context.push(AppRoutes.vendorWalletAddPoints);
+            },
+          ),
+          const SizedBox(height: OraSpacing.sm),
+          OraButton(
+            label: 'Not now',
+            variant: OraButtonVariant.secondary,
+            onPressed: () => Navigator.of(context).pop(),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _submit() async {
     if (_submitting) return;
     if (!_validate()) {
       _revealValidationErrors();
       return;
     }
+    if (!await _confirmListingFee()) return;
     final subcategory = _subcategory!;
     setState(() => _submitting = true);
     try {
@@ -418,6 +653,10 @@ class _VendorPostServiceViewState extends ConsumerState<VendorPostServiceView> {
         await mutations.submit(created.listingId);
       }
       if (!mounted) return;
+      // Published — the draft has served its purpose. The flag also stops
+      // dispose() from re-saving the just-submitted content.
+      _draftCleared = true;
+      unawaited(FormDraftStore.clear(_draftKey));
       await showOraBottomSheet<void>(
         context: context,
         child: Column(
@@ -445,11 +684,37 @@ class _VendorPostServiceViewState extends ConsumerState<VendorPostServiceView> {
       context.go(AppRoutes.vendorHome);
     } catch (error) {
       if (!mounted) return;
+      final failure = ref.read(failureMapperProvider).fromException(error);
+      // Server-side authoritative rejection: balance changed or the fee
+      // changed since the preview. Never show success — refresh the wallet
+      // state and route the vendor to top up.
+      final insufficient = switch (failure) {
+        NetworkFailure(:final code) => code == 'INSUFFICIENT_BALANCE',
+        ConflictFailure(:final code) => code == 'INSUFFICIENT_BALANCE',
+        _ => false,
+      };
+      if (insufficient) {
+        ref.invalidate(partnerWalletProvider);
+        ref.invalidate(serviceListingFeePreviewProvider);
+        ListingFeePreview? preview;
+        try {
+          preview = await ref.read(serviceListingFeePreviewProvider.future);
+        } catch (_) {
+          preview = null;
+        }
+        if (!mounted) return;
+        await _showInsufficientBalanceSheet(
+          feePoints: preview?.feePoints ?? 0,
+          feeRs: (preview?.feePoints ?? 0) *
+              (preview?.minorPerPoint ?? 100) /
+              100,
+          balancePoints: preview?.balancePoints ?? 0,
+          balanceRs: (preview?.balanceMinor ?? 0) / 100,
+        );
+        return;
+      }
       setState(() {
-        _errors['submit'] = ref
-            .read(failureMapperProvider)
-            .fromException(error)
-            .userMessage;
+        _errors['submit'] = failure.userMessage;
       });
     } finally {
       if (mounted) {
@@ -476,6 +741,16 @@ class _VendorPostServiceViewState extends ConsumerState<VendorPostServiceView> {
   @override
   Widget build(BuildContext context) {
     const padding = OraSpacing.md;
+    // The draft restores category ids only — objects resolve whenever the
+    // catalogue finishes loading.
+    ref.listen(catalogueProvider, (_, next) {
+      // Resolution mutates selection state — outside build it must go
+      // through setState or the restored category never paints.
+      if (next.hasValue && _pendingDraftSubcategoryId != null) {
+        setState(() => _resolveDraftCategory(next.value));
+      }
+    });
+    _resolveDraftCategory(ref.read(catalogueProvider).value);
     return Scaffold(
       backgroundColor: const Color(0xFFFBEFE4),
       body: Column(

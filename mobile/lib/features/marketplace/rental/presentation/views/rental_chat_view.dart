@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart' show FirebaseAuth;
+import 'package:firebase_database/firebase_database.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_chat_core/flutter_chat_core.dart' as core;
 import 'package:flutter_chat_ui/flutter_chat_ui.dart' as chat_ui;
@@ -10,6 +13,7 @@ import '../../../../../app/theme/ora_spacing.dart';
 import '../../../../../app/theme/ora_typography.dart';
 import '../../../../../app/theme/widgets/ora_button.dart';
 import '../../../../../app/di/providers.dart';
+import '../../../../../core/notifications/chat_inbox_watcher.dart';
 import '../../../data/marketplace_models.dart';
 import '../../../data/marketplace_providers.dart';
 
@@ -46,6 +50,8 @@ class RentalChatView extends ConsumerStatefulWidget {
 
 class _RentalChatViewState extends ConsumerState<RentalChatView> {
   final _chatController = core.InMemoryChatController();
+  final Set<String> _seenIds = {};
+  StreamSubscription<DatabaseEvent>? _rtdbSub;
   String? _threadId;
   String? _error;
   bool _loading = true;
@@ -57,14 +63,79 @@ class _RentalChatViewState extends ConsumerState<RentalChatView> {
   void initState() {
     super.initState();
     _threadId = widget.threadId;
+    ChatInboxWatcher.openThreadId = _threadId;
     Future.microtask(_load);
   }
 
   @override
   void dispose() {
+    if (ChatInboxWatcher.openThreadId == _threadId) {
+      ChatInboxWatcher.openThreadId = null;
+    }
+    _rtdbSub?.cancel();
     _chatController.dispose();
     super.dispose();
   }
+
+  /// RTDB live projection — the backend mirrors every inquiry message to
+  /// `chatMessages/{threadId}` so replies land sub-second with no polling.
+  /// REST remains the initial fill; this stream supplies everything after.
+  void _watchRtdb(String threadId) {
+    _rtdbSub?.cancel();
+    _rtdbSub = FirebaseDatabase.instance
+        .ref('chatMessages/$threadId')
+        .onChildAdded
+        .listen(
+      (event) async {
+      final v = event.snapshot.value;
+      if (v is! Map || !mounted) return;
+      final id = event.snapshot.key;
+      if (id == null || _seenIds.contains(id)) return;
+      final senderUid = v['senderUid'];
+      final body = v['body'];
+      final sentAt = v['sentAt'];
+      if (senderUid is! String || body is! String) return;
+      _seenIds.add(id);
+      // Own sends already echo via the optimistic insert — replace it with
+      // the server copy so status/id stay canonical.
+      if (senderUid == _myUid && _pendingEcho.isNotEmpty) {
+        final echoId = _pendingEcho.removeAt(0);
+        await _chatController.updateMessage(
+          core.TextMessage(
+            id: echoId,
+            authorId: _myUid,
+            createdAt: DateTime.now().toUtc(),
+            text: '',
+          ),
+          core.TextMessage(
+            id: id,
+            authorId: senderUid,
+            createdAt:
+                sentAt is String ? DateTime.parse(sentAt) : DateTime.now().toUtc(),
+            text: body,
+          ),
+        );
+        return;
+      }
+      await _chatController.insertMessage(
+        core.TextMessage(
+          id: id,
+          authorId: senderUid,
+          createdAt:
+              sentAt is String ? DateTime.parse(sentAt) : DateTime.now().toUtc(),
+          text: body,
+        ),
+      );
+    },
+      // Access grants land via GET thread — a listener attaching before the
+      // grant (or any transient RTDB error) must degrade to REST, not crash.
+      onError: (Object e) {
+        debugPrint('[RENTAL_CHAT] rtdb listener degraded: ${e.runtimeType}');
+      },
+    );
+  }
+
+  final List<String> _pendingEcho = [];
 
   Future<void> _load() async {
     try {
@@ -94,6 +165,7 @@ class _RentalChatViewState extends ConsumerState<RentalChatView> {
         );
         if (!mounted) return;
         for (final m in detail.messages) {
+          _seenIds.add(m.messageId);
           await _chatController.insertMessage(
             _toChatMessage(m),
             animated: false,
@@ -103,6 +175,8 @@ class _RentalChatViewState extends ConsumerState<RentalChatView> {
           _threadId = threadId;
           _loading = false;
         });
+        ChatInboxWatcher.openThreadId = threadId;
+        _watchRtdb(threadId);
       } else {
         setState(() => _loading = false);
       }
@@ -127,8 +201,9 @@ class _RentalChatViewState extends ConsumerState<RentalChatView> {
   Future<void> _send(String text) async {
     final body = text.trim();
     if (body.isEmpty || _sending) return;
-    // Optimistic echo — the server echo on next load replaces it by id.
+    // Optimistic echo — the RTDB server copy swaps it in by id on arrival.
     final localId = 'local-${const Uuid().v4()}';
+    _pendingEcho.add(localId);
     await _chatController.insertMessage(
       core.TextMessage(
         id: localId,
@@ -150,7 +225,11 @@ class _RentalChatViewState extends ConsumerState<RentalChatView> {
             idempotencyKey: 'chat-${const Uuid().v4()}',
           ),
         );
-        if (mounted) setState(() => _threadId = thread.threadId);
+        if (mounted) {
+          setState(() => _threadId = thread.threadId);
+          ChatInboxWatcher.openThreadId = thread.threadId;
+          _watchRtdb(thread.threadId);
+        }
       } else {
         await api.replyInquiry(
           threadId: threadId,
@@ -163,6 +242,7 @@ class _RentalChatViewState extends ConsumerState<RentalChatView> {
     } catch (_) {
       // Honest failure: mark the optimistic message as failed rather than
       // pretending it sent.
+      _pendingEcho.remove(localId);
       final echo = core.TextMessage(
         id: localId,
         authorId: _myUid,
@@ -268,6 +348,21 @@ class _RentalChatViewState extends ConsumerState<RentalChatView> {
               : chat_ui.Chat(
                   chatController: _chatController,
                   currentUserId: _myUid,
+                  builders: core.Builders(
+                    // Cap bubble width at 78% of the screen — long messages
+                    // must wrap inside a normal bubble, not stretch edge to
+                    // edge like a banner.
+                    textMessageBuilder: (context, message, index,
+                        {isSentByMe = false, groupStatus}) {
+                      return chat_ui.SimpleTextMessage(
+                        message: message,
+                        index: index,
+                        constraints: BoxConstraints(
+                          maxWidth: MediaQuery.of(context).size.width * 0.78,
+                        ),
+                      );
+                    },
+                  ),
                   theme: core.ChatTheme(
                     colors: const core.ChatColors(
                       // Sent bubbles in brand orange; received bubbles in the

@@ -185,7 +185,7 @@ function checkFields(body: Record<string, unknown>, allowed: string[]) {
 // stay comfortably below Firestore's 1 MiB document limit.
 export const MAX_IMAGES = 6;
 export const MAX_IMAGE_TOTAL_BYTES = 600 * 1024;
-export const MAX_COVER_THUMB_BYTES = 32 * 1024;
+export const MAX_COVER_THUMB_BYTES = 96 * 1024;
 const IMAGE_DATA_URL_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
 
 function base64DecodedBytes(dataUrl: string): number {

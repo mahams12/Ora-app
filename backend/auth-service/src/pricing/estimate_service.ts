@@ -13,7 +13,7 @@ import {
   PricingError,
 } from './types';
 import type { PricingSnapshotDoc } from '../rides/types';
-import { MOVE_VEHICLES } from '../rides/types';
+import { MOVE_CATEGORIES, moveVehicleClass } from '../rides/types';
 import type { RoutingProvider } from '../routing/types';
 import { RoutingError } from '../routing/types';
 import { RIDE_LIST_SERVICE_TYPES } from '../rides/list_query';
@@ -182,16 +182,14 @@ export class PricingEstimateService {
     // for move bookings. Other categories stay dynamic pricing-rule keys.
     const categoryTrimmed = categoryRaw.trim();
     if (serviceType === 'move') {
-      if (!(MOVE_VEHICLES as readonly string[]).includes(categoryTrimmed)) {
+      if (moveVehicleClass(categoryTrimmed) === null) {
         throw new PricingError(
           'VALIDATION_ERROR',
           400,
-          `category must be a cargo vehicle for move bookings: ${MOVE_VEHICLES.join(', ')}.`,
+          `category must be a cargo vehicle for move bookings: ${MOVE_CATEGORIES.join(', ')}.`,
         );
       }
-    } else if (
-      (MOVE_VEHICLES as readonly string[]).includes(categoryTrimmed)
-    ) {
+    } else if (moveVehicleClass(categoryTrimmed) !== null) {
       throw new PricingError(
         'VALIDATION_ERROR',
         400,

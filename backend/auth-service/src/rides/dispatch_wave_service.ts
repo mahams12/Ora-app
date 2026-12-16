@@ -22,7 +22,7 @@ import type { DispatchTaskScheduler } from '../tasks/dispatch_tasks';
 import {
   cargoPartnerMoveVehicle,
   driverCourierVehicle,
-  MOVE_VEHICLES,
+  moveVehicleClass,
   type RideDoc,
 } from './types';
 import { RideDomainError } from './types';
@@ -334,10 +334,8 @@ export class DispatchWaveService {
       const candidateUserDoc =
         revalidationCtx?.prefetched.userByDriverId.get(candidate.driverId) ??
         null;
-      if (
-        ride.serviceType === 'move' &&
-        (MOVE_VEHICLES as readonly string[]).includes(ride.category)
-      ) {
+      const requiredMoveClass = moveVehicleClass(ride.category);
+      if (ride.serviceType === 'move' && requiredMoveClass !== null) {
         const cargoApp = (
           (candidateUserDoc?.['vendorApplications'] ?? {}) as Record<
             string,
@@ -348,7 +346,7 @@ export class DispatchWaveService {
           cargoApp?.['status'] !== 'approved' ||
           resolveOperatingRoleFromDoc(candidateUserDoc) !==
             'logistics_partner' ||
-          cargoPartnerMoveVehicle(candidateUserDoc) !== ride.category
+          cargoPartnerMoveVehicle(candidateUserDoc) !== requiredMoveClass
         ) {
           continue;
         }

@@ -34,6 +34,9 @@ class ApiDriverOnboardingRemoteDataSource
         'vehicleYear': application.vehicleYear,
         'vehicleColor': application.vehicleColor,
         'plateNumber': application.plateNumber,
+        if (application.vehiclePhotoData != null &&
+            application.vehiclePhotoData!.isNotEmpty)
+          'vehiclePhotoData': application.vehiclePhotoData,
       },
       context: context,
     );

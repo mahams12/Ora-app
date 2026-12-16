@@ -346,7 +346,7 @@ class RideRequestUiState {
 
   RideCategoryOption get selectedCategory =>
       (isMove ? moveCategoryById(categoryId) : rideCategoryById(categoryId)) ??
-      (isMove ? kMoveCategoryOptions[2] : kRideCategoryOptions[2]);
+      (isMove ? kMoveCategoryOptions[3] : kRideCategoryOptions[2]);
 
   /// Ora Move — id of the selected Vehicle-type row in the merged option
   /// list (internal `move_*` ids and external catalogue group ids share the

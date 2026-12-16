@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:lottie/lottie.dart';
 
 import '../../../../app/router/routes.dart';
 import '../../../../app/theme/ora_colors.dart';
@@ -32,6 +33,7 @@ class DriverWalletView extends ConsumerStatefulWidget {
 
 class _DriverWalletViewState extends ConsumerState<DriverWalletView> {
   bool _balanceVisible = true;
+  bool _rewardShown = false;
 
   static String _fmt(int v) {
     final s = v.abs().toString();
@@ -137,6 +139,119 @@ class _DriverWalletViewState extends ConsumerState<DriverWalletView> {
     'service': 'Service commission',
   };
 
+  /// Shows the one-time welcome-bonus celebration exactly once per account —
+  /// the server `seen` flag makes it permanent across devices/sessions.
+  void _maybeShowWelcomeBonus(PartnerWalletState wallet) {
+    if (_rewardShown ||
+        wallet.welcomeBonusSeen ||
+        wallet.welcomeBonusPoints <= 0) {
+      return;
+    }
+    _rewardShown = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (context) => _WelcomeBonusDialog(points: wallet.welcomeBonusPoints),
+      );
+      if (!mounted) return;
+      try {
+        await ref.read(partnerWalletActionsProvider).ackWelcomeBonus();
+      } catch (_) {}
+    });
+  }
+
+  Future<void> _showPayoutSheet(PartnerWalletState wallet) async {
+    final existing = wallet.payoutAccount;
+    final titleCtrl = TextEditingController(
+      text: existing?['accountTitle'] ?? '',
+    );
+    final bankCtrl = TextEditingController(text: existing?['bankName'] ?? '');
+    final numberCtrl = TextEditingController(
+      text: existing?['accountNumber'] ?? '',
+    );
+    var saving = false;
+    await showOraBottomSheet<void>(
+      context: context,
+      child: StatefulBuilder(
+        builder: (context, setSheetState) {
+          InputDecoration deco(String hint) => InputDecoration(
+            hintText: hint,
+            filled: true,
+            fillColor: OraColors.onPhoto,
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(OraRadius.input),
+              borderSide: BorderSide.none,
+            ),
+          );
+          final valid =
+              titleCtrl.text.trim().isNotEmpty &&
+              bankCtrl.text.trim().isNotEmpty &&
+              numberCtrl.text.trim().isNotEmpty;
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const OraSectionHeader(
+                eyebrow: 'Partner Wallet',
+                title: 'Payout account',
+                description:
+                    'Bank account ORA settles your payouts to. Withdrawals '
+                    'are paid out here after review.',
+              ),
+              const SizedBox(height: OraSpacing.md),
+              TextField(
+                controller: titleCtrl,
+                onChanged: (_) => setSheetState(() {}),
+                decoration: deco('Account title (e.g. Ahmed Raza)'),
+              ),
+              const SizedBox(height: OraSpacing.xs),
+              TextField(
+                controller: bankCtrl,
+                onChanged: (_) => setSheetState(() {}),
+                decoration: deco('Bank name (e.g. Meezan Bank)'),
+              ),
+              const SizedBox(height: OraSpacing.xs),
+              TextField(
+                controller: numberCtrl,
+                onChanged: (_) => setSheetState(() {}),
+                decoration: deco('IBAN / account number'),
+              ),
+              const SizedBox(height: OraSpacing.lg),
+              OraButton(
+                label: saving ? 'Saving…' : 'Save account',
+                onPressed: valid && !saving
+                    ? () async {
+                        setSheetState(() => saving = true);
+                        try {
+                          await ref
+                              .read(partnerWalletActionsProvider)
+                              .savePayoutAccount(
+                                accountTitle: titleCtrl.text.trim(),
+                                bankName: bankCtrl.text.trim(),
+                                accountNumber: numberCtrl.text.trim(),
+                              );
+                          if (!context.mounted) return;
+                          Navigator.of(context).pop();
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Payout account saved.'),
+                            ),
+                          );
+                        } catch (_) {
+                          setSheetState(() => saving = false);
+                        }
+                      }
+                    : null,
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   Future<void> _showCommissionSheet(PartnerWalletState wallet) {
     Widget row(String label, String value) => Padding(
       padding: const EdgeInsets.symmetric(vertical: OraSpacing.xxs),
@@ -204,7 +319,10 @@ class _DriverWalletViewState extends ConsumerState<DriverWalletView> {
               error: (_, __) => _WalletErrorCard(
                 onRetry: () => ref.invalidate(partnerWalletProvider),
               ),
-              data: (wallet) => _buildBody(context, wallet),
+              data: (wallet) {
+                _maybeShowWelcomeBonus(wallet);
+                return _buildBody(context, wallet);
+              },
             ),
           ),
         ],
@@ -443,6 +561,70 @@ class _DriverWalletViewState extends ConsumerState<DriverWalletView> {
                                 ),
                                 Text(
                                   'Set commission, view deductions and rates',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: OraTypography.caption(
+                                    OraColors.textMuted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const Icon(
+                            Icons.chevron_right_rounded,
+                            color: OraColors.textMuted,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: OraSpacing.md),
+                OraTapScale(
+                  child: GestureDetector(
+                    onTap: () => _showPayoutSheet(wallet),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: OraSpacing.md,
+                        vertical: OraSpacing.sm + 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFF9F3),
+                        borderRadius: BorderRadius.circular(20),
+                        boxShadow: OraElevation.cardShadow,
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 36,
+                            height: 36,
+                            alignment: Alignment.center,
+                            decoration: const BoxDecoration(
+                              color: Color(0xFFFFE3BF),
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(
+                              Icons.account_balance_rounded,
+                              size: 18,
+                              color: OraColors.goldDeep,
+                            ),
+                          ),
+                          const SizedBox(width: OraSpacing.sm),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Payout Account',
+                                  style: OraTypography.label(
+                                    OraColors.textPrimary,
+                                  ).copyWith(fontWeight: FontWeight.w800),
+                                ),
+                                Text(
+                                  wallet.payoutAccount != null
+                                      ? '${wallet.payoutAccount!['bankName']} '
+                                            '••••${wallet.payoutAccount!['accountNumber']!.length > 4 ? wallet.payoutAccount!['accountNumber']!.substring(wallet.payoutAccount!['accountNumber']!.length - 4) : wallet.payoutAccount!['accountNumber']}'
+                                      : 'Attach your bank account for payouts',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: OraTypography.caption(
@@ -908,6 +1090,84 @@ class _TopupRow extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// One-time congratulations dialog for the sign-up welcome bonus — the user's
+/// shared Lottie celebration in the ORA orange theme. Shown once per account;
+/// dismissing acks the reward server-side.
+class _WelcomeBonusDialog extends StatelessWidget {
+  const _WelcomeBonusDialog({required this.points});
+
+  final int points;
+
+  static String _fmt(int v) {
+    final s = v.toString();
+    final b = StringBuffer();
+    for (var i = 0; i < s.length; i++) {
+      if (i > 0 && (s.length - i) % 3 == 0) b.write(',');
+      b.write(s[i]);
+    }
+    return b.toString();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      insetPadding: const EdgeInsets.all(OraSpacing.lg),
+      child: Container(
+        padding: const EdgeInsets.all(OraSpacing.lg),
+        decoration: BoxDecoration(
+          color: const Color(0xFFFFF9F3),
+          borderRadius: BorderRadius.circular(28),
+          boxShadow: OraElevation.cardShadow,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              height: 180,
+              child: Lottie.asset(
+                'assets/animations/reward.lottie',
+                fit: BoxFit.contain,
+                errorBuilder: (_, __, ___) => const Icon(
+                  Icons.celebration_rounded,
+                  size: 96,
+                  color: OraColors.goldSharp,
+                ),
+              ),
+            ),
+            const SizedBox(height: OraSpacing.sm),
+            Text(
+              'Congratulations!',
+              style: OraTypography.headline(OraColors.textPrimary),
+            ),
+            const SizedBox(height: OraSpacing.xs),
+            Text(
+              'You got ${_fmt(points)} ORA points',
+              style: OraTypography.title(
+                OraColors.goldSharp,
+              ).copyWith(fontWeight: FontWeight.w800, fontSize: 20),
+            ),
+            const SizedBox(height: OraSpacing.xxs),
+            Text(
+              'Welcome reward — use them for listings, bookings and more.',
+              textAlign: TextAlign.center,
+              style: OraTypography.caption(OraColors.textMuted),
+            ),
+            const SizedBox(height: OraSpacing.lg),
+            SizedBox(
+              width: double.infinity,
+              child: OraButton(
+                label: 'Awesome!',
+                onPressed: () => Navigator.of(context).pop(),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -68,6 +68,10 @@ function authed(app: ReturnType<typeof appFor>) {
     get: (url: string) => request(app).get(url).set('Authorization', 'Bearer t'),
     post: (url: string) =>
       request(app).post(url).set('Authorization', 'Bearer t'),
+    put: (url: string) =>
+      request(app).put(url).set('Authorization', 'Bearer t'),
+    patch: (url: string) =>
+      request(app).patch(url).set('Authorization', 'Bearer t'),
   };
 }
 
@@ -268,7 +272,7 @@ describe('partner wallet — access', () => {
 });
 
 describe('partner wallet — top-ups', () => {
-  it('creates a PENDING top-up; points never credit from the client call', async () => {
+  it('credits a top-up instantly and exactly once', async () => {
     const db = memoryDb();
     approvedVendor(db, 'v1', ['service']);
     const app = appFor(db, 'v1');
@@ -277,19 +281,27 @@ describe('partner wallet — top-ups', () => {
       .set('Idempotency-Key', 'topup-key-1')
       .send({ points: 2000, method: 'easypaisa', reference: 'EP-123' });
     expect(res.status).toBe(201);
-    expect(res.body.topup.status).toBe('PENDING');
+    expect(res.body.topup.status).toBe('CREDITED');
     expect(res.body.topup.points).toBe(2000);
-    expect(walletBalanceMinor(db, 'v1')).toBe(0); // unchanged
+    expect(walletBalanceMinor(db, 'v1')).toBe(200_000);
 
-    // Idempotent retry — same key returns the same pending request.
+    const txns = await authed(app).get('/v1/wallet/transactions');
+    expect(txns.body.entries).toHaveLength(1);
+    expect(txns.body.entries[0].type).toBe('TOPUP_CREDIT');
+    expect(txns.body.entries[0].pointsDelta).toBe(2000);
+    expect(txns.body.entries[0].balanceAfterMinor).toBe(200_000);
+
+    // Idempotent retry — same key returns the same record, no double credit.
     const retry = await authed(app)
       .post('/v1/wallet/topups')
       .set('Idempotency-Key', 'topup-key-1')
       .send({ points: 2000, method: 'easypaisa', reference: 'EP-123' });
     expect(retry.body.topup.topupId).toBe(res.body.topup.topupId);
+    expect(walletBalanceMinor(db, 'v1')).toBe(200_000);
+    expect(ledgerEntries(db)).toHaveLength(1);
   });
 
-  it('credits points only on internal approve — atomically, exactly once', async () => {
+  it('internal resolve replay on an instant top-up is a no-op', async () => {
     const db = memoryDb();
     approvedVendor(db, 'v1', ['service']);
     const app = appFor(db, 'v1');
@@ -298,52 +310,106 @@ describe('partner wallet — top-ups', () => {
       .set('Idempotency-Key', 'topup-key-2')
       .send({ points: 2000, method: 'jazzcash' });
     const topupId = created.body.topup.topupId;
-
-    // Client cannot self-resolve.
-    const forbidden = await authed(app).post(
-      `/v1/internal/wallet/topups/${topupId}/resolve`,
-    );
-    expect([401, 403]).toContain(forbidden.status);
-
-    const approved = await worker(app)
-      .post(`/v1/internal/wallet/topups/${topupId}/resolve`)
-      .send({ action: 'approve', resolvedBy: 'ops-1' });
-    expect(approved.status).toBe(200);
-    expect(approved.body.topup.status).toBe('CREDITED');
+    expect(created.body.topup.status).toBe('CREDITED');
     expect(walletBalanceMinor(db, 'v1')).toBe(200_000);
 
-    const wallet = await authed(app).get('/v1/wallet');
-    expect(wallet.body.points).toBe(2000);
-
-    const txns = await authed(app).get('/v1/wallet/transactions');
-    expect(txns.body.entries).toHaveLength(1);
-    expect(txns.body.entries[0].type).toBe('TOPUP_CREDIT');
-    expect(txns.body.entries[0].pointsDelta).toBe(2000);
-    expect(txns.body.entries[0].balanceAfterMinor).toBe(200_000);
-
-    // Replay-safe: approving again returns the same record, no double credit.
+    // Replay-safe: resolving again returns the same record, no double credit.
     const again = await worker(app)
       .post(`/v1/internal/wallet/topups/${topupId}/resolve`)
       .send({ action: 'approve', resolvedBy: 'ops-1' });
     expect(again.status).toBe(200);
+    expect(again.body.topup.status).toBe('CREDITED');
     expect(walletBalanceMinor(db, 'v1')).toBe(200_000);
     expect(ledgerEntries(db)).toHaveLength(1);
   });
 
-  it('rejects a top-up without crediting', async () => {
+  it('rejects a pending withdrawal request without debiting', async () => {
     const db = memoryDb();
     approvedVendor(db, 'v1', ['service']);
+    db.seed('walletAccounts', 'v1', {
+      userId: 'v1',
+      balanceMinor: 100_000,
+      currency: 'PKR',
+      createdAt: 'x',
+      updatedAt: 'x',
+      version: 1,
+    });
     const app = appFor(db, 'v1');
     const created = await authed(app)
       .post('/v1/wallet/topups')
       .set('Idempotency-Key', 'topup-key-3')
-      .send({ points: 500, method: 'bank_transfer' });
+      .send({ kind: 'debit', points: 500, method: 'bank_transfer' });
+    expect(created.body.topup.status).toBe('PENDING');
     const rejected = await worker(app)
       .post(`/v1/internal/wallet/topups/${created.body.topup.topupId}/resolve`)
       .send({ action: 'reject', resolvedBy: 'ops-1' });
     expect(rejected.body.topup.status).toBe('REJECTED');
-    expect(walletBalanceMinor(db, 'v1')).toBe(0);
+    expect(walletBalanceMinor(db, 'v1')).toBe(100_000);
     expect(ledgerEntries(db)).toHaveLength(0);
+  });
+
+  it('grants the welcome bonus once at registration and surfaces it', async () => {
+    const db = memoryDb();
+    const app = appFor(db, 'new-user');
+    const reg = await authed(app)
+      .post('/v1/auth/register')
+      .set('Idempotency-Key', 'register_new-user')
+      .send({});
+    expect([200, 201]).toContain(reg.status);
+    expect(walletBalanceMinor(db, 'new-user')).toBe(500_000);
+    const welcome = ledgerEntries(db).find((e) => e.id.includes('welcome-'));
+    expect(welcome?.type).toBe('WELCOME_CREDIT');
+    expect(welcome?.pointsDelta).toBe(5000);
+    expect(db.getDoc('users', 'new-user')?.rewards).toMatchObject({
+      welcomeBonus: { points: 5000 },
+    });
+
+    // Re-register is idempotent — no second credit.
+    const again = await authed(app)
+      .post('/v1/auth/register')
+      .set('Idempotency-Key', 'register_new-user')
+      .send({});
+    expect(again.status).toBe(200);
+    expect(walletBalanceMinor(db, 'new-user')).toBe(500_000);
+    expect(ledgerEntries(db)).toHaveLength(1);
+
+    // Wallet reports the unseen bonus; ack marks it seen exactly once.
+    approvedVendor(db, 'new-user', ['service'], {
+      rewards: db.getDoc('users', 'new-user')?.rewards,
+    });
+    const wallet = await authed(app).get('/v1/wallet');
+    expect(wallet.body.rewards.welcomeBonus).toEqual({
+      points: 5000,
+      seen: false,
+    });
+    const ack = await authed(app).post('/v1/wallet/rewards/ack').send({});
+    expect(ack.status).toBe(200);
+    const walletAfter = await authed(app).get('/v1/wallet');
+    expect(walletAfter.body.rewards.welcomeBonus.seen).toBe(true);
+  });
+
+  it('saves and returns the partner payout account', async () => {
+    const db = memoryDb();
+    approvedVendor(db, 'v1', ['service']);
+    const app = appFor(db, 'v1');
+    const saved = await authed(app)
+      .patch('/v1/wallet/payout-account')
+      .send({
+        accountTitle: 'QA Vendor',
+        bankName: 'Meezan Bank',
+        accountNumber: 'PK36MEZN0001234567890123',
+      });
+    expect(saved.status).toBe(200);
+    expect(saved.body.payoutAccount.bankName).toBe('Meezan Bank');
+    const wallet = await authed(app).get('/v1/wallet');
+    expect(wallet.body.payoutAccount).toMatchObject({
+      accountTitle: 'QA Vendor',
+      accountNumber: 'PK36MEZN0001234567890123',
+    });
+    const bad = await authed(app)
+      .patch('/v1/wallet/payout-account')
+      .send({ accountTitle: '', bankName: 'x' });
+    expect(bad.status).toBe(400);
   });
 
   it('validates points range, method and partner role', async () => {

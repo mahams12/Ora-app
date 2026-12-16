@@ -113,7 +113,7 @@ PartnerWalletState get _demoWallet => const PartnerWalletState(
       kind: 'credit',
       points: 2000,
       method: 'easypaisa',
-      status: 'PENDING',
+      status: 'CREDITED',
       createdAt: '2026-01-01T10:00:00Z',
     ),
   ],
@@ -121,6 +121,9 @@ PartnerWalletState get _demoWallet => const PartnerWalletState(
   commissionBps: {'driver': 1000},
   lowBalance: false,
   acceptBlocked: false,
+  welcomeBonusPoints: 0,
+  welcomeBonusSeen: true,
+  payoutAccount: null,
 );
 
 List<Override> get _walletOverrides => [

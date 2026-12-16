@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,6 +10,8 @@ import 'di/providers.dart';
 import 'router/app_router.dart';
 import 'theme/ora_colors.dart';
 import 'theme/ora_theme.dart';
+import '../../features/auth/presentation/view_models/auth_view_state.dart';
+import '../../core/notifications/chat_inbox_watcher.dart';
 import '../features/marketplace/data/listing_image_cache.dart';
 
 class OraApp extends ConsumerStatefulWidget {
@@ -20,6 +23,7 @@ class OraApp extends ConsumerStatefulWidget {
 
 class _OraAppState extends ConsumerState<OraApp> with WidgetsBindingObserver {
   var _dispatchFcmStarted = false;
+  final _chatInboxWatcher = ChatInboxWatcher();
 
   @override
   void initState() {
@@ -29,6 +33,7 @@ class _OraAppState extends ConsumerState<OraApp> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _chatInboxWatcher.stop();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -54,6 +59,18 @@ class _OraAppState extends ConsumerState<OraApp> with WidgetsBindingObserver {
         );
       });
     }
+
+    // Chat inbox watcher — follows the session; RTDB nudges raise a local
+    // notification the moment another party messages you.
+    ref.listen(authStateNotifierProvider, (_, status) {
+      if (status == AuthStatus.authenticated ||
+          status == AuthStatus.authenticatedReady) {
+        final uid = FirebaseAuth.instance.currentUser?.uid;
+        if (uid != null && uid.isNotEmpty) _chatInboxWatcher.start(uid);
+      } else {
+        _chatInboxWatcher.stop();
+      }
+    });
 
     return MaterialApp.router(
       title: 'ORA',

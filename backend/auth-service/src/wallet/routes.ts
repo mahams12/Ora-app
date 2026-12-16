@@ -4,11 +4,13 @@ import type { AuthedRequest } from '../middleware/auth';
 import { sendApiError, logSafe } from '../http/errors';
 import { getRequestId } from '../http/request_id';
 import {
+  ackWelcomeBonus,
   createTopup,
   getWallet,
   listLedger,
   listTopups,
   resolveTopup,
+  setPayoutAccount,
 } from './wallet';
 import { WalletError } from './types';
 
@@ -84,7 +86,11 @@ export function createWalletRouter(db: Firestore): Router {
           commissionBps: wallet.config.commissionBps,
           lowBalanceWarnMinor: wallet.config.lowBalanceWarnMinor,
           rentalListingFeePoints: wallet.config.rentalListingFeePoints,
+          serviceListingFeePoints: wallet.config.serviceListingFeePoints,
+          welcomeBonusPoints: wallet.config.welcomeBonusPoints,
         },
+        rewards: { welcomeBonus: wallet.welcomeBonus },
+        payoutAccount: wallet.payoutAccount,
       });
     } catch (err) {
       handleError(req, res, 'wallet_get', err, 'Failed to load wallet.');
@@ -139,6 +145,39 @@ export function createWalletRouter(db: Firestore): Router {
       res.status(201).json({ topup });
     } catch (err) {
       handleError(req, res, 'wallet_topup', err, 'Failed to create top-up.');
+    }
+  });
+
+  /** Marks the welcome bonus popup as seen — idempotent. */
+  router.post('/rewards/ack', async (req: AuthedRequest, res) => {
+    if (!requireCaller(req, res)) return;
+    try {
+      await ackWelcomeBonus(db, req.caller, new Date());
+      res.status(200).json({ ok: true });
+    } catch (err) {
+      handleError(req, res, 'wallet_rewards_ack', err, 'Failed to ack reward.');
+    }
+  });
+
+  /** Saves the partner's payout bank/wallet account. */
+  router.patch('/payout-account', async (req: AuthedRequest, res) => {
+    if (!requireCaller(req, res)) return;
+    try {
+      const payoutAccount = await setPayoutAccount(
+        db,
+        req.caller,
+        req.body,
+        new Date(),
+      );
+      res.status(200).json({ payoutAccount });
+    } catch (err) {
+      handleError(
+        req,
+        res,
+        'wallet_payout_account',
+        err,
+        'Failed to save payout account.',
+      );
     }
   });
 

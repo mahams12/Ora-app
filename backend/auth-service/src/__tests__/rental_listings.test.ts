@@ -674,7 +674,7 @@ describe('rental listings — vendor lifecycle', () => {
     seedUser(db, UID);
     seedVendor(db);
     const app = appFor(db);
-    const bigThumb = `data:image/jpeg;base64,${'A'.repeat(50 * 1024)}`;
+    const bigThumb = `data:image/jpeg;base64,${'A'.repeat(160 * 1024)}`;
     const res = await request(app)
       .post('/v1/marketplace/rental/listings')
       .set(AUTH)

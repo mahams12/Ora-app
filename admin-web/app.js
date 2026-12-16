@@ -1,4 +1,4 @@
-/* ORA Admin — static UI matching approved design mocks. Demo data only. */
+/* ORA Admin — static UI matching approved design mocks. All data is live from the admin API. */
 
 const I = {
   eye: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
@@ -125,7 +125,6 @@ function statCard(icon, iconClass, label, value, delta) {
     <div class="icon-wrap ${iconClass}">${icon}</div>
     <div class="stat-body"><div class="stat-label">${label}</div><div class="stat-value">${value}</div>
     ${delta ? `<div class="stat-delta up">↑ ${delta}</div>` : ''}</div>
-    ${I.chevR.replace('width="2.4"', 'width="2"').replace('<svg', '<svg class="chev-right"')}
   </div>`;
 }
 
@@ -146,12 +145,20 @@ const NAV = [
 function shell(pageTitle, subtitle, activeId, bodyHtml) {
   const op = window.OraApi?.operator?.() || null;
   const opName = op?.displayName || op?.email || 'Admin';
-  const opRole = (op?.role || 'operator').replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+  const opRole = op && ROLES_META
+    ? roleDisplay(op)
+    : (op?.role || 'operator').replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+  // Sidebar mirrors effective page access — a page only appears when the
+  // operator's grant set covers every permission its endpoints require.
+  // Settings stays visible for everyone (it holds self-service Security).
+  const opPerms = new Set(op?.permissions || []);
+  const navItems = NAV.filter(n =>
+    n.id === 'settings' || (PAGE_BUNDLE[n.id] || []).every(p => opPerms.has(p)));
   document.getElementById('app').innerHTML = `
     <aside class="sidebar">
       <div class="brand"><img class="brand-logo" src="assets/ora-logo.png?v=4" alt="ORA"><span class="brand-sub">Admin</span></div>
       <nav class="nav">
-        ${NAV.map(n => `<button class="nav-item ${n.id === activeId ? 'active' : ''}" data-nav="${n.id}">${n.icon}<span>${n.label}</span></button>`).join('')}
+        ${navItems.map(n => `<button class="nav-item ${n.id === activeId ? 'active' : ''}" data-nav="${n.id}">${n.icon}<span>${n.label}</span></button>`).join('')}
       </nav>
       <button class="nav-item logout-item" data-nav="logout">${I.login}<span>Logout</span></button>
       <div class="sidebar-art"><img src="assets/sidebar-art.png?v=4" alt=""></div>
@@ -168,6 +175,7 @@ function shell(pageTitle, subtitle, activeId, bodyHtml) {
     </main>`;
   window.scrollTo(0, 0);
   refreshNotifBadge();
+  startNotifPolling();
 }
 
 /* ---------- ADMIN NOTIFICATIONS ---------- */
@@ -201,6 +209,21 @@ async function refreshNotifBadge() {
       badge.style.display = n > 0 ? '' : 'none';
     }
   } catch { /* badge stays stale — never block the shell */ }
+}
+
+// Poll the badge every 30s so new reviews/registrations surface without a
+// page action. Self-clears when the session ends (logout / expired token).
+let notifPollTimer = null;
+function startNotifPolling() {
+  if (notifPollTimer) return;
+  notifPollTimer = setInterval(() => {
+    if (!OraApi.hasSession()) {
+      clearInterval(notifPollTimer);
+      notifPollTimer = null;
+      return;
+    }
+    refreshNotifBadge();
+  }, 30000);
 }
 
 async function toggleNotifPanel() {
@@ -352,7 +375,37 @@ function vDashboard(data, fin, rep, days = 30) {
 }
 
 const DRIVER_TABS = [['all', 'All Drivers'], ['pending', 'Pending Review'], ['approved', 'Approved'], ['rejected', 'Rejected'], ['suspended', 'Suspended']];
-const DRIVER_CATEGORIES = ['zip', 'trio', 'easy', 'breeze', 'premium', 'executive'];
+const DRIVER_CATEGORIES = [
+  ['zip', 'Bike'],
+  ['trio', 'Rickshaw'],
+  ['easy', 'Mini'],
+  ['breeze', 'AC'],
+  ['premium', 'Premium'],
+  ['executive', 'Business class'],
+];
+const LOGISTICS_CATEGORIES = [
+  ['bikes', 'Bikes & Two-Wheelers'],
+  ['three_wheeler', 'Three-Wheeler'],
+  ['pickups', 'Pickups & Light Commercial'],
+  ['vans', 'Vans & Mini Trucks'],
+  ['trucks', 'Medium & Heavy Trucks'],
+  ['trailers', 'Trailers & Container Transport'],
+  ['specialized', 'Specialized Vehicles & Machinery'],
+  ['freight', 'Air Rail & Sea Freight'],
+];
+function driverCategoryOptions(role, selected) {
+  const opt = (v, l) => `<option value="${v}" ${selected === v ? 'selected' : ''}>${l}</option>`;
+  let out = opt('', 'Any category');
+  if (role === 'driver') {
+    out += DRIVER_CATEGORIES.map(([v, l]) => opt(v, l)).join('');
+  } else if (role === 'logistics') {
+    out += LOGISTICS_CATEGORIES.map(([v, l]) => opt(v, l)).join('');
+  } else {
+    out += `<optgroup label="Ride categories">${DRIVER_CATEGORIES.map(([v, l]) => opt(v, l)).join('')}</optgroup>`;
+    out += `<optgroup label="Logistics tiles">${LOGISTICS_CATEGORIES.map(([v, l]) => opt(v, l)).join('')}</optgroup>`;
+  }
+  return out;
+}
 const DRIVER_STATUS_PILL = {
   pending: ['pending', 'Pending Review'],
   under_review: ['pending', 'Under Review'],
@@ -382,26 +435,36 @@ function vDrivers(data) {
   const search = `
     <form class="search-row" id="driver-search">
       <div class="search-box">${I.search}<input id="driver-q" placeholder="Search driver by name or ID..." value="${esc(data.q || '')}"></div>
-      <select id="driver-avail" class="filter-btn" style="padding:10px 12px;min-width:140px">
-        <option value="">Any availability</option>
-        <option value="online" ${data.avail === 'online' ? 'selected' : ''}>Online</option>
-        <option value="offline" ${data.avail === 'offline' ? 'selected' : ''}>Offline</option>
+      <select id="driver-role" class="filter-btn" style="padding:10px 12px;min-width:150px">
+        <option value="">All types</option>
+        <option value="driver" ${data.role === 'driver' ? 'selected' : ''}>Ride Drivers</option>
+        <option value="logistics" ${data.role === 'logistics' ? 'selected' : ''}>Logistics Partners</option>
       </select>
-      <select id="driver-cat" class="filter-btn" style="padding:10px 12px;min-width:130px">
-        <option value="">Any category</option>
-        ${DRIVER_CATEGORIES.map(c => `<option value="${c}" ${data.cat === c ? 'selected' : ''}>${c}</option>`).join('')}
+      <select id="driver-cat" class="filter-btn" style="padding:10px 12px;min-width:170px">
+        ${driverCategoryOptions(data.role || '', data.cat || '')}
       </select>
-      <input id="driver-city" class="filter-btn" style="padding:10px 12px;min-width:110px" placeholder="City" value="${esc(data.city || '')}">
     </form>`;
 
   const rows = data.drivers.map(d => {
     const ini = (d.fullName || '?').trim()[0]?.toUpperCase() || '?';
-    return `<tr data-review="${esc(d.driverId)}" style="cursor:pointer">
-      <td><div class="user-cell"><div class="avatar-fallback" style="background:linear-gradient(135deg,#fb8c3c,#f97316);width:34px;height:34px;font-size:12px">${esc(ini)}</div><div><div class="cell-name">${esc(d.fullName)}</div><div class="cell-id">${esc(d.driverId.slice(0, 12))}…</div></div></div></td>
+    const isLog = d.role === 'logistics';
+    const reviewAttr = isLog ? `data-vvendor="${esc(d.vendorId)}"` : `data-review="${esc(d.driverId)}"`;
+    const MOVE_CLASS_TILES = {
+      move_loader: 'Bikes & Three-Wheeler',
+      move_pickup: 'Pickups & Light Commercial',
+      move_van: 'Vans & Mini Trucks',
+      move_truck: 'Trucks, Trailers, Specialized & Freight',
+    };
+    const catLabel = isLog
+      ? (MOVE_CLASS_TILES[d.category] || d.category)
+      : d.category;
+    return `<tr ${reviewAttr} style="cursor:pointer">
+      <td><div class="user-cell"><div class="avatar-fallback" style="background:linear-gradient(135deg,#fb8c3c,#f97316);width:34px;height:34px;font-size:12px">${esc(ini)}</div><div><div class="cell-name">${esc(d.fullName)}</div><div class="cell-id">${esc((isLog ? d.vendorId : d.driverId).slice(0, 12))}…</div></div></div></td>
+      <td><span class="type-cell">${isLog ? I.truck : I.car}${isLog ? 'Logistics' : 'Ride'}${catLabel ? ` <span class="muted" style="font-size:11px">· ${esc(catLabel)}</span>` : ''}</span></td>
       <td class="muted">${esc(d.phone || '—')}</td>
       <td class="muted">${d.submittedAt ? timeAgo(d.submittedAt) : '—'}</td>
       <td>${driverPill(d.status)}</td>
-      <td><button class="btn btn-review" data-review="${esc(d.driverId)}">Review ${I.chevR.replace('<svg', '<svg style="width:12px;height:12px"')}</button></td>
+      <td><button class="btn btn-review" ${reviewAttr}>Review ${I.chevR.replace('<svg', '<svg style="width:12px;height:12px"')}</button></td>
     </tr>`;
   }).join('');
 
@@ -410,7 +473,7 @@ function vDrivers(data) {
       ${data.drivers.length === 0
         ? emptyBlock(data.filter === 'pending' ? 'No pending reviews' : 'No drivers found', data.filter === 'pending' ? 'Driver applications awaiting review will appear here.' : 'Try a different filter or search.')
         : `<table>
-        <thead><tr><th>Driver</th><th>Phone</th><th>Submitted</th><th>Status</th><th>Action</th></tr></thead>
+        <thead><tr><th>Driver</th><th>Type</th><th>Phone</th><th>Submitted</th><th>Status</th><th>Action</th></tr></thead>
         <tbody>${rows}</tbody>
       </table>`}
     </div>`;
@@ -450,13 +513,10 @@ function vDriverReview(id, d) {
 
   const vehicle = `
     <div class="card section-card"><h4>Vehicle Details</h4>
-      <div class="vehicle-grid">
-        <svg class="vehicle-img" viewBox="0 0 130 74" preserveAspectRatio="xMidYMid slice">
-          <rect width="130" height="74" fill="#eee4d9"/>
-          <path d="M18 52c5-11 12-17 24-19l34-7c10-2 18 2 23 11l6 12 12 2c5 1 8 4 8 9v3H14v-4c0-3 2-6 4-7z" fill="#fff"/>
-          <circle cx="42" cy="61" r="8" fill="#3a2c22"/><circle cx="42" cy="61" r="3.5" fill="#94837a"/>
-          <circle cx="94" cy="61" r="8" fill="#3a2c22"/><circle cx="94" cy="61" r="3.5" fill="#94837a"/>
-        </svg>
+      <div class="vehicle-grid"${d.vehiclePhotoUrl ? '' : ' style="grid-template-columns:1fr"'}>
+        ${d.vehiclePhotoUrl
+          ? `<img src="${esc(d.vehiclePhotoUrl)}" alt="Vehicle photo" style="width:130px;max-height:96px;object-fit:contain;border-radius:10px;display:block">`
+          : ''}
         <div class="vehicle-fields">
           <div class="vf"><div class="vfl">Make & Model</div><div class="vfv">${esc([v.make, v.model].filter(Boolean).join(' ') || '—')}</div></div>
           <div class="vf"><div class="vfl">Model Year</div><div class="vfv">${esc(v.year ?? '—')}</div></div>
@@ -490,15 +550,7 @@ function vDriverReview(id, d) {
 
   const extras = `
     <div class="card section-card"><h4>Ride History</h4><div id="driver-rides"><div class="muted" style="padding:14px">Loading…</div></div></div>
-    <div class="card section-card"><h4>Ratings Received</h4><div id="driver-ratings"><div class="muted" style="padding:14px">Loading…</div></div></div>
-    <div class="card section-card"><h4>Internal Notes</h4>
-      ${(d.notes || []).length === 0 ? '<div class="muted" style="padding:10px 0">No notes yet.</div>' : ''}
-      ${(d.notes || []).map(n => `<div class="note-box" style="margin-bottom:8px"><div class="note-head"><div class="nh-left">${I.note} ${esc((n.createdBy || '').slice(0, 8))}…</div><div class="nh-time">${n.createdAt ? timeAgo(n.createdAt) : ''}</div></div><div class="note-text">${esc(n.body)}</div></div>`).join('')}
-      <form id="driver-note-form" data-did="${esc(id)}" style="margin-top:10px;display:flex;gap:8px">
-        <input id="driver-note-text" placeholder="Add an internal note…" maxlength="2000" required style="flex:1;font:inherit;font-size:13px;padding:9px 12px;border:1.5px solid #f0dcc8;border-radius:10px;background:#fffdf9">
-        <button class="btn btn-primary" type="submit">Add Note</button>
-      </form>
-    </div>`;
+    <div class="card section-card"><h4>Ratings Received</h4><div id="driver-ratings"><div class="muted" style="padding:14px">Loading…</div></div></div>`;
 
   let actions = '';
   if (d.status === 'pending' || d.status === 'under_review' || d.status === 'info_requested') {
@@ -674,13 +726,13 @@ function vVendors(data) {
         <option value="">Any kind</option>
         ${VENDOR_KINDS.map(k => `<option value="${k}" ${data.kind === k ? 'selected' : ''}>${kindLabel(k)}</option>`).join('')}
       </select>
-      <input id="vendor-city" class="filter-btn" style="padding:10px 12px;min-width:110px" placeholder="City" value="${esc(data.city || '')}">
     </form>`;
 
   const rows = data.vendors.map(v => {
-    const ini = (v.displayName || '?').trim()[0]?.toUpperCase() || '?';
+    const name = (v.displayName && v.displayName !== '—' ? v.displayName : v.businessName) || '—';
+    const ini = (name || '?').trim()[0]?.toUpperCase() || '?';
     return `<tr data-vvendor="${esc(v.vendorId)}" style="cursor:pointer">
-      <td><div class="user-cell"><div class="avatar-fallback" style="background:linear-gradient(135deg,#fb8c3c,#f97316);width:34px;height:34px;font-size:12px">${esc(ini)}</div><div><div class="cell-name">${esc(v.displayName)}</div><div class="cell-id">${esc(v.vendorId.slice(0, 16))}…</div></div></div></td>
+      <td><div class="user-cell"><div class="avatar-fallback" style="background:linear-gradient(135deg,#fb8c3c,#f97316);width:34px;height:34px;font-size:12px">${esc(ini)}</div><div><div class="cell-name">${esc(name)}</div><div class="cell-id">${esc(v.vendorId.slice(0, 16))}…</div></div></div></td>
       <td class="muted">${esc(kindLabel(v.kind))}</td>
       <td class="muted">${esc(v.city || '—')}</td>
       <td class="muted">${v.submittedAt ? timeAgo(v.submittedAt) : '—'}</td>
@@ -770,10 +822,17 @@ function vVendorDetail(id, d) {
       </div>
     </div>` : '';
 
-  const docLabels = { cnicFront: 'CNIC Front', cnicBack: 'CNIC Back', servicePhoto: 'Service Photo', businessLicense: 'Business License', ownershipDocument: 'Ownership Document', propertyPhoto: 'Property Photo', hostPhoto: 'Host Photo' };
+  const docLabels = { cnicFront: 'CNIC Front', cnicBack: 'CNIC Back', servicePhoto: 'Service Photo', businessLicense: 'Business License', ownershipDocument: 'Ownership Document', propertyPhoto: 'Property Photo', hostPhoto: 'Host Photo', registrationCertificate: 'Registration Certificate', cnicPhoto: 'CNIC Photo', businessDocument: 'Business Document', vehiclePhoto: 'Vehicle Photo' };
   const docKeys = Object.keys(docLabels).filter(k => d.documents && d.documents[k]);
-  const docsHtml = docKeys.length
+  const extraPhotos = Array.isArray(d.documents?.propertyPhotos)
+    ? d.documents.propertyPhotos.filter(v => typeof v === 'string' && v.startsWith('data:image'))
+    : [];
+  const docsHtml = (docKeys.length || extraPhotos.length)
     ? `<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px">
+        ${extraPhotos.map((val, i) => `<div style="text-align:center">
+          <img src="${val}" alt="Property photo ${i + 1}" data-docimg="propertyPhotos${i}" style="width:150px;height:100px;object-fit:cover;border-radius:10px;border:1.5px solid #f0dcc8;cursor:zoom-in">
+          <div class="muted" style="font-size:11px;margin-top:4px">Property Photo ${extraPhotos.length > 1 ? i + 1 : ''}</div>
+        </div>`).join('')}
         ${docKeys.map(k => {
           const val = d.documents[k];
           const isImage = typeof val === 'string' && val.startsWith('data:image');
@@ -901,6 +960,36 @@ function fareText(amount, currency) {
   if (amount == null) return '—';
   return `${esc(currency || 'Rs')} ${fmtNum(amount)}`;
 }
+function serviceTypeLabel(t) {
+  return { ride: 'Ride', intercity: 'Intercity', move: 'Cargo / Move', courier: 'Courier', buy_deliver: 'Buy & Deliver' }[t] || t || '—';
+}
+
+/* ---------- BOOKING RECORD EXPORT (PDF) ---------- */
+const RIDE_SEL = new Set();
+const LOG_SEL = new Set();
+async function exportRidesPdf(ids) {
+  const list = [...ids].filter(Boolean);
+  if (!list.length) return;
+  const qs = list.map(encodeURIComponent).join(',');
+  const blob = await OraApi.apiFetchBlob(`/v1/admin/rides/export?ids=${qs}`);
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `ora-bookings-${new Date().toISOString().slice(0, 10)}.pdf`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+function exportBar(sel, exportId) {
+  return `<button class="btn btn-ghost" id="${exportId}" ${sel.size ? '' : 'disabled'} style="font-size:12px;padding:8px 14px;display:inline-flex;align-items:center;gap:6px">${I.download} Export selected${sel.size ? ` (${sel.size})` : ''}</button>`;
+}
+function rideCheckCell(id, sel, attr = 'data-ride-check') {
+  return `<td style="width:30px" data-nodetail><input type="checkbox" ${attr}="${esc(id)}" ${sel.has(id) ? 'checked' : ''}></td>`;
+}
+function rideExportCell(id) {
+  return `<td style="width:34px" data-nodetail><button class="icon-btn" data-ride-export="${esc(id)}" title="Download PDF record" style="border:none;background:none;cursor:pointer;color:#c2600e">${I.download}</button></td>`;
+}
 
 function vRides(data) {
   const s = data.stats;
@@ -920,22 +1009,25 @@ function vRides(data) {
 
   const rows = data.items.map(r => `
     <tr data-rview="${esc(r.rideId)}" style="cursor:pointer">
+      ${rideCheckCell(r.rideId, RIDE_SEL)}
       <td><b title="${esc(r.rideId)}">${esc(r.rideId.slice(0, 8))}…</b></td>
       <td><span class="cell-name" style="font-size:12.5px">${esc(r.passenger)}</span></td>
       <td>${r.driver ? `<span class="cell-name" style="font-size:12.5px">${esc(r.driver)}</span>` : '<span class="muted">—</span>'}</td>
-      <td class="muted">${esc(r.serviceType)}${r.category ? ' · ' + esc(r.category) : ''}</td>
+      <td class="muted">${esc(serviceTypeLabel(r.serviceType))}${r.category ? ' · ' + esc(r.category) : ''}</td>
+      <td class="muted" style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(r.pickupAddress || '')} → ${esc(r.destinationAddress || '')}">${esc(r.pickupAddress || '—')} → ${esc(r.destinationAddress || '—')}</td>
       <td><b>${fareText(r.fareAmount, r.fareCurrency)}</b></td>
       <td>${ridePill(r.bucket, r.state)}</td>
+      ${rideExportCell(r.rideId)}
       <td style="color:#cbb8a5">${chev()}</td>
     </tr>`).join('');
 
   const table = `
     <div>
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;gap:10px;flex-wrap:wrap">${tabs}</div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;gap:10px;flex-wrap:wrap">${tabs}${exportBar(RIDE_SEL, 'rides-export-sel')}</div>
       ${search}
       <div class="card">
         ${data.items.length ? `<table>
-          <thead><tr><th>Ride ID</th><th>User</th><th>Driver</th><th>Type</th><th>Fare</th><th>Status</th><th></th></tr></thead>
+          <thead><tr><th><input type="checkbox" id="rides-check-all" title="Select all"></th><th>Ride ID</th><th>User</th><th>Driver</th><th>Type</th><th>Route</th><th>Fare</th><th>Status</th><th></th><th></th></tr></thead>
           <tbody>${rows}</tbody>
         </table>` : emptyBlock('No rides found', 'Try a different filter or search.')}
       </div>
@@ -944,7 +1036,7 @@ function vRides(data) {
   shell('<h1>Rides</h1><p>Monitor and manage all ride requests</p>', '', 'rides',
     heroPhoto('hero-rides.png') +
     stats +
-    `<div class="list-detail">${table}<div class="card detail-panel" id="ride-detail"><div class="muted" style="padding:20px;text-align:center">Select a ride to view details</div></div></div>`);
+    table);
 }
 
 function rideDetailPanel(d) {
@@ -952,7 +1044,7 @@ function rideDetailPanel(d) {
     ? `<div class="dp-line dp-pair"><span style="display:flex;align-items:center;gap:11px">${icon}<span class="lbl" style="width:auto">${label}</span></span><span class="pair-person"><b>${esc(p.name)}</b><span class="cell-id">${esc(p.uid.slice(0, 10))}…</span></span></div>`
     : `<div class="dp-line dp-pair"><span style="display:flex;align-items:center;gap:11px">${icon}<span class="lbl" style="width:auto">${label}</span></span><span class="muted">Unassigned</span></div>`;
   return `
-    <button class="dp-close" data-nav-hide="dp">${I.x}</button>
+    <button class="dp-close" data-modal-close>${I.x}</button>
     <div class="act-title" style="font-size:16px;margin-bottom:8px">Ride ${esc(d.rideId.slice(0, 8))}…</div>
     ${ridePill(d.bucket, d.state)}
     ${d.adminIntervention ? '<div class="cell-id" style="margin-top:6px">Admin intervention recorded</div>' : ''}
@@ -964,94 +1056,129 @@ function rideDetailPanel(d) {
     <div class="dp-lines">
       ${person(d.passenger, 'User', I.user)}
       ${person(d.driver, 'Driver', I.car)}
-      <div class="dp-line">${I.car}<span class="lbl">Type</span><span>${esc(d.serviceType)}${d.category ? ' · ' + esc(d.category) : ''}</span></div>
+      <div class="dp-line">${I.car}<span class="lbl">Type</span><span>${esc(serviceTypeLabel(d.serviceType))}${d.category ? ' · ' + esc(d.category) : ''}</span></div>
       <div class="dp-line">${I.tag}<span class="lbl">Fare</span><span><b>${fareText(d.fareAmount, d.fareCurrency)}</b>${d.paymentMethod ? ' · ' + esc(d.paymentMethod) : ''}</span></div>
-      <div class="dp-line">${I.cal}<span class="lbl">Requested</span><span>${d.createdAt ? timeAgo(d.createdAt) : '—'}</span></div>
-      <div class="dp-line">${I.pin}<span class="lbl">Distance</span><span>${d.distanceKm != null ? esc(String(d.distanceKm.toFixed(1))) + ' km' : '—'}</span></div>
-      ${d.cancelledBy ? `<div class="dp-line">${I.x}<span>Cancelled by: ${esc(d.cancelledBy)}${d.cancellationReason ? ' — ' + esc(d.cancellationReason) : ''}</span></div>` : ''}
+      <div class="dp-line">${I.pin}<span class="lbl">Distance</span><span>${d.distanceKm != null ? esc(String(d.distanceKm.toFixed(1))) + ' km' : '—'}${d.estimatedDurationMin != null ? ' · ~' + esc(String(d.estimatedDurationMin)) + ' min' : ''}</span></div>
+      ${d.cancelledBy ? `<div class="dp-line">${I.x}<span>Cancelled by: ${esc(d.cancelledBy)}${d.cancellationReason ? ' — ' + esc(d.cancellationReason) : ''}${d.cancellationFeeMinor != null ? ' · fee ' + fareText(d.cancellationFeeMinor / 100, d.fareCurrency) : ''}</span></div>` : ''}
       <div class="dp-line">${I.pin}<span class="lbl">City</span><span>${esc(d.city || '—')}</span></div>
       ${(d.offers || []).length ? `<div class="dp-line">${I.layers}<span class="lbl">Offers</span><span>${d.offers.length} (${esc([...new Set(d.offers.map(o => o.status))].join(', '))})</span></div>` : ''}
       ${(d.dispatchWaves || []).length ? `<div class="dp-line">${I.activity}<span class="lbl">Dispatch</span><span>${d.dispatchWaves.length} wave(s), ${d.dispatchWaves.reduce((s, w) => s + (w.driverCount || 0), 0)} drivers</span></div>` : ''}
       ${(d.disputes || []).length ? `<div class="dp-line">${I.ban}<span class="lbl">Disputes</span><span>${d.disputes.map(x => esc(x.status || '?')).join(', ')}</span></div>` : ''}
     </div>
+    <div class="act-title" style="margin:14px 0 8px">Lifecycle</div>
+    ${[
+      ['Requested', d.createdAt],
+      ['Driver assigned', d.assignedAt],
+      ['Driver reached pickup', d.arrivedAt],
+      ['Trip started', d.startedAt],
+      ['Completed', d.completedAt],
+      ['Cancelled', d.cancelledAt],
+      ['Closed', d.closedAt],
+    ].map(([label, at]) => `
+      <div class="p-line" style="font-size:12px;${at ? '' : 'opacity:.45'}">${I.clock}<span><b style="font-weight:600">${label}</b> · ${at ? timeAgo(at) : '—'}</span></div>`).join('')}
     ${(d.events || []).length ? `
-      <div class="act-title" style="margin:14px 0 8px">Timeline</div>
+      <div class="act-title" style="margin:14px 0 8px">Event Log</div>
       ${d.events.map(e => `<div class="p-line" style="font-size:12px">${I.clock}<span>${esc(e.eventType || '?')} · ${e.occurredAt ? timeAgo(e.occurredAt) : '—'}</span></div>`).join('')}` : ''}
     <div class="dp-actions">
-      ${d.cancellable ? `<button class="btn btn-outline-danger" data-ride-cancel="${esc(d.rideId)}">${I.x} Cancel Ride</button>` : ''}
+      <button class="btn btn-ghost" data-ride-export="${esc(d.rideId)}" style="font-size:12px">${I.download} Download PDF record</button>
     </div>`;
 }
 
 /* ---------- LOGISTICS ---------- */
-const BOOKINGS = [
-  { id: '#LG56231', type: 'Parcel', user: { name: 'Ali Raza', avatar: 12 }, courier: { name: 'Bilal Ahmed', avatar: 53 }, fare: 'Rs 320', status: 'in-transit', pickup: 'Gulberg III, Lahore', drop: 'DHA Phase 6, Lahore', btype: 'Parcel (Same Day)', booked: 'Today, 10:24 AM', eta: 'Today, 02:30 PM' },
-  { id: '#LG56230', type: 'Cargo', user: { name: 'Sara Khan', avatar: 20 }, courier: { name: 'Asad Khan', avatar: 33 }, fare: 'Rs 2,800', status: 'delivered', pickup: 'Model Town, Lahore', drop: 'Faisalabad', btype: 'Cargo (Next Day)', booked: 'Yesterday, 05:15 PM', eta: 'Today, 09:00 AM' },
-  { id: '#LG56229', type: 'Parcel', user: { name: 'Hamza Tariq', avatar: 59 }, courier: { name: 'Usman Ali', avatar: 11 }, fare: 'Rs 450', status: 'pending', pickup: 'F-11, Islamabad', drop: 'Blue Area, Islamabad', btype: 'Parcel (Same Day)', booked: 'Today, 11:02 AM', eta: 'Today, 04:00 PM' },
-  { id: '#LG56228', type: 'Cargo', user: { name: 'Aiman Ali', avatar: 47 }, courier: null, fare: 'Rs 5,200', status: 'cancelled', pickup: 'Cantt, Lahore', drop: 'Multan', btype: 'Cargo (2-Day)', booked: 'Yesterday, 01:40 PM', eta: '—' },
-  { id: '#LG56227', type: 'Parcel', user: { name: 'Fatima Noor', avatar: 45 }, courier: { name: 'Bilal Ahmed', avatar: 53 }, fare: 'Rs 280', status: 'delivered', pickup: 'Gulberg III, Lahore', drop: 'DHA Phase 6, Lahore', btype: 'Parcel (Same Day)', booked: 'Yesterday, 10:05 AM', eta: 'Yesterday, 02:10 PM' },
+/* Service types that make up "logistics": Ora Move (cargo) + courier/
+   buy & deliver (parcel). All pricing/dispatch lives in the rides store. */
+const LOGISTICS_SERVICE_TYPES = 'move,courier,buy_deliver';
+const LOG_TABS = [
+  ['all', 'All Bookings'],
+  ['cargo', 'Cargo'],
+  ['parcel', 'Parcel'],
+  ['in_transit', 'In Transit'],
+  ['delivered', 'Delivered'],
+  ['cancelled', 'Cancelled'],
 ];
+let LOG_TAB = 'all';
+let LOG_QUERY = '';
+let LOG_DATA = null;
 
-function vLogistics() {
+function logTypeLabel(r) {
+  return r.serviceType === 'move' ? 'Cargo' : 'Parcel';
+}
+function logCategoryLabel(cat) {
+  if (!cat) return '';
+  const known = (typeof LOGISTICS_TILES !== 'undefined' ? LOGISTICS_TILES : [])
+    .concat(typeof RIDE_TILES !== 'undefined' ? RIDE_TILES : [])
+    .find(t => t.id === cat);
+  return known ? known.name : String(cat).replace(/_/g, ' ');
+}
+function logTabFilter(r, tab) {
+  if (tab === 'cargo') return r.serviceType === 'move';
+  if (tab === 'parcel') return r.serviceType === 'courier' || r.serviceType === 'buy_deliver';
+  if (tab === 'in_transit') return r.bucket === 'in_progress' || r.bucket === 'searching';
+  if (tab === 'delivered') return r.bucket === 'completed';
+  if (tab === 'cancelled') return r.bucket === 'cancelled';
+  return true;
+}
+
+function vLogistics(data) {
+  LOG_DATA = data;
+  const s = data.stats || {};
   const stats = `<div class="stats">
-    ${statCard(I.package, 'iw-orange', 'Total Bookings', '4,820')}
-    ${statCard(I.check, 'iw-green', 'Delivered', '4,120')}
-    ${statCard(I.clock, 'iw-clock', 'In Transit', '320')}
-    ${statCard(I.x, 'iw-red', 'Cancelled', '260')}
+    ${statCard(I.package, 'iw-orange', 'Total Bookings', fmtNum(s.total ?? 0))}
+    ${statCard(I.check, 'iw-green', 'Delivered', fmtNum(s.completed ?? 0))}
+    ${statCard(I.clock, 'iw-clock', 'In Transit', fmtNum(s.inProgress ?? 0))}
+    ${statCard(I.x, 'iw-red', 'Cancelled', fmtNum(s.cancelled ?? 0))}
   </div>`;
 
-  const detailPanel = b => `
-    <button class="dp-close" data-nav-hide="dp">${I.x}</button>
-    <div class="act-title" style="font-size:16px;margin-bottom:8px">Booking ${esc(b.id)}</div>
-    ${pill(b.status)}
-    <div style="height:14px"></div>
-    <div class="dp-route">
-      <div class="route-pt"><div class="rl">Pickup</div><div class="rv">${esc(b.pickup)}</div></div>
-      <div class="route-pt drop"><div class="rl">Delivery</div><div class="rv">${esc(b.drop)}</div></div>
-    </div>
-    <div class="dp-lines">
-      <div class="dp-line dp-pair"><span style="display:flex;align-items:center;gap:11px">${I.user}<span class="lbl" style="width:auto">Customer</span></span><span class="pair-person">${avatar(b.user)}<b>${esc(b.user.name)}</b></span></div>
-      <div class="dp-line dp-pair"><span style="display:flex;align-items:center;gap:11px">${I.bike}<span class="lbl" style="width:auto">Courier</span></span><span class="pair-person">${b.courier ? `${avatar(b.courier)}<b>${esc(b.courier.name)}</b>` : '<span class="muted">Unassigned</span>'}</span></div>
-      <div class="dp-line">${I.box}<span class="lbl">Type</span><span>${esc(b.btype)}</span></div>
-      <div class="dp-line">${I.tag}<span class="lbl">Fare</span><span><b>${esc(b.fare)}</b></span></div>
-      <div class="dp-line">${I.cal}<span class="lbl">Booked</span><span>${esc(b.booked)}</span></div>
-      <div class="dp-line">${I.clock}<span class="lbl">Est. Delivery</span><span>${esc(b.eta)}</span></div>
-    </div>
-    <div class="dp-actions">
-      <button class="btn btn-outline-danger">${I.x} Cancel Booking</button>
-      <button class="btn btn-primary">Track Delivery ${I.chevR.replace('<svg','<svg style="width:12px;height:12px"')}</button>
-    </div>`;
-  DETAIL = { find: id => BOOKINGS.find(b => b.id === id), build: detailPanel };
+  const items = (data.items || []).filter(r => logTabFilter(r, data.tab));
+
+  const rows = items.map(r => `
+    <tr data-rview="${esc(r.rideId)}" style="cursor:pointer">
+      ${rideCheckCell(r.rideId, LOG_SEL, 'data-log-check')}
+      <td><b title="${esc(r.rideId)}">${esc(r.rideId.slice(0, 8))}…</b></td>
+      <td><span class="type-cell">${r.serviceType === 'move' ? I.truck : I.box}${esc(logTypeLabel(r))}${r.category ? ` <span class="muted" style="font-size:11px">· ${esc(logCategoryLabel(r.category))}</span>` : ''}</span></td>
+      <td><span class="cell-name" style="font-size:12.5px">${esc(r.passenger)}</span></td>
+      <td>${r.driver ? `<span class="cell-name" style="font-size:12.5px">${esc(r.driver)}</span>` : '<span class="muted">—</span>'}</td>
+      <td class="muted" style="max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(r.pickupAddress || '')} → ${esc(r.destinationAddress || '')}">${esc(r.pickupAddress || '—')} → ${esc(r.destinationAddress || '—')}</td>
+      <td><b>${fareText(r.fareAmount, r.fareCurrency)}</b></td>
+      <td>${ridePill(r.bucket, r.state)}</td>
+      ${rideExportCell(r.rideId)}
+      <td style="color:#cbb8a5">${chev()}</td>
+    </tr>`).join('');
 
   const table = `<div>
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;gap:10px;flex-wrap:wrap">
-      <div class="tabs" style="margin-bottom:0">${['All Bookings','Cargo','Parcel','In Transit','Delivered','Cancelled'].map((t,i)=>`<button class="tab ${i===0?'active':''}">${t}</button>`).join('')}</div>
-      <button class="dropdown-btn">${I.cal.replace('<svg','<svg style="width:14px;height:14px"')} This Week ${I.chevD.replace('<svg','<svg style="width:13px;height:13px"')}</button>
+      <div class="tabs" style="margin-bottom:0">${LOG_TABS.map(([v, l]) => `<button class="tab ${data.tab === v ? 'active' : ''}" data-log-tab="${v}">${l}</button>`).join('')}</div>
+      ${exportBar(LOG_SEL, 'log-export-sel')}
     </div>
-    <div class="search-row">
-      <div class="search-box">${I.search}<input placeholder="Search by booking ID, user, driver or tracking no..."></div>
-      <button class="filter-btn">${I.filter}</button>
-    </div>
+    <form class="search-row" id="log-search">
+      <div class="search-box">${I.search}<input id="log-q" placeholder="Search by booking ID, customer or courier ID..." value="${esc(data.q || '')}"></div>
+    </form>
     <div class="card">
-      ${BOOKINGS.length ? `<table>
-        <thead><tr><th>Booking ID</th><th>Type</th><th>User</th><th>Courier</th><th>Fare</th><th>Status</th><th></th></tr></thead>
-        <tbody>
-          ${BOOKINGS.map(x => `<tr data-detail="${esc(x.id)}">
-            <td><b>${esc(x.id)}</b></td>
-            <td><span class="type-cell">${x.type === 'Cargo' ? I.truck : I.box}${esc(x.type)}</span></td>
-            <td><div class="user-cell">${avatar(x.user)}<span class="cell-name" style="font-size:12.5px">${esc(x.user.name)}</span></div></td>
-            <td>${x.courier ? `<div class="user-cell">${avatar(x.courier)}<span class="cell-name" style="font-size:12.5px">${esc(x.courier.name)}</span></div>` : '<span class="muted">—</span>'}</td>
-            <td><b>${esc(x.fare)}</b></td>
-            <td>${pill(x.status, STATUS_LABEL[x.status] || x.status)}</td>
-            <td style="color:#cbb8a5">${chev()}</td>
-          </tr>`).join('')}
-        </tbody>
-      </table>` : emptyBlock('No bookings found')}
+      ${items.length ? `<table>
+        <thead><tr><th><input type="checkbox" id="log-check-all" title="Select all"></th><th>Booking ID</th><th>Type</th><th>User</th><th>Courier</th><th>Route</th><th>Fare</th><th>Status</th><th></th><th></th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>` : emptyBlock('No bookings found', 'Try a different filter or search.')}
     </div>
   </div>`;
 
   shell('<h1>Logistics</h1><p>Manage parcels, cargo and delivery bookings</p>', '', 'logistics',
-    heroPhoto('hero-logistics.png') + stats +
-    `<div class="list-detail">${table}<div class="card detail-panel">${detailPanel(BOOKINGS[0])}</div></div>`);
+    heroPhoto('hero-logistics.png') + stats + table);
+}
+
+async function loadLogistics(tab = LOG_TAB, q = LOG_QUERY) {
+  LOG_TAB = tab;
+  LOG_QUERY = q;
+  LOG_SEL.clear();
+  try {
+    const params = new URLSearchParams();
+    params.set('serviceType', LOGISTICS_SERVICE_TYPES);
+    if (q) params.set('q', q);
+    params.set('limit', '100');
+    const res = await OraApi.apiFetch(`/v1/admin/rides?${params}`);
+    vLogistics({ ...res.data, tab, q });
+  } catch (err) {
+    vError('logistics', err?.message);
+  }
 }
 
 /* ---------- RENTAL ---------- */
@@ -1085,7 +1212,6 @@ function vRentalListings(data) {
   const search = `
     <form class="search-row" id="rental-search">
       <div class="search-box">${I.search}<input id="rental-q" placeholder="Search by title or listing ID..." value="${esc(data.q || '')}"></div>
-      <input id="rental-city" class="filter-btn" style="padding:10px 12px;min-width:110px" placeholder="City" value="${esc(data.city || '')}">
     </form>`;
 
   const rows = data.items.map(l => `
@@ -1301,7 +1427,6 @@ function vRentalBookings(data) {
   const search = `
     <form class="search-row" id="rbooking-search">
       <div class="search-box">${I.search}<input id="rbooking-q" placeholder="Search by listing title or booking ID..." value="${esc(data.q || '')}"></div>
-      <input id="rbooking-city" class="filter-btn" style="padding:10px 12px;min-width:110px" placeholder="City" value="${esc(data.city || '')}">
       <button class="filter-btn" type="button" data-nav="rental">Listings →</button>
     </form>`;
 
@@ -1407,7 +1532,7 @@ function servicePrice(l) {
   return `${esc(l.currency || 'Rs')} ${fmtNum(Math.round((l.priceMinor || 0) / 100))} / ${esc(l.priceUnit || '—')}`;
 }
 
-function vServices(data, catRequests, catalogue, pendingProviders) {
+function vServices(data, catRequests, pendingProviders) {
   DETAIL = null;
   const st = data.stats || {};
   const total = Object.values(st).reduce((a, b) => a + b, 0);
@@ -1434,23 +1559,9 @@ function vServices(data, catRequests, catalogue, pendingProviders) {
 
   const tabs = `<div class="tabs">${SERVICE_TABS.map(([v, l]) => `<button class="tab ${data.filter === v ? 'active' : ''}" data-service-filter="${v}">${l}</button>`).join('')}</div>`;
 
-  const cats = Array.isArray(catalogue) ? catalogue : [];
-  const selCat = cats.find(c => c.id === data.cat);
-  const subcats = selCat?.types || selCat?.subcategories || [];
-  const catSelect = `
-      <select id="service-cat" class="filter-btn" style="padding:10px 12px">
-        <option value="">All categories</option>
-        ${cats.map(c => `<option value="${esc(c.id)}" ${data.cat === c.id ? 'selected' : ''}>${esc(c.name || c.id)}</option>`).join('')}
-      </select>
-      <select id="service-subcat" class="filter-btn" style="padding:10px 12px">
-        <option value="">All subcategories</option>
-        ${subcats.map(t => `<option value="${esc(t.id)}" ${data.subcat === t.id ? 'selected' : ''}>${esc((t.name || t.id).length > 42 ? (t.name || t.id).slice(0, 42) + '…' : (t.name || t.id))}</option>`).join('')}
-      </select>`;
   const search = `
     <form class="search-row" id="service-search">
       <div class="search-box">${I.search}<input id="service-q" placeholder="Search by title or listing ID..." value="${esc(data.q || '')}"></div>
-      ${catSelect}
-      <input id="service-city" class="filter-btn" style="padding:10px 12px;min-width:110px" placeholder="City" value="${esc(data.city || '')}">
     </form>`;
 
   const rows = data.items.map(l => `
@@ -1706,17 +1817,64 @@ function vPricing(data) {
     ${statCard(I.pin, 'iw-orange', 'Cities', fmtNum(cities))}
   </div>`;
 
+  // Full pricing taxonomy — mirrors the customer app's tile grid EXACTLY
+  // (same names, blurbs and images as the marketplace hub). A category
+  // with NO rule cannot be booked at all (estimates fail closed), so the
+  // matrix lists every priced tile for every city, including unconfigured
+  // ones ("No rule" rows). Tile ids ARE the backend `category` values —
+  // whatever vehicle falls in a tile gets that tile's pricing.
+  const IMG = id => `assets/categories/${id}.webp`;
+  const RIDE_TILES = [
+    { cat: 'zip', name: 'Bike', blurb: 'Quick city rides', img: 'bike' },
+    { cat: 'trio', name: 'Rickshaw', blurb: 'Three wheels for everyday journeys', img: 'rickshaw' },
+    { cat: 'easy', name: 'Mini', blurb: 'Compact city travel', img: 'city_rides' },
+    { cat: 'breeze', name: 'AC', blurb: 'Comfortable rides', img: 'ac' },
+    { cat: 'premium', name: 'Premium', blurb: 'A refined ride experience', img: 'premium' },
+    { cat: 'executive', name: 'Business class', blurb: 'Extra room for the ride', img: 'business_class' },
+    { cat: 'courier', name: 'Courier', blurb: 'Send a parcel across the city — covers parcels & Buy / Deliver', img: 'courier' },
+  ];
+  const LOGISTICS_TILES = [
+    { cat: 'bikes', name: 'Bikes & Two-Wheelers', blurb: 'Documents & small parcels', img: 'bikes' },
+    { cat: 'three_wheeler', name: 'Three-Wheeler', blurb: 'Loaders for local goods', img: 'three_wheeler' },
+    { cat: 'pickups', name: 'Pickups & Light Commercial', blurb: 'Furniture, appliances, shop stock', img: 'pickups' },
+    { cat: 'vans', name: 'Vans & Mini Trucks', blurb: 'Covered and temperature-controlled', img: 'vans' },
+    { cat: 'trucks', name: 'Medium & Heavy Trucks', blurb: 'Bulk goods and long hauls', img: 'trucks' },
+    { cat: 'trailers', name: 'Trailers & Container Transport', blurb: 'Containers, port and industrial cargo', img: 'trailers' },
+    { cat: 'specialized', name: 'Specialized Vehicles & Machinery', blurb: 'Construction, towing and special cargo', img: 'specialized' },
+    { cat: 'freight', name: 'Air, Rail & Sea Freight', blurb: 'National and international freight', img: 'freight' },
+  ];
+  const PRICE_GROUPS = [
+    { label: 'Rides', cats: RIDE_TILES.map(t => [t.cat, t.name, t.blurb]) },
+    { label: 'Logistics', cats: LOGISTICS_TILES.map(t => [t.cat, t.name, t.blurb]) },
+  ];
+  const catMeta = {};
+  for (const t of [...RIDE_TILES, ...LOGISTICS_TILES]) catMeta[t.cat] = t;
+  const ruleCities = [...new Set(rules.map(r => r.city))].sort();
+  const ruleAt = (city, cat) =>
+    rules.find(r => r.city === city && r.category === cat);
+
   const detailPanel = r => `
     <button class="dp-close" data-nav-hide="dp">${I.x}</button>
-    <div class="act-title" style="font-size:15px;margin-bottom:10px">Edit Pricing Rule</div>
+    <div class="act-title" style="font-size:15px;margin-bottom:10px">${r._create ? 'New Pricing Rule' : r._missing ? 'Create Pricing Rule' : 'Edit Pricing Rule'}</div>
+    ${r._create ? `<div class="form-grid" style="margin-bottom:4px">
+      <div class="form-row">
+        <div class="form-field"><label>City <span class="req">*</span></label><input name="_city" type="text" required placeholder="lahore" style="width:100%;padding:8px 10px;border:1px solid #eadfd2;border-radius:9px"></div>
+        <div class="form-field"><label>Category <span class="req">*</span></label><select name="_cat" style="width:100%;padding:8px 10px;border:1px solid #eadfd2;border-radius:9px">
+          ${PRICE_GROUPS.map(g => `<optgroup label="${esc(g.label)}">${g.cats.map(c => `<option value="${c[0]}">${esc(c[1])} (${c[0]})</option>`).join('')}</optgroup>`).join('')}
+        </select>
+        </div>
+      </div>
+    </div>` : `
     <div style="display:flex;gap:12px;align-items:center;margin-bottom:8px">
-      <div class="cat-icon">${I.car}</div>
-      <div><div class="cell-name">${esc(r.city)} · ${esc(r.category)}</div><div class="cell-id">${esc(r.ruleId)}</div></div>
+      ${catMeta[r.category]
+        ? `<img src="${IMG(catMeta[r.category].img)}" alt="" style="width:52px;height:52px;border-radius:11px;object-fit:cover;background:#f6eee4">`
+        : `<div class="cat-icon">${I.car}</div>`}
+      <div><div class="cell-name">${esc(catMeta[r.category]?.name || r.category)}${catMeta[r.category] ? ` <span class="cell-id" style="display:inline">· ${esc(r.category)}</span>` : ''}</div><div class="cell-id">${esc(r.city)} — ${esc(r.ruleId)}</div></div>
     </div>
-    ${pill(r.active ? 'active' : 'inactive')}
-    <div class="cell-id" style="margin-top:6px">version ${esc(r.version || '—')}</div>
+    ${r._missing ? '<span class="pill pending">no rule — category cannot be booked yet</span>' : pill(r.active ? 'active' : 'inactive')}
+    ${r._missing ? '' : `<div class="cell-id" style="margin-top:6px">version ${esc(r.version || '—')}</div>`}`}
     <div style="height:14px"></div>
-    <form id="prule-form" data-rule="${esc(r.ruleId)}" data-city="${esc(r.city)}" data-cat="${esc(r.category)}">
+    <form id="prule-form" data-rule="${esc(r.ruleId)}" data-city="${esc(r.city)}" data-cat="${esc(r.category)}" data-create="${r._create ? '1' : ''}">
       <div class="form-grid">
         <div class="form-row">
           <div class="form-field"><label>Base Fare <span class="req">*</span></label><input name="baseFare" type="number" step="any" min="0" value="${r.baseFare ?? ''}"></div>
@@ -1736,57 +1894,129 @@ function vPricing(data) {
       </div>
       <div style="height:14px"></div>
       <div class="dp-actions">
-        ${r.active
+        ${(r._missing || r._create) ? '' : (r.active
           ? `<button type="button" class="btn btn-outline-danger" data-prule-off="${esc(r.city)}/${esc(r.category)}">${I.trash} Deactivate</button>`
-          : `<button type="button" class="btn btn-outline" data-prule-on="${esc(r.city)}/${esc(r.category)}">${I.check} Activate</button>`}
-        <button type="submit" class="btn btn-primary">${I.check} Update Rule</button>
+          : `<button type="button" class="btn btn-outline" data-prule-on="${esc(r.city)}/${esc(r.category)}">${I.check} Activate</button>`)}
+        <button type="submit" class="btn btn-primary">${I.check} ${r._missing || r._create ? 'Create Rule' : 'Update Rule'}</button>
       </div>
     </form>`;
-  DETAIL = { find: id => rules.find(r => r.ruleId === id), build: detailPanel };
+
+  // Category filter — segmented Rides / Logistics control. Only the exact
+  // app tiles exist as pricing keys; nothing outside the taxonomy is shown.
+  const tab = _pricingTab === 'logistics' ? 'logistics' : 'rides';
+  const tabCats = tab === 'rides' ? RIDE_TILES : LOGISTICS_TILES;
+  const segBtn = (id, label) =>
+    `<button type="button" data-ptab="${id}" style="padding:8px 22px;border:0;border-radius:9px;font:inherit;font-size:13px;font-weight:700;cursor:pointer;transition:all .15s;${tab === id ? 'background:#ff6a00;color:#fff;box-shadow:0 2px 8px rgba(255,106,0,.3)' : 'background:transparent;color:#8a7a68'}">${label}</button>`;
+  const segControl = `<div style="display:inline-flex;background:#f6eee4;border-radius:11px;padding:4px;gap:2px">${segBtn('rides', 'Rides')}${segBtn('logistics', 'Logistics')}</div>`;
+
+  // Matrix = every priced tile of the active tab per city (synthetic rows
+  // for tiles with no rule yet — they cannot be booked until created).
+  const matrix = [];
+  for (const city of ruleCities) {
+    for (const t of tabCats) {
+      const live = ruleAt(city, t.cat);
+      matrix.push(live ?? {
+        ruleId: `${city}_${t.cat}`, city, category: t.cat,
+        groupLabel: city, catName: t.name, catBlurb: t.blurb, catImg: t.img,
+        _missing: true, active: false,
+      });
+    }
+  }
+  // Sentinel record for the "+ New Rule" create panel (arbitrary city).
+  matrix.push({ ruleId: '__new__', city: '', category: '', _create: true, groupLabel: null, active: false });
+  DETAIL = { find: id => matrix.find(r => r.ruleId === id), build: detailPanel };
+
+  const tileCell = (img, name, sub, idTxt) =>
+    `<div class="svc-cell"><img src="${IMG(img || idTxt)}" alt="" style="height:52px;width:64px;object-fit:contain"><div><div class="cell-name">${esc(name)}</div><div class="cell-id">${esc(sub)}</div></div></div>`;
+
+  let lastGroup = null;
+  const rows = matrix.filter(x => !x._create).map(x => {
+    const group = x.groupLabel ?? x.city;
+    const head = group !== lastGroup
+      ? `<tr class="grp-head"><td colspan="8" style="padding:14px 12px 6px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#a8957f">${esc(group)} city</td></tr>`
+      : '';
+    lastGroup = group;
+    const meta = catMeta[x.category];
+    const name = x.catName ?? (meta ? meta.name : x.category);
+    const blurb = x.catBlurb ?? (meta ? meta.blurb : x.category);
+    const img = x.catImg ?? (meta ? meta.img : null);
+    return head + `<tr data-detail="${esc(x.ruleId)}" style="cursor:pointer">
+      <td>${img ? tileCell(img, name, blurb, x.category) : `<div class="svc-cell"><div class="cat-icon" style="width:44px;height:44px;border-radius:10px">${I.car}</div><div><div class="cell-name">${esc(name)}</div><div class="cell-id">${esc(blurb)}</div></div></div>`}</td>
+      <td><span class="vtype">${esc(x.category)}</span></td>
+      <td><b>${x._missing ? '—' : esc(x.baseFare ?? '—')}</b></td><td><b>${x._missing ? '—' : esc(x.ratePerKm ?? '—')}</b></td><td><b>${x._missing ? '—' : esc(x.ratePerMin ?? '—')}</b></td>
+      <td class="muted">${x._missing ? '—' : `${esc(x.offerMinRatio ?? '—')}x – ${esc(x.offerMaxRatio ?? '—')}x`}</td>
+      <td>${x._missing ? '<span class="pill" style="background:#f6eee4;color:#a8957f">no rule</span>' : pill(x.active ? 'active' : 'inactive')}</td>
+      <td class="more-dots">⋮</td>
+    </tr>`;
+  }).join('');
 
   const table = `<div>
     <div class="card" style="padding-bottom:8px">
-      <div class="card-head"><div><h3>Ride Pricing Rules</h3><div class="small muted" style="margin-top:4px">Real rules from the pricing engine — changes apply to new fare estimates only</div></div></div>
-      ${rules.length ? `<table>
-        <thead><tr><th>Rule</th><th>Category</th><th>Base Fare</th><th>Per KM</th><th>Per Min</th><th>Offer Range</th><th>Status</th><th></th></tr></thead>
-        <tbody>
-          ${rules.map(x => `<tr data-detail="${esc(x.ruleId)}" style="cursor:pointer">
-            <td><div class="svc-cell"><div class="cat-icon" style="width:34px;height:34px;border-radius:9px">${I.car}</div><div><div class="cell-name">${esc(x.city)} · ${esc(x.category)}</div><div class="cell-id">${esc(x.ruleId)}</div></div></div></td>
-            <td><span class="vtype">${esc(x.category)}</span></td>
-            <td><b>${esc(x.baseFare ?? '—')}</b></td><td><b>${esc(x.ratePerKm ?? '—')}</b></td><td><b>${esc(x.ratePerMin ?? '—')}</b></td>
-            <td class="muted">${esc(x.offerMinRatio ?? '—')}x – ${esc(x.offerMaxRatio ?? '—')}x</td>
-            <td>${pill(x.active ? 'active' : 'inactive')}</td>
-            <td class="more-dots">⋮</td>
-          </tr>`).join('')}
-        </tbody>
-      </table>` : emptyBlock('No pricing rules found')}
+      <div class="card-head"><div><h3>Fare Pricing Rules — full category matrix</h3>
+        <div class="small muted" style="margin-top:4px">The exact categories shown in the app — whatever vehicle falls in a tile gets that tile's pricing. Intercity fares use the ride category the customer selects. Categories with no rule cannot be booked until a rule is created.</div></div>
+        <div style="display:flex;gap:14px;align-items:center">
+          ${segControl}
+          <button class="btn btn-primary" data-detail="__new__">${I.plus || '+'} New Rule</button>
+        </div></div>
+      <table>
+        <thead><tr><th>Category</th><th>Pricing key</th><th>Base Fare</th><th>Per KM</th><th>Per Min</th><th>Offer Range</th><th>Status</th><th></th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
     </div>
   </div>`;
 
-  // Rental listing publish/edit fee — flat points charge from the shared
-  // partner wallet config. 0 disables the fee (publishing stays free).
+  // Listing publish/edit fees — flat points charges from the shared
+  // partner wallet config, independent per module. 0 disables a fee.
   const w = data.wallet;
   const rsPerPoint = w ? (w.minorPerPoint || 100) / 100 : 1;
-  const feeCard = `<div class="card" style="margin-bottom:16px">
-    <div class="card-head"><div><h3>Rental Listing Commission</h3>
-      <div class="small muted" style="margin-top:4px">Flat wallet-points fee deducted when a rental vendor publishes a listing or saves an edit — applies to every subsequent operation. Never charged on failed or rejected operations.</div></div></div>
-    ${w ? `<form id="walletfee-form" style="display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap;padding:4px 0 8px">
+  const listingFeeCard = (title, desc, key) => `<div class="card" style="margin-bottom:16px">
+    <div class="card-head"><div><h3>${title}</h3>
+      <div class="small muted" style="margin-top:4px">${desc}</div></div></div>
+    ${w ? `<form class="walletfee-form" data-fee-key="${key}" style="display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap;padding:4px 0 8px">
       <div>
-        <label class="small muted" for="walletfee-points">Fee per publish / edit (points)</label><br>
-        <input id="walletfee-points" name="rentalListingFeePoints" type="number" min="0" max="1000000" step="1" required
-          value="${w.rentalListingFeePoints ?? 0}" style="width:140px;padding:8px 10px;border:1px solid #eadfd2;border-radius:9px;font-size:14px">
+        <label class="small muted" for="walletfee-${key}">Fee per publish / edit (points)</label><br>
+        <input id="walletfee-${key}" name="${key}" type="number" min="0" max="1000000" step="1" required
+          value="${w[key] ?? 0}" style="width:140px;padding:8px 10px;border:1px solid #eadfd2;border-radius:9px;font-size:14px">
       </div>
       <div class="small" style="padding-bottom:8px">
-        = <b>Rs ${fmtNum(Math.round((w.rentalListingFeePoints ?? 0) * rsPerPoint))}</b> per operation
+        = <b>Rs ${fmtNum(Math.round((w[key] ?? 0) * rsPerPoint))}</b> per operation
         <span class="muted">(1 point = Rs ${rsPerPoint})</span>
       </div>
       <button type="submit" class="btn btn-primary">${I.check} Update Fee</button>
-      ${(w.rentalListingFeePoints ?? 0) === 0 ? '<span class="small muted" style="padding-bottom:8px">Fee currently disabled — publishing is free.</span>' : ''}
+      ${(w[key] ?? 0) === 0 ? '<span class="small muted" style="padding-bottom:8px">Fee currently disabled — publishing is free.</span>' : ''}
+    </form>` : `<div class="muted" style="padding:10px 0">Wallet configuration unavailable — requires the config.read permission.</div>`}
+  </div>`;
+
+  const feeCards =
+    listingFeeCard('Rental Listing Commission',
+      'Flat wallet-points fee deducted when a rental vendor publishes a listing or saves an edit — applies to every subsequent operation. Never charged on failed or rejected operations.',
+      'rentalListingFeePoints') +
+    listingFeeCard('Services Listing Commission',
+      'Flat wallet-points fee deducted when a services vendor publishes a listing or saves an edit — configured independently of the rental fee.',
+      'serviceListingFeePoints');
+
+  // Per-role commission rates — percentage charged on COMPLETED rides and
+  // deliveries only. Rental & services partners are charged the flat
+  // per-listing fee above instead — they hold no completion commission, so
+  // this card deliberately covers the two order-based roles.
+  const roleLabels = { driver: 'Drivers', cargo: 'Logistics / Cargo' };
+  const bps = (w && w.commissionBps) || {};
+  const commissionCard = `<div class="card" style="margin-bottom:16px">
+    <div class="card-head"><div><h3>Ride &amp; Delivery Commissions</h3>
+      <div class="small muted" style="margin-top:4px">Percentage commission deducted from the partner wallet when a ride or delivery completes — applies to every category (go, courier, move, etc.). If the balance can't cover it the debit still applies and the wallet goes negative — the partner must top up before accepting more work. Rental &amp; services vendors are charged the per-listing fee instead.</div></div></div>
+    ${w ? `<form id="commissionbps-form" style="display:flex;gap:18px;align-items:flex-end;flex-wrap:wrap;padding:4px 0 8px">
+      ${Object.entries(roleLabels).map(([role, label]) => `
+        <div>
+          <label class="small muted" for="bps-${role}">${label} (%)</label><br>
+          <input id="bps-${role}" name="${role}" type="number" min="0" max="100" step="0.01" required
+            value="${(bps[role] ?? 1000) / 100}" style="width:110px;padding:8px 10px;border:1px solid #eadfd2;border-radius:9px;font-size:14px">
+        </div>`).join('')}
+      <button type="submit" class="btn btn-primary">${I.check} Update Commissions</button>
     </form>` : `<div class="muted" style="padding:10px 0">Wallet configuration unavailable — requires the config.read permission.</div>`}
   </div>`;
 
   shell('<h1>Pricing & Fees</h1><p>Configure fares, commissions, service fees and platform charges</p>', '', 'pricing',
-    heroPhoto('hero-pricing.png') + stats + feeCard +
+    heroPhoto('hero-pricing.png') + stats + feeCards + commissionCard +
     `<div class="list-detail">${table}<div class="card detail-panel"><div class="muted" style="padding:20px;text-align:center">Select a rule to edit</div></div></div>`);
 }
 
@@ -1939,12 +2169,12 @@ function fmtTs(ts) {
 }
 
 /* ---------- Modal infra ---------- */
-function openModal(html) {
+function openModal(html, wide) {
   closeModal();
   const div = document.createElement('div');
   div.className = 'modal-overlay';
   div.id = 'modal';
-  div.innerHTML = `<div class="modal-card">${html}</div>`;
+  div.innerHTML = `<div class="modal-card${wide ? ' wide' : ''}">${html}</div>`;
   document.body.appendChild(div);
 }
 function closeModal() { document.getElementById('modal')?.remove(); }
@@ -1952,87 +2182,165 @@ function closeModal() { document.getElementById('modal')?.remove(); }
 let OPERATORS = [];
 let ROLES_META = null;
 
+/* Page-access model — the admin UI exposes friendly page names; each maps
+ * to the permission bundle its admin endpoints actually enforce. */
+const PAGE_ACCESS = [
+  ['dashboard', 'Dashboard', ['dashboard.read']],
+  ['rides', 'Rides', ['rides.read', 'rides.read_pii', 'rides.cancel']],
+  ['drivers', 'Drivers', ['drivers.read', 'drivers.review.read', 'drivers.review.pii', 'drivers.approve', 'drivers.reject', 'drivers.review', 'drivers.suspend', 'drivers.write']],
+  ['vendors', 'Vendors', ['vendors.read', 'vendors.review.read', 'vendors.review.pii', 'vendors.approve', 'vendors.reject', 'vendors.review', 'vendors.suspend', 'vendors.write']],
+  ['logistics', 'Logistics', ['rides.read', 'rides.cancel']],
+  ['rental', 'Rental', ['vendors.read', 'vendors.review', 'vendors.suspend']],
+  ['services', 'Services', ['vendors.read', 'vendors.review', 'vendors.suspend']],
+  ['pricing', 'Pricing & Fees', ['config.read', 'config.write']],
+  ['revenue', 'Revenue', ['finance.read', 'dashboard.read_financial']],
+  ['settings', 'Settings', ['operators.read', 'operators.write']],
+];
+const PAGE_BUNDLE = Object.fromEntries(PAGE_ACCESS.map(([id, , b]) => [id, b]));
+function permsForPages(pageIds) {
+  const set = new Set(['admin.access']);
+  pageIds.forEach(id => (PAGE_BUNDLE[id] || []).forEach(p => set.add(p)));
+  return [...set];
+}
+function pagesForPerms(perms) {
+  const set = new Set(perms || []);
+  return new Set(PAGE_ACCESS.filter(([, , b]) => b.every(p => set.has(p))).map(([id]) => id));
+}
+function roleDisplay(op) {
+  const set = new Set(op.permissions || []);
+  const superSet = (ROLES_META || []).find(r => r.role === 'super_admin')?.defaultPermissions || [];
+  if (superSet.length && superSet.every(p => set.has(p))) return 'Super Admin';
+  const n = pagesForPerms(op.permissions).size;
+  return n ? `Custom — ${n} page${n === 1 ? '' : 's'}` : 'Custom';
+}
+
 function opModal(op, errMsg, notice) {
   const isEdit = Boolean(op);
+  const checked = isEdit ? pagesForPerms(op.permissions) : new Set(['dashboard']);
+  const pagePicker = `
+      <div class="form-field" style="margin-bottom:12px"><label>Page access <span class="req">*</span></label>
+        <div class="muted" style="font-size:11.5px;margin:2px 0 8px">Tick the admin pages this account can open — everything else is blocked.</div>
+        <div style="border:1px solid #f0e6da;border-radius:12px;padding:6px 14px;background:#fffdfb;display:grid;grid-template-columns:1fr 1fr">
+          ${PAGE_ACCESS.map(([id, label]) => `
+            <label style="display:flex;align-items:center;gap:8px;font-size:13px;padding:8px 0;cursor:pointer;width:auto;justify-self:start">
+              <input type="checkbox" class="op-page" value="${id}" ${checked.has(id) ? 'checked' : ''} style="accent-color:var(--orange);margin:0;flex-shrink:0"><span style="white-space:nowrap">${esc(label)}</span>
+            </label>`).join('')}
+        </div>
+      </div>`;
   return `
     <div class="modal-head"><h3>${isEdit ? 'Edit Admin' : 'Add Admin'}</h3><button class="modal-x" data-modal-close>${I.x}</button></div>
-    ${!isEdit ? '<p class="muted" style="font-size:12.5px;margin-bottom:16px">New admins receive an email to set their own password.</p>' : ''}
     ${notice ? `<div class="login-note" style="color:var(--green);font-weight:600">${esc(notice)}</div>` : ''}
     ${errMsg ? `<div class="login-error">${esc(errMsg)}</div>` : ''}
     <form id="${isEdit ? 'op-edit-form' : 'op-create-form'}" ${isEdit ? `data-uid="${esc(op.uid)}"` : ''}>
       ${!isEdit ? `
-      <div class="form-field" style="margin-bottom:12px"><label>Email <span class="req">*</span></label><input id="op-email" type="email" required placeholder="admin@ora.app"></div>
-      <div class="form-field" style="margin-bottom:12px"><label>Display Name</label><input id="op-name" placeholder="e.g. Sara Khan"></div>` : `
-      <div class="form-field" style="margin-bottom:12px"><label>Admin</label><input value="${esc(op.displayName || op.email || op.uid)}" disabled></div>`}
-      <div class="form-field" style="margin-bottom:12px"><label>Role <span class="req">*</span></label>
-        <div class="select-wrap"><select id="op-role" required>
-          ${(ROLES_META || []).map(r => `<option value="${r.role}" ${isEdit && op.role === r.role ? 'selected' : ''}>${esc(ROLE_LABEL[r.role]?.[0] || r.role)} — ${r.defaultPermissions.length} permissions</option>`).join('')}
-        </select></div>
-      </div>
-      ${isEdit ? `<div class="form-field" style="margin-bottom:12px"><label>Status</label>
+      <div class="form-field" style="margin-bottom:12px"><label>Username (email) <span class="req">*</span></label><input id="op-email" type="email" required placeholder="admin@ora.dev" autocomplete="off"></div>
+      <div class="form-field" style="margin-bottom:12px"><label>Display Name</label><input id="op-name" placeholder="e.g. Sara Khan" autocomplete="off"></div>
+      <div class="form-field" style="margin-bottom:12px"><label>Password <span class="req">*</span></label>
+        <div style="position:relative"><input id="op-password" type="password" minlength="8" required autocomplete="new-password" placeholder="At least 8 characters" style="padding-right:44px;width:100%">
+        <button type="button" class="pw-eye" data-pw-toggle="op-password" aria-label="Show password" style="position:absolute;right:10px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;color:#b09a82">${I.eye.replace('<svg', '<svg style="width:18px;height:18px"')}</button></div>
+      </div>` : `
+      <div class="form-field" style="margin-bottom:12px"><label>Admin</label><input value="${esc(op.displayName || op.email || op.uid)}" disabled></div>
+      <div class="form-field" style="margin-bottom:12px"><label>Status</label>
         <div class="select-wrap"><select id="op-status">
-          ${['active', 'suspended', 'disabled'].map(s => `<option value="${s}" ${op.status === s ? 'selected' : ''}>${s[0].toUpperCase() + s.slice(1)}</option>`).join('')}
-        </select></div></div>` : ''}
+          <option value="active" ${op.status === 'active' ? 'selected' : ''}>Active — can sign in</option>
+          <option value="suspended" ${op.status !== 'active' ? 'selected' : ''}>Inactive — access blocked</option>
+        </select></div></div>`}
+      ${pagePicker}
       <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:18px">
         <button type="button" class="btn" data-modal-close>Cancel</button>
-        <button type="submit" class="btn btn-primary">${isEdit ? 'Save Changes' : 'Send Invite'}</button>
+        <button type="submit" class="btn btn-primary">${isEdit ? 'Save Changes' : 'Create Admin'}</button>
       </div>
     </form>`;
 }
 
+/** Settings sections (D-settings redesign): General → Team & Access →
+ * Security → Activity. Legacy tab names map here for backward compat. */
+const SETTINGS_SECTION_MAP = {
+  home: ['home', null],
+  general: ['general', null],
+  admins: ['team', 'admins'],
+  permissions: ['team', 'admins'],
+  logs: ['activity', 'notifications'],
+  notifications: ['activity', 'notifications'],
+  security: ['security', null],
+  team: ['team', 'admins'],
+  activity: ['activity', 'notifications'],
+};
+
 function vSettings(ops, tab = 'general', data = {}) {
   const me = OraApi.operator();
-  const TABS = [
-    ['general', 'General'],
-    ['admins', 'Admins & Roles'],
-    ['permissions', 'Permissions'],
-    ['logs', 'Access Logs'],
-    ['security', 'Security'],
-    ['notifications', 'Notifications'],
-  ];
-  const tabs = `<div class="stab-bar">${TABS.map(([v, l]) => `<button class="tab ${tab === v ? 'active' : ''}" data-nav="settings/${v}">${l}</button>`).join('')}</div>`;
+  const meOp = (ops || []).find(o => o.uid === me?.uid);
+  const myPermsList = me?.permissions || [];
+  const canReadOps = myPermsList.includes('operators.read');
+  const canWriteOps = myPermsList.includes('operators.write');
+  const mapped = SETTINGS_SECTION_MAP[tab] || ['home', null];
+  const section = mapped[0];
 
-  /* ---- General: real platform configuration, honestly sourced. ---- */
-  const wc = data.walletConfig || null;
-  const feeRow = (label, pts) => `
-    <div class="p-line">${I.coins}<span class="lbl" style="min-width:170px">${esc(label)}</span><span><b>${pts == null ? '—' : esc(pts) + ' pts'}</b></span></div>`;
+  /* ---- Landing: 4 section cards, mirroring the reference design. ---- */
+  if (section === 'home') {
+    const secIcon = ic => ic.replace('<svg', '<svg style="width:22px;height:22px"');
+    const cards = [
+      ['general', I.gear, 'General', 'Your account overview and sign-in details.'],
+      ['team', I.users, 'Team & Access', 'Admin users, roles and permissions.'],
+      ['security', I.shield, 'Security', 'Password, active sessions and security controls.'],
+      ['activity', I.activity, 'Activity', 'Your notification feed.'],
+    ];
+    shell('<h1>Settings &amp; Administration</h1><p>Manage platform access, security and administrative activity</p>', '', 'settings',
+      `<div class="settings-cards">
+        ${cards.map(([sec, icon, title, desc]) => `
+          <div class="card" data-nav="settings/${sec}" style="cursor:pointer;display:flex;align-items:center;gap:16px;padding:24px 26px;margin:0">
+            <div style="width:46px;height:46px;border-radius:12px;background:#fff1e6;color:var(--orange);display:grid;place-items:center;flex-shrink:0">${secIcon(icon)}</div>
+            <div style="flex:1;min-width:0"><div style="font-weight:800;font-size:15.5px">${esc(title)}</div>
+              <div class="muted" style="font-size:12.5px;margin-top:3px">${esc(desc)}</div></div>
+            <span style="color:#c8b8a8;font-size:20px;font-weight:300">›</span>
+          </div>`).join('')}
+      </div>`);
+    return;
+  }
+
+  const SECTION_TITLE = {
+    general: ['General', 'Your account overview and sign-in details'],
+    team: ['Team & Access', 'Manage admin users, roles and their permissions'],
+    security: ['Security', 'Manage your account security and sessions'],
+    activity: ['Activity', 'New listings, pending edits and review events'],
+  };
+  const [secName, secSub] = SECTION_TITLE[section] || ['Settings', ''];
+  const breadcrumb = `<h1><a data-nav="settings" style="cursor:pointer;color:inherit;text-decoration:none">Settings</a> <span class="muted" style="font-weight:400">›</span> ${esc(secName)}</h1><p>${esc(secSub)}</p>`;
+  /* ---- General: account overview only — no backend URLs, project ids,
+   * auth internals or environment details are exposed in this UI. ---- */
   const general = `
     <div class="card mb">
-      <div class="card-head"><div><h3>Platform Configuration</h3><div class="small muted" style="margin-top:4px">Live values loaded from the backend — edit fees in Pricing &amp; Fees</div></div></div>
-      <div class="info-grid" style="padding:10px 20px 4px">
-        <div class="info-item"><div class="ii-ic">${I.gear}</div><div><div class="ii-label">Backend</div><div class="ii-value">${esc((window.ORA_ADMIN_CONFIG && window.ORA_ADMIN_CONFIG.apiBase) || 'http://127.0.0.1:8080')}</div></div></div>
-        <div class="info-item"><div class="ii-ic">${I.shield}</div><div><div class="ii-label">Auth mode</div><div class="ii-value">Firebase (local emulator suite)</div></div></div>
-        <div class="info-item"><div class="ii-ic">${I.users}</div><div><div class="ii-label">Signed in as</div><div class="ii-value">${esc(me?.email || me?.uid || '—')} (${esc(me?.role || '—')})</div></div></div>
-      </div>
-    </div>
-    <div class="card mb">
-      <div class="card-head"><div><h3>Marketplace Fees</h3><div class="small muted" style="margin-top:4px">Current wallet fee configuration — charged on listing publish and edit</div></div><button class="view-all" data-nav="pricing">Edit in Pricing &amp; Fees</button></div>
+      <div class="card-head"><div><h3>Account Overview</h3><div class="small muted" style="margin-top:4px">Your signed-in admin identity — platform internals are intentionally not shown</div></div></div>
       <div class="profile-lines" style="padding:6px 20px 16px">
-        ${wc == null
-          ? '<div class="muted" style="padding:8px 0;font-size:13px">Wallet configuration could not be loaded.</div>'
-          : feeRow('Rental listing publish/edit fee', wc.rentalListingFeePoints) +
-            feeRow('Services listing publish/edit fee', wc.serviceListingFeePoints) +
-            `<div class="p-line">${I.coins}<span class="lbl" style="min-width:170px">Point value</span><span><b>${wc.minorPerPoint == null ? '—' : 'Rs ' + (wc.minorPerPoint / 100)}</b></span></div>` +
-            `<div class="muted" style="font-size:12px;padding-top:6px">Rental and Services fees are independent module configuration — changing one never affects the other.</div>`}
+        <div class="p-line">${I.user}<span class="lbl" style="min-width:170px">Signed in as</span><span>${esc(me?.displayName || me?.email || me?.uid || '—')}</span></div>
+        <div class="p-line">${I.bell}<span class="lbl" style="min-width:170px">Email</span><span>${esc(me?.email || '—')}</span></div>
+        <div class="p-line">${I.shield}<span class="lbl" style="min-width:170px">Role</span><span>${rolePill(me?.role)}</span></div>
+        <div class="p-line">${I.key}<span class="lbl" style="min-width:170px">Permissions</span><span>${myPermsList.length} granted</span></div>
+        <div class="p-line">${I.check}<span class="lbl" style="min-width:170px">Account status</span><span>${pill(meOp?.status === 'suspended' ? 'suspended' : meOp?.status === 'disabled' ? 'inactive' : 'active')}</span></div>
+        <div class="p-line">${I.clock}<span class="lbl" style="min-width:170px">Last sign-in</span><span>${esc(meOp?.lastSignInAt ? fmtTs(meOp.lastSignInAt) : '—')}</span></div>
       </div>
     </div>`;
 
-  /* ---- Admins & Roles: the real operators management (unchanged behavior). ---- */
+  /* ---- Team & Access → Admins: the real operators table. ---- */
+  /* Permission-aware rendering — backend still enforces every gate; the UI
+   * simply doesn't offer actions the caller can't perform. */
   const opRows = (ops || []).map(o => {
     const isSelf = me && o.uid === me.uid;
     const ini = (o.displayName || o.email || 'A').trim()[0].toUpperCase();
     return `<tr>
       <td><div class="user-cell"><div class="avatar-fallback" style="background:linear-gradient(135deg,#fb8c3c,#f97316);width:34px;height:34px;font-size:12px">${esc(ini)}</div><div><div class="cell-name">${esc(o.displayName || o.email || o.uid.slice(0, 8))}</div>${isSelf ? '<div class="cell-id">You</div>' : ''}</div></div></td>
       <td class="muted" style="font-size:12.5px">${esc(o.email || '—')}</td>
-      <td>${rolePill(o.role)}</td>
-      <td>${pill(o.status === 'active' ? 'active' : o.status === 'suspended' ? 'suspended' : 'inactive')}</td>
+      <td>${roleDisplay(o) === 'Super Admin' ? rolePill('super_admin') : `<span class="pill">${esc(roleDisplay(o))}</span>`}</td>
+      <td>${pill(o.status === 'active' ? 'active' : 'inactive')}</td>
       <td class="muted" style="font-size:11.5px">${esc(fmtTs(o.lastSignInAt))}</td>
-      <td>${isSelf ? '<span class="muted" style="font-size:11px">—</span>' : `<button class="icon-btn edit" data-op-edit="${esc(o.uid)}">${I.edit}</button><button class="icon-btn danger" data-op-disable="${esc(o.uid)}">${I.trash}</button>`}</td>
+      <td>${isSelf || !canWriteOps ? '<span class="muted" style="font-size:11px">—</span>' : `<button class="icon-btn edit" data-op-edit="${esc(o.uid)}">${I.edit}</button><button class="icon-btn danger" data-op-disable="${esc(o.uid)}">${I.trash}</button>`}</td>
     </tr>`;
   }).join('');
-  const admins = `
+  const admins = !canReadOps
+    ? `<div class="card"><div class="card-head"><h3>Admin Users</h3></div><div class="muted" style="padding:14px 20px 18px;font-size:13px">Your role does not include <code>operators.read</code> — admin account management is restricted to Super Admins.</div></div>`
+    : `
     <div class="card">
-      <div class="card-head"><div><h3>Admin Users</h3><div class="small muted" style="margin-top:4px">Manage admin operators and their roles — every mutation is audited</div></div><button class="btn btn-add" data-op-add style="background:transparent;color:var(--orange);border:1.5px solid #f0c9a6;box-shadow:none">${I.plus} Add Admin</button></div>
+      <div class="card-head"><div><h3>Admin Users</h3><div class="small muted" style="margin-top:4px">Manage admin operators and their roles — every mutation is audited</div></div>${canWriteOps ? `<button class="btn btn-add" data-op-add style="background:transparent;color:var(--orange);border:1.5px solid #f0c9a6;box-shadow:none">${I.plus} Add Admin</button>` : ''}</div>
       ${(ops || []).length === 0
         ? emptyBlock('No admin operators', 'Add the first operator to grant admin access.')
         : `<table>
@@ -2041,97 +2349,71 @@ function vSettings(ops, tab = 'general', data = {}) {
       </table>`}
     </div>`;
 
-  /* ---- Permissions: real RBAC matrix from /v1/admin/meta. ---- */
-  const rolesMeta = data.rolesMeta || [];
-  const allPerms = [...new Set(rolesMeta.flatMap(r => r.defaultPermissions))].sort();
-  const myPerms = new Set(me?.permissions || []);
-  const permMatrix = rolesMeta.length === 0
-    ? '<div class="muted" style="padding:14px 4px;font-size:13px">Role metadata could not be loaded.</div>'
-    : `<div style="overflow-x:auto"><table>
-        <thead><tr><th>Permission</th>${rolesMeta.map(r => `<th style="text-align:center">${esc(r.role)}</th>`).join('')}<th style="text-align:center">You</th></tr></thead>
-        <tbody>${allPerms.map(perm => `<tr>
-          <td style="font-size:12.5px"><code>${esc(perm)}</code></td>
-          ${rolesMeta.map(r => `<td style="text-align:center">${r.defaultPermissions.includes(perm) ? '<span style="color:#15803d">✓</span>' : '<span class="muted">—</span>'}</td>`).join('')}
-          <td style="text-align:center">${myPerms.has(perm) ? '<span style="color:#15803d;font-weight:700">✓</span>' : '<span class="muted">—</span>'}</td>
-        </tr>`).join('')}</tbody>
-      </table></div>`;
-  const permissions = `
-    <div class="card">
-      <div class="card-head"><div><h3>Roles &amp; Permissions</h3><div class="small muted" style="margin-top:4px">Enforced server-side on every admin endpoint — read-only reference</div></div></div>
-      ${permMatrix}
+  /* ---- Activity → Audit Logs: append-only trail with 4 filters. ---- */
+  /* ---- Security: password change with current-password verification +
+   * session card sourced from the real token store (no token values). ---- */
+  const sess = OraApi.sessionInfo ? OraApi.sessionInfo() : null;
+  const expMin = sess?.expiresAt ? Math.max(0, Math.round((sess.expiresAt - Date.now()) / 60000)) : null;
+  const pwField = (id, label, ph, ac, minlen) => `
+    <div class="form-field" style="margin-bottom:12px"><label>${label} <span class="req">*</span></label>
+      <div style="position:relative"><input id="${id}" type="password" minlength="${minlen}" required autocomplete="${ac}" placeholder="${esc(ph)}" style="padding-right:44px;width:100%">
+      <button type="button" class="pw-eye" data-pw-toggle="${id}" aria-label="Show password" style="position:absolute;right:10px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;color:#b09a82">${I.eye.replace('<svg', '<svg style="width:18px;height:18px"')}</button></div>
     </div>`;
-
-  /* ---- Access Logs: the real audit trail. ---- */
-  const auditItems = data.auditItems;
-  const logsInner = auditItems == null
-    ? `<form class="search-row" id="audit-filter" style="padding:0 20px 12px">
-        <div class="search-box">${I.search}<input id="audit-target" placeholder="Filter by target ID (listing, vendor, user…)"></div>
-          <button class="filter-btn" type="button" data-audit-load>${I.refresh || ''} Load recent</button>
-      </form>
-      <div class="muted" style="padding:6px 20px 16px;font-size:13px">Load the append-only admin action log — every approval, suspension, config change and operator mutation, with actor and reason.</div>`
-    : auditItems.length === 0
-      ? `<form class="search-row" id="audit-filter" style="padding:0 20px 12px">
-        <div class="search-box">${I.search}<input id="audit-target" placeholder="Filter by target ID (listing, vendor, user…)" value="${esc(data.auditTarget || '')}"></div>
-        </form>` + emptyBlock('No audit entries', 'Admin actions appear here as they happen.')
-      : `<form class="search-row" id="audit-filter" style="padding:0 20px 12px">
-        <div class="search-box">${I.search}<input id="audit-target" placeholder="Filter by target ID (listing, vendor, user…)" value="${esc(data.auditTarget || '')}"></div>
-        </form>
-      <table><thead><tr><th>Action</th><th>Target</th><th>Actor</th><th>Reason</th><th>When</th></tr></thead>
-      <tbody>${auditItems.map(a => `<tr>
-        <td style="font-size:12.5px"><code>${esc(a.action || '')}</code></td>
-        <td class="muted" style="font-size:12px">${esc(a.targetType || '')}<br><span style="font-size:11px">${esc((a.targetId || '').slice(0, 20))}${(a.targetId || '').length > 20 ? '…' : ''}</span></td>
-        <td class="muted" style="font-size:12px">${esc((a.adminUid || '').slice(0, 10))}…<br><span style="font-size:11px">${esc(a.adminRole || '')}</span></td>
-        <td class="muted" style="font-size:12px;max-width:220px">${esc(a.reason || '—')}</td>
-        <td class="muted" style="font-size:12px">${a.createdAt ? timeAgo(a.createdAt) : '—'}</td>
-      </tr>`).join('')}</tbody></table>`;
-  const logs = `
-    <div class="card">
-      <div class="card-head"><div><h3>Access Logs</h3><div class="small muted" style="margin-top:4px">Append-only audit trail — entries cannot be edited or deleted</div></div></div>
-      ${logsInner}
-    </div>`;
-
-  /* ---- Security: real password change + session info. ---- */
   const security = `
+    <div class="grid-2-equal" style="align-items:start">
     <div class="card mb">
-      <div class="card-head"><div><h3>Change Password</h3><div class="small muted" style="margin-top:4px">Updates your Firebase admin credential immediately</div></div></div>
+      <div class="card-head"><div><h3>Change Password</h3><div class="small muted" style="margin-top:4px">Your current password is verified against Firebase before the new one is set</div></div></div>
       <form id="pw-change-form" style="padding:8px 20px 18px;max-width:420px">
-        <div class="form-field" style="margin-bottom:12px"><label>New password <span class="req">*</span></label><input id="pw-new" type="password" minlength="8" required autocomplete="new-password" placeholder="At least 8 characters"></div>
-        <div class="form-field" style="margin-bottom:14px"><label>Confirm new password <span class="req">*</span></label><input id="pw-confirm" type="password" minlength="8" required autocomplete="new-password"></div>
+        ${pwField('pw-current', 'Current password', 'Verify your current password', 'current-password', 1)}
+        ${pwField('pw-new', 'New password', 'At least 8 characters', 'new-password', 8)}
+        ${pwField('pw-confirm', 'Confirm new password', 'Repeat the new password', 'new-password', 8)}
         <div id="pw-msg"></div>
         <button class="btn btn-primary" type="submit">${I.check} Update Password</button>
       </form>
     </div>
-    <div class="card">
-      <div class="card-head"><h3>Session</h3></div>
+    <div class="card mb">
+      <div class="card-head"><div><h3>Active Session</h3><div class="small muted" style="margin-top:4px">Your current admin session — token values are never displayed</div></div></div>
       <div class="profile-lines" style="padding:6px 20px 16px">
-        <div class="p-line">${I.user}<span>${esc(me?.email || '—')}</span></div>
-        <div class="p-line">${I.shield}<span>${esc(me?.role || '—')} — ${(me?.permissions || []).length} permissions</span></div>
-        <div class="p-line">${I.clock}<span>Session tokens expire hourly and refresh automatically while signed in</span></div>
+        <div class="p-line">${I.user}<span class="lbl" style="min-width:170px">Current Session</span><span>${esc(me?.email || '—')} <span class="pill active" style="font-size:10px">Active</span></span></div>
+        <div class="p-line">${I.shield}<span class="lbl" style="min-width:170px">Role</span><span>${esc(ROLE_LABEL[me?.role]?.[0] || me?.role || '—')} (${(me?.permissions || []).length} permissions)</span></div>
+        <div class="p-line">${I.clock}<span class="lbl" style="min-width:170px">Last sign-in</span><span>${esc(meOp?.lastSignInAt ? fmtTs(meOp.lastSignInAt) : '—')}</span></div>
+        <div class="p-line">${I.key}<span class="lbl" style="min-width:170px">Token expiry</span><span>${expMin != null ? `Expires in ${expMin} min — refreshes automatically` : '—'}</span></div>
+        <div class="p-line">${I.gear}<span class="lbl" style="min-width:170px">Auth mode</span><span>${esc(sess?.authMode === 'emulator' ? 'Firebase emulator' : sess?.authMode === 'prod' ? 'Firebase production' : '—')}</span></div>
       </div>
+    </div>
     </div>`;
 
-  /* ---- Notifications: full-page real notification stream. ---- */
+  /* ---- Activity → Notifications: unread only — marking read removes the
+   * item from the view (records persist server-side; nothing is deleted). ---- */
   const notifs = data.notifications;
-  const notifRows = (notifs || []).map(n => `
-    <tr${n.read ? '' : ' style="background:#fff7ed"'}>
-      <td style="font-size:12.5px"><b>${esc(n.title || n.type || '')}</b>${n.read ? '' : ' <span class="pill pending" style="font-size:10px">new</span>'}</td>
+  const unread = (notifs || []).filter(n => !n.read);
+  const unreadCount = data.unreadCount ?? unread.length;
+  const notifRows = unread.map(n => `
+    <tr style="background:#fff7ed">
+      <td style="font-size:12.5px"><b>${esc(n.title || n.type || '')}</b> <span class="pill pending" style="font-size:10px">new</span></td>
       <td class="muted" style="font-size:12px">${esc(n.module || '—')}</td>
       <td>${notifNavFor(n) ? `<button class="btn btn-review" data-notif-nav="${esc(notifNavFor(n))}">Open</button>` : '<span class="muted" style="font-size:12px">—</span>'}</td>
+      <td><button class="view-all" data-notif-read="${esc(n.id)}">Mark read</button></td>
       <td class="muted" style="font-size:12px">${n.createdAt ? timeAgo(n.createdAt) : '—'}</td>
     </tr>`).join('');
   const notifications = `
     <div class="card">
-      <div class="card-head"><div><h3>Notifications</h3><div class="small muted" style="margin-top:4px">New listings, pending edits and review events across modules</div></div><button class="view-all" data-notif-readall>Mark all read</button></div>
-      ${notifs == null
+      <div class="card-head"><div><h3>Notifications</h3><div class="small muted" style="margin-top:4px">New listings, pending edits and review events — ${unreadCount} unread</div></div>${unread.length ? '<button class="view-all" data-notif-readall>Mark all read</button>' : ''}</div>
+      ${data.notifError
+        ? `<div class="muted" style="padding:14px 20px;font-size:13px">${esc(data.notifError)}</div>`
+        : notifs == null
         ? '<div class="muted" style="padding:14px 4px;font-size:13px">Loading…</div>'
-        : notifs.length === 0
-          ? emptyBlock('No notifications', 'New listings and pending edits notify here.')
-          : `<table><thead><tr><th>Event</th><th>Module</th><th>Open</th><th>When</th></tr></thead><tbody>${notifRows}</tbody></table>`}
+        : unread.length === 0
+          ? emptyBlock('All caught up', 'No unread notifications — new listings and pending edits will appear here.')
+          : `<div style="overflow-x:auto"><table><thead><tr><th>Event</th><th>Module</th><th>Open</th><th>Action</th><th>When</th></tr></thead><tbody>${notifRows}</tbody></table></div>`}
     </div>`;
 
-  const body = { general, admins, permissions, logs, security, notifications }[tab] || general;
-  shell('<h1>Settings &amp; Admin Management</h1><p>Platform configuration, admin users, permissions, audit trail and security</p>', '', 'settings',
-    heroPhoto('hero-settings.png') + tabs + body);
+  const body = section === 'team'
+    ? admins
+    : section === 'activity'
+      ? notifications
+      : { general, security }[section] || general;
+  shell(breadcrumb, '', 'settings', body);
 }
 
 /* ---------- LOGIN (D-24 email/password — UI only, not connected) ---------- */
@@ -2143,7 +2425,7 @@ function vLogin(errMsg) {
         <div class="login-brand-sub">Admin</div>
         <h2>Admin Login</h2>
         <p class="muted" style="font-size:13px;margin-bottom:22px">Sign in with your admin account to continue</p>
-        <div class="form-field" style="text-align:left;margin-bottom:14px"><label>Email <span class="req">*</span></label><input id="login-email" type="email" required autocomplete="username" placeholder="admin@ora.app"></div>
+        <div class="form-field" style="text-align:left;margin-bottom:14px"><label>Email <span class="req">*</span></label><input id="login-email" type="email" required autocomplete="username" placeholder="admin@ora.dev"></div>
         <div class="form-field" style="text-align:left;margin-bottom:20px"><label>Password <span class="req">*</span></label>
           <div style="position:relative">
             <input id="login-password" type="password" required autocomplete="current-password" placeholder="••••••••" style="padding-right:44px">
@@ -2209,14 +2491,24 @@ function render() {
   loadTimer = setTimeout(() => {
     DETAIL = null;
     if (query === 'err=1') return vError(page);
-    if (page === 'dashboard' || !page) return loadDashboard();
+    // Page-access guard — sidebar hides forbidden pages, but direct URLs
+    // must redirect too; backend still rejects the API calls either way.
+    const opPerms = new Set(OraApi.operator()?.permissions || []);
+    const allowed = id => id === 'settings' || !PAGE_BUNDLE[id] || PAGE_BUNDLE[id].every(p => opPerms.has(p));
+    const eff = page || 'dashboard';
+    if (!allowed(eff)) {
+      const first = NAV.find(n => allowed(n.id));
+      location.hash = '#/' + (first ? first.id : 'settings');
+      return;
+    }
+    if (eff === 'dashboard') return loadDashboard();
     else if (page === 'drivers' && parts[1]) return loadDriverReview(parts[1]);
     else if (page === 'drivers') return loadDrivers();
     else if (page === 'vendors' && parts[1] === 'pending') return loadVendors('pending');
     else if (page === 'vendors' && parts[1]) return loadVendorDetail(parts[1]);
     else if (page === 'vendors') return loadVendors();
     else if (page === 'rides') return loadRides();
-    else if (page === 'logistics') vLogistics();
+    else if (page === 'logistics') return loadLogistics();
     else if (page === 'rental' && parts[1]) return loadRentalListingDetail(parts[1]);
     else if (page === 'rental') return loadRentalListings();
     // rental-bookings routes intentionally hidden — contact-only marketplace.
@@ -2226,7 +2518,7 @@ function render() {
     else if (page === 'services') return loadServiceListings();
     else if (page === 'pricing') return loadPricing();
     else if (page === 'revenue') return loadRevenue();
-    else if (page === 'settings') return loadSettings(parts[1] || 'general');
+    else if (page === 'settings') return loadSettings(parts[1] || 'home', parts[2]);
     else return loadDashboard();
   }, 280);
 }
@@ -2236,21 +2528,20 @@ let DRIVER_FILTER = 'all';
 let DRIVER_QUERY = '';
 let CURRENT_DRIVER = null;
 
-let DRIVER_AVAIL = '', DRIVER_CAT = '', DRIVER_CITY = '';
+let DRIVER_ROLE = '', DRIVER_CAT = '';
 
-async function loadDrivers(filter = DRIVER_FILTER, q = DRIVER_QUERY, avail = DRIVER_AVAIL, cat = DRIVER_CAT, city = DRIVER_CITY) {
+async function loadDrivers(filter = DRIVER_FILTER, q = DRIVER_QUERY, role = DRIVER_ROLE, cat = DRIVER_CAT) {
   DRIVER_FILTER = filter; DRIVER_QUERY = q;
-  DRIVER_AVAIL = avail; DRIVER_CAT = cat; DRIVER_CITY = city;
+  DRIVER_ROLE = role; DRIVER_CAT = cat;
   try {
     const params = new URLSearchParams();
     if (filter && filter !== 'all') params.set('status', filter);
     if (q) params.set('q', q);
-    if (avail) params.set('availabilityState', avail);
+    if (role) params.set('role', role);
     if (cat) params.set('category', cat);
-    if (city) params.set('homeCity', city);
-    params.set('limit', '50');
+    params.set('limit', '100');
     const res = await OraApi.apiFetch(`/v1/admin/drivers?${params}`);
-    vDrivers({ ...res.data, filter, q, avail, cat, city });
+    vDrivers({ ...res.data, filter, q, role, cat });
   } catch (err) {
     vError('drivers', err?.message);
   }
@@ -2278,8 +2569,8 @@ async function loadDriverExtras(id) {
     const rs = ridesRes.data?.rides ?? [];
     ridesEl.innerHTML = rs.length === 0
       ? '<div class="muted" style="padding:14px">No rides yet.</div>'
-      : `<table><thead><tr><th>Ride</th><th>State</th><th>Fare</th><th>Date</th></tr></thead><tbody>${rs.map(r => `
-          <tr><td class="cell-id">${esc(r.rideId.slice(0, 12))}…</td><td>${esc(r.state || '—')}</td><td>${r.fareMinor != null ? `${r.currency} ${(r.fareMinor / 100).toFixed(0)}` : '—'}</td><td class="muted">${r.createdAt ? timeAgo(r.createdAt) : '—'}</td></tr>`).join('')}</tbody></table>`;
+      : `<table><thead><tr><th>Ride</th><th>Type</th><th>State</th><th>Fare</th><th>Date</th></tr></thead><tbody>${rs.map(r => `
+          <tr><td class="cell-id">${esc(r.rideId.slice(0, 12))}…</td><td>${esc(r.serviceType === 'move' ? 'Cargo' : (r.serviceType === 'courier' || r.serviceType === 'buy_deliver') ? 'Parcel' : 'Ride')}${r.category ? ` <span class="muted" style="font-size:11px">· ${esc(r.category)}</span>` : ''}</td><td>${esc(r.state || '—')}</td><td>${r.fareMinor != null ? `${r.currency} ${(r.fareMinor / 100).toFixed(0)}` : '—'}</td><td class="muted">${r.createdAt ? timeAgo(r.createdAt) : '—'}</td></tr>`).join('')}</tbody></table>`;
   }
   const ratingsEl = document.getElementById('driver-ratings');
   if (ratingsEl && ratingsRes) {
@@ -2353,20 +2644,18 @@ async function submitDriverAction(id, action, expectedVersion, text) {
 let VENDOR_FILTER = 'all';
 let VENDOR_QUERY = '';
 let VENDOR_KIND = '';
-let VENDOR_CITY = '';
 let CURRENT_VENDOR = null;
 
-async function loadVendors(filter = VENDOR_FILTER, q = VENDOR_QUERY, kind = VENDOR_KIND, city = VENDOR_CITY) {
-  VENDOR_FILTER = filter; VENDOR_QUERY = q; VENDOR_KIND = kind; VENDOR_CITY = city;
+async function loadVendors(filter = VENDOR_FILTER, q = VENDOR_QUERY, kind = VENDOR_KIND) {
+  VENDOR_FILTER = filter; VENDOR_QUERY = q; VENDOR_KIND = kind;
   try {
     const params = new URLSearchParams();
     if (filter && filter !== 'all') params.set('status', filter);
     if (kind) params.set('kind', kind);
-    if (city) params.set('city', city);
     if (q) params.set('q', q);
     params.set('limit', '50');
     const res = await OraApi.apiFetch(`/v1/admin/vendors?${params}`);
-    vVendors({ ...res.data, filter, q, kind, city });
+    vVendors({ ...res.data, filter, q, kind });
   } catch (err) {
     vError('vendors', err?.message);
   }
@@ -2402,20 +2691,18 @@ async function submitVendorAction(id, action, expectedVersion, text) {
 /** Rental listings — real moderation queue (D-02 marketplace). */
 let RENTAL_FILTER = 'all';
 let RENTAL_QUERY = '';
-let RENTAL_CITY = '';
 let CURRENT_RENTAL = null;
 
-async function loadRentalListings(filter = RENTAL_FILTER, q = RENTAL_QUERY, city = RENTAL_CITY) {
-  RENTAL_FILTER = filter; RENTAL_QUERY = q; RENTAL_CITY = city;
+async function loadRentalListings(filter = RENTAL_FILTER, q = RENTAL_QUERY) {
+  RENTAL_FILTER = filter; RENTAL_QUERY = q;
   try {
     const params = new URLSearchParams();
     if (filter === 'pending_edit') params.set('pendingEdit', 'true');
     else if (filter && filter !== 'all') params.set('status', filter);
-    if (city) params.set('city', city);
     if (q) params.set('q', q);
     params.set('limit', '50');
     const res = await OraApi.apiFetch(`/v1/admin/rental/listings?${params}`);
-    vRentalListings({ ...res.data, filter, q, city });
+    vRentalListings({ ...res.data, filter, q });
   } catch (err) {
     vError('rental', err?.message);
   }
@@ -2443,19 +2730,17 @@ async function submitRentalAction(id, action, expectedVersion, text) {
 /** Rental bookings — read-only observability (STEP 6). */
 let RBOOKING_FILTER = 'all';
 let RBOOKING_QUERY = '';
-let RBOOKING_CITY = '';
 
-async function loadRentalBookings(filter = RBOOKING_FILTER, q = RBOOKING_QUERY, city = RBOOKING_CITY, cursor = '') {
-  RBOOKING_FILTER = filter; RBOOKING_QUERY = q; RBOOKING_CITY = city;
+async function loadRentalBookings(filter = RBOOKING_FILTER, q = RBOOKING_QUERY, cursor = '') {
+  RBOOKING_FILTER = filter; RBOOKING_QUERY = q;
   try {
     const params = new URLSearchParams();
     if (filter && filter !== 'all') params.set('status', filter);
-    if (city) params.set('city', city);
     if (q) params.set('q', q);
     if (cursor) params.set('cursor', cursor);
     params.set('limit', '50');
     const res = await OraApi.apiFetch(`/v1/admin/rental/bookings?${params}`);
-    vRentalBookings({ ...res.data, filter, q, city });
+    vRentalBookings({ ...res.data, filter, q });
   } catch (err) {
     vError('rental', err?.message);
   }
@@ -2473,9 +2758,6 @@ async function loadRentalBookingDetail(id) {
 /** Services — listings moderation + category access. */
 let SERVICE_FILTER = 'all';
 let SERVICE_QUERY = '';
-let SERVICE_CITY = '';
-let SERVICE_CAT = '';
-let SERVICE_SUBCAT = '';
 let SERVICES_CATALOGUE = null;
 let CURRENT_SERVICE_LISTING = null;
 
@@ -2501,16 +2783,13 @@ function svcSubcatLabel(catId, subId) {
   return subs.find(t => t.id === subId)?.name || subId;
 }
 
-async function loadServiceListings(filter = SERVICE_FILTER, q = SERVICE_QUERY, city = SERVICE_CITY, cat = SERVICE_CAT, subcat = SERVICE_SUBCAT) {
-  SERVICE_FILTER = filter; SERVICE_QUERY = q; SERVICE_CITY = city; SERVICE_CAT = cat; SERVICE_SUBCAT = subcat;
+async function loadServiceListings(filter = SERVICE_FILTER, q = SERVICE_QUERY) {
+  SERVICE_FILTER = filter; SERVICE_QUERY = q;
   try {
     const params = new URLSearchParams();
     if (filter === 'pending_edit') params.set('pendingEdit', 'true');
     else if (filter && filter !== 'all') params.set('status', filter);
     if (q) params.set('q', q);
-    if (city) params.set('city', city);
-    if (cat) params.set('categoryId', cat);
-    if (subcat) params.set('subcategoryId', subcat);
     params.set('limit', '50');
     const [listRes, catRes, regRes] = await Promise.all([
       OraApi.apiFetch(`/v1/admin/services/listings?${params}`),
@@ -2518,7 +2797,7 @@ async function loadServiceListings(filter = SERVICE_FILTER, q = SERVICE_QUERY, c
       OraApi.apiFetch('/v1/admin/vendors?kind=service&status=pending&limit=20').catch(() => null),
     ]);
     await ensureServicesCatalogue();
-    vServices({ ...listRes.data, filter, q, city, cat, subcat }, catRes?.data?.items ?? [], SERVICES_CATALOGUE, regRes?.data?.vendors ?? []);
+    vServices({ ...listRes.data, filter, q }, catRes?.data?.items ?? [], regRes?.data?.vendors ?? []);
   } catch (err) {
     vError('services', err?.message);
   }
@@ -2639,6 +2918,7 @@ let RIDE_QUERY = '';
 async function loadRides(tab = RIDE_TAB, q = RIDE_QUERY) {
   RIDE_TAB = tab;
   RIDE_QUERY = q;
+  RIDE_SEL.clear();
   try {
     const params = new URLSearchParams();
     if (tab !== 'all') params.set('state', tab);
@@ -2652,36 +2932,19 @@ async function loadRides(tab = RIDE_TAB, q = RIDE_QUERY) {
 }
 
 async function loadRideDetail(rideId) {
-  const panel = document.getElementById('ride-detail');
-  if (panel) {
-    panel.classList.remove('hidden');
-    panel.innerHTML = '<div class="page-load" style="min-height:120px"><div class="spinner"></div></div>';
-  }
+  openModal('<div class="page-load" style="min-height:120px"><div class="spinner"></div></div>');
   try {
     const res = await OraApi.apiFetch(`/v1/admin/rides/${rideId}`);
-    const p = document.getElementById('ride-detail');
-    if (p) { p.classList.remove('hidden'); p.innerHTML = rideDetailPanel(res.data); }
+    openModal(`<div class="ride-modal">${rideDetailPanel(res.data)}</div>`);
   } catch (err) {
-    if (panel) panel.innerHTML = `<div class="muted" style="padding:20px">${esc(err?.message || 'Failed to load ride.')}</div>`;
+    openModal(`<div class="modal-head"><h3>Booking record</h3><button class="modal-x" data-modal-close>${I.x}</button></div><div class="login-error">${esc(err?.message || 'Failed to load ride.')}</div>`);
   }
-}
-
-function rideCancelModal(rideId, errMsg) {
-  return `
-    <div class="modal-head"><h3>Force-Cancel Ride</h3><button class="modal-x" data-modal-close>${I.x}</button></div>
-    <p style="font-size:13.5px;margin-bottom:14px">This cancels the ride as an admin intervention — both parties are notified via the normal cancel flow.</p>
-    ${errMsg ? `<div class="login-error">${esc(errMsg)}</div>` : ''}
-    <form id="ride-cancel-form" data-rid="${esc(rideId)}">
-      <div class="form-field" style="margin-bottom:14px"><label>Cancellation reason <span class="req">*</span></label><textarea id="ride-cancel-reason" rows="3" required style="width:100%;font:inherit;font-size:13px;padding:9px 12px;border:1.5px solid #f0dcc8;border-radius:10px;background:#fffdf9"></textarea></div>
-      <div style="display:flex;gap:10px;justify-content:flex-end">
-        <button type="button" class="btn" data-modal-close>Cancel</button>
-        <button type="submit" class="btn btn-danger">Force-Cancel Ride</button>
-      </div>
-    </form>`;
 }
 
 /** Pricing — real pricingRules + validated upsert. */
 let PRICING_RULES_LIVE = [];
+let _pricingTab = 'rides';   // category matrix tab — persists across reloads
+let _pricingData = null;     // last fetched payload for tab re-renders
 async function loadPricing() {
   try {
     const res = await OraApi.apiFetch('/v1/admin/pricing-rules');
@@ -2690,7 +2953,8 @@ async function loadPricing() {
     try {
       wallet = (await OraApi.apiFetch('/v1/admin/wallet-config')).data;
     } catch (_) { wallet = null; }
-    vPricing({ rules: res.data.rules, wallet });
+    _pricingData = { rules: res.data.rules, wallet };
+    vPricing(_pricingData);
   } catch (err) {
     vError('pricing', err?.message);
   }
@@ -2716,102 +2980,123 @@ async function loadRevenue() {
   }
 }
 
-/** Settings — real operator list + role catalog. */
-async function loadSettings(tab = 'general', extra = {}) {
+/** Settings — real operator list + role catalog + per-section data. */
+async function loadSettings(tab = 'general', sub = null, extra = {}) {
   try {
     if (!ROLES_META) {
       const meta = await OraApi.apiFetch('/v1/admin/meta');
       ROLES_META = meta.data.roles;
     }
+    const mapped = SETTINGS_SECTION_MAP[tab] || ['general', null];
+    const section = mapped[0];
+    const subTab = sub || mapped[1];
     const data = { rolesMeta: ROLES_META, ...extra };
-    if (tab === 'general') {
-      try {
-        const wc = await OraApi.apiFetch('/v1/admin/wallet-config');
-        data.walletConfig = wc.data?.config || wc.data || null;
-      } catch { data.walletConfig = null; }
+    if (section === 'home') {
+      vSettings(OPERATORS, 'home', data);
+      return;
     }
-    if (tab === 'notifications') {
+    if (section === 'activity' && subTab === 'notifications') {
       try {
-        const n = await OraApi.apiFetch('/v1/admin/notifications?limit=100');
+        const n = await OraApi.apiFetch('/v1/admin/notifications?limit=100&unread=true');
         data.notifications = n.data?.items || n.data?.notifications || [];
-      } catch { data.notifications = []; }
+        data.unreadCount = n.data?.unreadCount;
+      } catch (e) { data.notifications = []; data.notifError = e?.message || 'Failed to load.'; }
     }
-    const res = await OraApi.apiFetch('/v1/admin/operators');
-    OPERATORS = res.data.operators;
-    vSettings(OPERATORS, tab, data);
+    if (subTab) data._sub = subTab;
+    // Operators list is only needed for the Team table + own-identity lines —
+    // a sub-admin without operators.read must still see their other sections.
+    try {
+      const res = await OraApi.apiFetch('/v1/admin/operators');
+      OPERATORS = res.data.operators;
+    } catch { OPERATORS = []; }
+    vSettings(OPERATORS, section, data);
   } catch (err) {
     vError('settings', err?.message);
   }
 }
 
-/** Load the audit log view inside Settings → Access Logs. */
-async function loadAuditLog(targetId) {
-  try {
-    const params = new URLSearchParams();
-    params.set('limit', '100');
-    if (targetId) params.set('targetId', targetId);
-    const res = await OraApi.apiFetch(`/v1/admin/audit?${params}`);
-    const items = res.data?.items || res.data?.entries || [];
-    vSettings(OPERATORS, 'logs', { rolesMeta: ROLES_META, auditItems: items, auditTarget: targetId || '' });
-  } catch (err) {
-    openModal(`<h3 style="margin:0 0 10px">Access Logs</h3><div class="small" style="color:#b91c1c">${esc(err?.message || 'Failed to load audit log.')}</div><div class="actions"><button class="btn btn-outline" data-close-modal>Close</button></div>`);
-  }
-}
-
 function refreshOps() {
-  return OraApi.apiFetch('/v1/admin/operators').then(r => { OPERATORS = r.data.operators; vSettings(OPERATORS); });
+  return OraApi.apiFetch('/v1/admin/operators').then(r => { OPERATORS = r.data.operators; vSettings(OPERATORS, 'team'); });
 }
 
 /** Password change — real Firebase credential mutation. Success is only
  * shown after the identity backend confirms; failures surface verbatim. */
 async function submitPasswordChange(btn) {
   const msg = document.getElementById('pw-msg');
+  const current = document.getElementById('pw-current')?.value || '';
   const pw = document.getElementById('pw-new')?.value || '';
   const confirm = document.getElementById('pw-confirm')?.value || '';
-  if (pw.length < 8) {
-    if (msg) msg.innerHTML = '<div class="small" style="color:#b91c1c;margin-bottom:10px">Password must be at least 8 characters.</div>';
-    return;
-  }
-  if (pw !== confirm) {
-    if (msg) msg.innerHTML = '<div class="small" style="color:#b91c1c;margin-bottom:10px">Passwords do not match.</div>';
-    return;
-  }
+  const fail = (t) => { if (msg) msg.innerHTML = `<div class="small" style="color:#b91c1c;margin-bottom:10px">${esc(t)}</div>`; };
+  if (!current) { fail('Enter your current password first.'); return; }
+  if (pw.length < 8) { fail('Password must be at least 8 characters.'); return; }
+  if (pw !== confirm) { fail('Passwords do not match.'); return; }
+  const me = OraApi.operator();
+  if (!me?.email) { fail('No signed-in admin session.'); return; }
   btn.disabled = true;
+  if (msg) msg.innerHTML = '<div class="small muted" style="margin-bottom:10px">Verifying current password…</div>';
+  try {
+    // Re-authenticate: a wrong current password fails here and the new one
+    // is never submitted — the credential is verified, not just provided.
+    const re = await OraApi.verifyPassword(me.email, current);
+    if (re.idToken) {
+      // Fresh sign-in also refreshes auth_time — keeps step-up routes usable.
+      sessionStorage.setItem('ora.admin.tokens', JSON.stringify({
+        idToken: re.idToken,
+        refreshToken: re.refreshToken,
+        expiresAt: Date.now() + (Number(re.expiresIn || '3600') - 30) * 1000,
+      }));
+    }
+  } catch {
+    fail('Current password is incorrect.');
+    btn.disabled = false;
+    return;
+  }
   if (msg) msg.innerHTML = '<div class="small muted" style="margin-bottom:10px">Updating…</div>';
   try {
     await OraApi.changePassword(pw);
     if (msg) msg.innerHTML = '<div class="small" style="color:#15803d;margin-bottom:10px">Password updated — your session continues with the new credential.</div>';
+    document.getElementById('pw-current').value = '';
     document.getElementById('pw-new').value = '';
     document.getElementById('pw-confirm').value = '';
   } catch (err) {
     const detail = err?.message || err?.error?.message || 'Password update failed.';
-    if (msg) msg.innerHTML = `<div class="small" style="color:#b91c1c;margin-bottom:10px">${esc(String(detail))}</div>`;
+    fail(String(detail));
   } finally {
     btn.disabled = false;
   }
 }
 
+function opPagesChecked() {
+  return [...document.querySelectorAll('.op-page:checked')].map(c => c.value);
+}
+function opRoleForPerms(perms) {
+  const set = new Set(perms);
+  const superSet = (ROLES_META || []).find(r => r.role === 'super_admin')?.defaultPermissions || [];
+  return superSet.length && superSet.every(p => set.has(p)) ? 'super_admin' : 'analyst';
+}
+
 async function submitOpCreate(btn) {
   btn.disabled = true;
   try {
+    const permissions = permsForPages(opPagesChecked());
     const res = await OraApi.apiFetch('/v1/admin/operators', {
       method: 'POST',
       body: JSON.stringify({
         email: document.getElementById('op-email').value.trim(),
         displayName: document.getElementById('op-name').value.trim() || undefined,
-        role: document.getElementById('op-role').value,
+        password: document.getElementById('op-password').value,
+        role: opRoleForPerms(permissions),
+        permissions,
       }),
     });
     await refreshOps();
     openModal(opModal(null, null,
-      res.data.authUserCreated && res.data.emailSent
-        ? `Invite sent — ${res.data.operator.email} will set their own password.`
-        : res.data.authUserCreated
-          ? 'Account created (invite email could not be sent — share a password reset link manually).'
-          : 'Existing account granted admin access.'));
+      res.data.authUserCreated
+        ? `Admin created — ${res.data.operator.email} can sign in with the password you set.`
+        : 'Existing account granted admin access.'), true);
     setTimeout(closeModal, 2600);
   } catch (err) {
-    openModal(opModal(null, err?.message));
+    openModal(opModal(null, err?.message), true);
   }
 }
 
@@ -2821,25 +3106,38 @@ async function submitOpEdit(uid, btn) {
     await OraApi.apiFetch(`/v1/admin/operators/${uid}`, {
       method: 'PATCH',
       body: JSON.stringify({
-        role: document.getElementById('op-role').value,
         status: document.getElementById('op-status').value,
+        permissions: permsForPages(opPagesChecked()),
       }),
     });
     closeModal();
     await refreshOps();
   } catch (err) {
-    openModal(opModal(OPERATORS.find(o => o.uid === uid), err?.message));
+    openModal(opModal(OPERATORS.find(o => o.uid === uid), err?.message), true);
   }
 }
 
-async function submitOpDisable(uid) {
+function confirmOpDelete(op) {
+  openModal(`
+    <div class="modal-head"><h3>Delete Admin</h3><button class="modal-x" data-modal-close>${I.x}</button></div>
+    <p style="font-size:13.5px;margin:6px 0 18px">Permanently delete <b>${esc(op.displayName || op.email || op.uid)}</b>? Their login credentials and admin access are removed immediately — this cannot be undone.</p>
+    <div id="op-del-msg"></div>
+    <div style="display:flex;gap:10px;justify-content:flex-end">
+      <button type="button" class="btn" data-modal-close>Cancel</button>
+      <button type="button" class="btn btn-primary" style="background:#b91c1c" data-op-del-confirm="${esc(op.uid)}">Delete permanently</button>
+    </div>`);
+}
+
+async function submitOpDelete(uid, btn) {
+  btn.disabled = true;
   try {
-    await OraApi.apiFetch(`/v1/admin/operators/${uid}/disable`, { method: 'POST' });
+    await OraApi.apiFetch(`/v1/admin/operators/${uid}`, { method: 'DELETE' });
     closeModal();
     await refreshOps();
   } catch (err) {
-    closeModal();
-    alert(err?.message || 'Failed to disable operator.');
+    const el = document.getElementById('op-del-msg');
+    if (el) el.innerHTML = `<div class="login-error">${esc(err?.message || 'Failed to delete.')}</div>`;
+    btn.disabled = false;
   }
 }
 
@@ -2859,8 +3157,14 @@ async function loadDashboard(days = DASH_DAYS) {
     vDashboard(dashRes.data, fin, rep, DASH_DAYS);
     pollTimer = setInterval(async () => {
       try {
-        const fresh = await OraApi.apiFetch('/v1/admin/dashboard');
-        vDashboard(fresh.data, fin, rep, DASH_DAYS);
+        // Refresh the whole surface each tick — stats, finance and reports —
+        // so no block sits stale while the vendor keeps the page open.
+        const [freshDash, freshFin, freshRep] = await Promise.all([
+          OraApi.apiFetch('/v1/admin/dashboard'),
+          OraApi.apiFetch(`/v1/admin/finance?days=${DASH_DAYS}`).catch(() => null),
+          OraApi.apiFetch(`/v1/admin/reports/overview?days=${DASH_DAYS}`).catch(() => null),
+        ]);
+        vDashboard(freshDash.data, freshFin?.data || fin, freshRep?.data || rep, DASH_DAYS);
       } catch { /* keep last good render; next tick retries */ }
     }, 30000);
   } catch (err) {
@@ -2905,6 +3209,12 @@ document.addEventListener('click', e => {
   if (rev) { location.hash = '#/drivers/' + rev.dataset.review; return; }
   const dDays = e.target.closest('[data-dash-days]');
   if (dDays) { loadDashboard(+dDays.dataset.dashDays); return; }
+  const pTab = e.target.closest('[data-ptab]');
+  if (pTab) {
+    _pricingTab = pTab.dataset.ptab;
+    if (_pricingData) vPricing(_pricingData);
+    return;
+  }
   if (e.target.closest('[data-modal-close]')) { closeModal(); return; }
   if (e.target.classList && e.target.classList.contains('modal-overlay')) { closeModal(); return; }
   const pwTog = e.target.closest('[data-pw-toggle]');
@@ -2919,31 +3229,30 @@ document.addEventListener('click', e => {
     return;
   }
   const opAdd = e.target.closest('[data-op-add]');
-  if (opAdd) { openModal(opModal(null)); return; }
+  if (opAdd) { openModal(opModal(null), true); return; }
   const opEdit = e.target.closest('[data-op-edit]');
-  if (opEdit) { openModal(opModal(OPERATORS.find(o => o.uid === opEdit.dataset.opEdit))); return; }
+  if (opEdit) { openModal(opModal(OPERATORS.find(o => o.uid === opEdit.dataset.opEdit)), true); return; }
   const opDis = e.target.closest('[data-op-disable]');
-  if (opDis) {
-    const op = OPERATORS.find(o => o.uid === opDis.dataset.opDisable);
-    openModal(`
-      <div class="modal-head"><h3>Disable Admin</h3><button class="modal-x" data-modal-close>${I.x}</button></div>
-      <p style="font-size:13.5px;margin-bottom:16px">Revoke admin access for <strong>${esc(op?.displayName || op?.email || opDis.dataset.opDisable)}</strong>? Their operator record is kept for audit.</p>
-      <div style="display:flex;gap:10px;justify-content:flex-end">
-        <button class="btn" data-modal-close>Cancel</button>
-        <button class="btn btn-danger" data-op-confirm="${esc(opDis.dataset.opDisable)}">Disable</button>
-      </div>`);
+  if (opDis) { confirmOpDelete(OPERATORS.find(o => o.uid === opDis.dataset.opDisable) || { uid: opDis.dataset.opDisable }); return; }
+  const opConf = e.target.closest('[data-op-del-confirm]');
+  if (opConf) { submitOpDelete(opConf.dataset.opDelConfirm, opConf); return; }
+
+  const notifRead = e.target.closest('[data-notif-read]');
+  if (notifRead) {
+    notifRead.disabled = true;
+    OraApi.apiFetch('/v1/admin/notifications/read', {
+      method: 'POST',
+      body: JSON.stringify({ ids: [notifRead.dataset.notifRead] }),
+    }).then(() => { refreshNotifBadge(); loadSettings('activity', 'notifications'); })
+      .catch(() => loadSettings('activity', 'notifications'));
     return;
   }
-  const opConf = e.target.closest('[data-op-confirm]');
-  if (opConf) { submitOpDisable(opConf.dataset.opConfirm); return; }
-  const auditLoad = e.target.closest('[data-audit-load]');
-  if (auditLoad) { loadAuditLog(document.getElementById('audit-target')?.value.trim()); return; }
   const notifReadAll = e.target.closest('[data-notif-readall]');
   if (notifReadAll) {
     notifReadAll.disabled = true;
     OraApi.apiFetch('/v1/admin/notifications/read', { method: 'POST', body: '{}' })
-      .then(() => { refreshNotifBadge(); loadSettings('notifications'); })
-      .catch(() => loadSettings('notifications'));
+      .then(() => { refreshNotifBadge(); loadSettings('activity', 'notifications'); })
+      .catch(() => loadSettings('activity', 'notifications'));
     return;
   }
   const dFilter = e.target.closest('[data-driver-filter]');
@@ -2959,7 +3268,7 @@ document.addEventListener('click', e => {
   const vFilter = e.target.closest('[data-vendor-filter]');
   if (vFilter) {
     document.getElementById('app').innerHTML = loadingBlock();
-    loadVendors(vFilter.dataset.vendorFilter, VENDOR_QUERY, VENDOR_KIND, VENDOR_CITY);
+    loadVendors(vFilter.dataset.vendorFilter, VENDOR_QUERY, VENDOR_KIND);
     return;
   }
   const vView = e.target.closest('[data-vvendor]');
@@ -2971,7 +3280,7 @@ document.addEventListener('click', e => {
   const rlFilter = e.target.closest('[data-rental-filter]');
   if (rlFilter) {
     document.getElementById('app').innerHTML = loadingBlock();
-    loadRentalListings(rlFilter.dataset.rentalFilter, RENTAL_QUERY, RENTAL_CITY);
+    loadRentalListings(rlFilter.dataset.rentalFilter, RENTAL_QUERY);
     return;
   }
   const rlView = e.target.closest('[data-rlisting]');
@@ -2981,7 +3290,7 @@ document.addEventListener('click', e => {
   const slFilter = e.target.closest('[data-service-filter]');
   if (slFilter) {
     document.getElementById('app').innerHTML = loadingBlock();
-    loadServiceListings(slFilter.dataset.serviceFilter, SERVICE_QUERY, SERVICE_CITY, SERVICE_CAT, SERVICE_SUBCAT);
+    loadServiceListings(slFilter.dataset.serviceFilter, SERVICE_QUERY);
     return;
   }
   const slView = e.target.closest('[data-slisting]');
@@ -3003,7 +3312,7 @@ document.addEventListener('click', e => {
   const rbFilter = e.target.closest('[data-rb-filter]');
   if (rbFilter) {
     document.getElementById('app').innerHTML = loadingBlock();
-    loadRentalBookings(rbFilter.dataset.rbFilter, RBOOKING_QUERY, RBOOKING_CITY);
+    loadRentalBookings(rbFilter.dataset.rbFilter, RBOOKING_QUERY);
     return;
   }
   const rbView = e.target.closest('[data-rbooking]');
@@ -3011,7 +3320,7 @@ document.addEventListener('click', e => {
   const rbCursor = e.target.closest('[data-rb-cursor]');
   if (rbCursor) {
     document.getElementById('app').innerHTML = loadingBlock();
-    loadRentalBookings(RBOOKING_FILTER, RBOOKING_QUERY, RBOOKING_CITY, rbCursor.dataset.rbCursor);
+    loadRentalBookings(RBOOKING_FILTER, RBOOKING_QUERY, rbCursor.dataset.rbCursor);
     return;
   }
   const uTab = e.target.closest('[data-user-tab]');
@@ -3030,10 +3339,25 @@ document.addEventListener('click', e => {
     loadRides(rTab.dataset.rideTab, RIDE_QUERY);
     return;
   }
+  const lTab = e.target.closest('[data-log-tab]');
+  if (lTab && LOG_DATA) { vLogistics({ ...LOG_DATA, tab: lTab.dataset.logTab }); LOG_TAB = lTab.dataset.logTab; return; }
+  if (lTab) { loadLogistics(lTab.dataset.logTab, LOG_QUERY); return; }
+  const rExport = e.target.closest('[data-ride-export]');
+  if (rExport) {
+    e.preventDefault();
+    exportRidesPdf([rExport.dataset.rideExport]).catch(err => alert(err?.message || 'Export failed'));
+    return;
+  }
+  if (e.target.closest('#rides-export-sel')) {
+    exportRidesPdf([...RIDE_SEL]).catch(err => alert(err?.message || 'Export failed'));
+    return;
+  }
+  if (e.target.closest('#log-export-sel')) {
+    exportRidesPdf([...LOG_SEL]).catch(err => alert(err?.message || 'Export failed'));
+    return;
+  }
   const rView = e.target.closest('[data-rview]');
-  if (rView) { loadRideDetail(rView.dataset.rview); return; }
-  const rCancel = e.target.closest('[data-ride-cancel]');
-  if (rCancel) { openModal(rideCancelModal(rCancel.dataset.rideCancel)); return; }
+  if (rView && !e.target.closest('[data-nodetail]')) { loadRideDetail(rView.dataset.rview); return; }
   const pOff = e.target.closest('[data-prule-off]');
   if (pOff) {
     const [city, cat] = pOff.dataset.pruleOff.split('/');
@@ -3050,11 +3374,6 @@ document.addEventListener('click', e => {
 
 document.addEventListener('submit', e => {
   if (e.target.id === 'login-form') { e.preventDefault(); doLogin(); }
-  if (e.target.id === 'audit-filter') {
-    e.preventDefault();
-    loadAuditLog(document.getElementById('audit-target')?.value.trim());
-    return;
-  }
   if (e.target.id === 'pw-change-form') {
     e.preventDefault();
     submitPasswordChange(e.target.querySelector('[type=submit]'));
@@ -3065,19 +3384,8 @@ document.addEventListener('submit', e => {
   if (e.target.id === 'driver-search') {
     e.preventDefault();
     loadDrivers(DRIVER_FILTER, document.getElementById('driver-q').value.trim(),
-      document.getElementById('driver-avail')?.value || '',
-      document.getElementById('driver-cat')?.value || '',
-      document.getElementById('driver-city')?.value.trim() || '');
-  }
-  if (e.target.id === 'driver-note-form') {
-    e.preventDefault();
-    const f = e.target;
-    const btn = f.querySelector('[type=submit]');
-    btn.disabled = true;
-    OraApi.apiFetch(`/v1/admin/drivers/${f.dataset.did}/notes`, {
-      method: 'POST',
-      body: JSON.stringify({ body: document.getElementById('driver-note-text').value.trim() }),
-    }).then(() => loadDriverReview(f.dataset.did)).catch(err => { alert(err?.message); btn.disabled = false; });
+      document.getElementById('driver-role')?.value || '',
+      document.getElementById('driver-cat')?.value || '');
   }
   if (e.target.id === 'dedit-form') {
     e.preventDefault();
@@ -3107,8 +3415,7 @@ document.addEventListener('submit', e => {
   if (e.target.id === 'vendor-search') {
     e.preventDefault();
     loadVendors(VENDOR_FILTER, document.getElementById('vendor-q').value.trim(),
-      document.getElementById('vendor-kind')?.value || '',
-      document.getElementById('vendor-city')?.value.trim() || '');
+      document.getElementById('vendor-kind')?.value || '');
   }
   if (e.target.id === 'vaction-form') {
     e.preventDefault();
@@ -3159,19 +3466,15 @@ document.addEventListener('submit', e => {
   }
   if (e.target.id === 'service-search') {
     e.preventDefault();
-    const catVal = document.getElementById('service-cat')?.value || '';
-    loadServiceListings(SERVICE_FILTER, document.getElementById('service-q').value.trim(), document.getElementById('service-city').value.trim(),
-      catVal, document.getElementById('service-subcat')?.value || '');
+    loadServiceListings(SERVICE_FILTER, document.getElementById('service-q').value.trim());
   }
   if (e.target.id === 'rental-search') {
     e.preventDefault();
-    loadRentalListings(RENTAL_FILTER, document.getElementById('rental-q').value.trim(),
-      document.getElementById('rental-city')?.value.trim() || '');
+    loadRentalListings(RENTAL_FILTER, document.getElementById('rental-q').value.trim());
   }
   if (e.target.id === 'rbooking-search') {
     e.preventDefault();
-    loadRentalBookings(RBOOKING_FILTER, document.getElementById('rbooking-q').value.trim(),
-      document.getElementById('rbooking-city')?.value.trim() || '');
+    loadRentalBookings(RBOOKING_FILTER, document.getElementById('rbooking-q').value.trim());
   }
   if (e.target.id === 'rlaction-form') {
     e.preventDefault();
@@ -3200,41 +3503,66 @@ document.addEventListener('submit', e => {
     e.preventDefault();
     loadRides(RIDE_TAB, document.getElementById('ride-q').value.trim());
   }
-  if (e.target.id === 'ride-cancel-form') {
+  if (e.target.id === 'log-search') {
     e.preventDefault();
-    const f = e.target;
-    const btn = f.querySelector('[type=submit]');
-    btn.disabled = true;
-    OraApi.apiFetch(`/v1/admin/rides/${f.dataset.rid}/force-cancel`, {
-      method: 'POST',
-      body: JSON.stringify({ reason: document.getElementById('ride-cancel-reason').value.trim() }),
-    })
-      .then(async () => { closeModal(); await loadRides(RIDE_TAB, RIDE_QUERY); loadRideDetail(f.dataset.rid); })
-      .catch(err => { openModal(rideCancelModal(f.dataset.rid, err?.message)); });
+    loadLogistics(LOG_TAB, document.getElementById('log-q').value.trim());
   }
-  if (e.target.id === 'walletfee-form') {
+  if (e.target.id === 'ride-cancel-form') {
+    // Cancel affordance removed — rides/logistics pages are records, not ops.
+    // The backend force-cancel endpoint remains for emergency API use.
+    e.preventDefault();
+  }
+  if (e.target.classList && e.target.classList.contains('walletfee-form')) {
     e.preventDefault();
     const f = e.target;
     const btn = f.querySelector('[type=submit]');
     btn.disabled = true;
-    const points = Number(new FormData(f).get('rentalListingFeePoints'));
+    const key = f.dataset.feeKey;
+    const points = Number(new FormData(f).get(key));
     OraApi.apiFetch('/v1/admin/wallet-config', {
       method: 'PUT',
-      body: JSON.stringify({ rentalListingFeePoints: points }),
+      body: JSON.stringify({ [key]: points }),
     })
       .then(() => loadPricing())
       .catch(err => { alert(err?.message || 'Failed to update the listing fee.'); btn.disabled = false; });
+  }
+  if (e.target.id === 'commissionbps-form') {
+    e.preventDefault();
+    const f = e.target;
+    const btn = f.querySelector('[type=submit]');
+    btn.disabled = true;
+    const fd = new FormData(f);
+    const commissionBps = {};
+    for (const role of ['driver', 'cargo']) {
+      commissionBps[role] = Math.round(Number(fd.get(role)) * 100);
+    }
+    OraApi.apiFetch('/v1/admin/wallet-config', {
+      method: 'PUT',
+      body: JSON.stringify({ commissionBps }),
+    })
+      .then(() => loadPricing())
+      .catch(err => { alert(err?.message || 'Failed to update commissions.'); btn.disabled = false; });
   }
   if (e.target.id === 'prule-form') {
     e.preventDefault();
     const f = e.target;
     const btn = f.querySelector('[type=submit]');
+    const fd = new FormData(f);
+    // Create mode resolves city/category from inputs; edit mode from the row.
+    const city = (f.dataset.create ? String(fd.get('_city') || '').trim() : f.dataset.city).toLowerCase();
+    const cat = (f.dataset.create
+      ? String(fd.get('_cat') || '').trim()
+      : f.dataset.cat).toLowerCase();
+    if (!city || !cat) { alert('City and category are required.'); return; }
     btn.disabled = true;
     const body = {};
-    for (const [k, v] of new FormData(f).entries()) { if (v !== '') body[k] = Number(v); }
-    submitPricingRule(f.dataset.city, f.dataset.cat, body)
+    for (const [k, v] of fd.entries()) {
+      if (k.startsWith('_') || v === '') continue;
+      body[k] = Number(v);
+    }
+    submitPricingRule(city, cat, body)
       .then(() => loadPricing())
-      .catch(err => alert(err?.message || 'Failed to update rule.'))
+      .catch(err => alert(err?.message || 'Failed to save rule.'))
       .finally(() => { btn.disabled = false; });
   }
 });
@@ -3277,14 +3605,59 @@ document.addEventListener('input', e => {
 });
 
 document.addEventListener('change', e => {
+  // Booking-record selection checkboxes — update the export bar count.
+  const rc = e.target.closest?.('[data-ride-check]');
+  if (rc) {
+    rc.checked ? RIDE_SEL.add(rc.dataset.rideCheck) : RIDE_SEL.delete(rc.dataset.rideCheck);
+    const bar = document.getElementById('rides-export-sel');
+    if (bar) {
+      bar.disabled = !RIDE_SEL.size;
+      bar.innerHTML = `${I.download} Export selected${RIDE_SEL.size ? ` (${RIDE_SEL.size})` : ''}`;
+    }
+    return;
+  }
+  const lc = e.target.closest?.('[data-log-check]');
+  if (lc) {
+    lc.checked ? LOG_SEL.add(lc.dataset.logCheck) : LOG_SEL.delete(lc.dataset.logCheck);
+    const bar = document.getElementById('log-export-sel');
+    if (bar) {
+      bar.disabled = !LOG_SEL.size;
+      bar.innerHTML = `${I.download} Export selected${LOG_SEL.size ? ` (${LOG_SEL.size})` : ''}`;
+    }
+    return;
+  }
+  if (e.target.id === 'rides-check-all') {
+    document.querySelectorAll('[data-ride-check]').forEach(cb => {
+      cb.checked = e.target.checked;
+      e.target.checked ? RIDE_SEL.add(cb.dataset.rideCheck) : RIDE_SEL.delete(cb.dataset.rideCheck);
+    });
+    const bar = document.getElementById('rides-export-sel');
+    if (bar) {
+      bar.disabled = !RIDE_SEL.size;
+      bar.innerHTML = `${I.download} Export selected${RIDE_SEL.size ? ` (${RIDE_SEL.size})` : ''}`;
+    }
+    return;
+  }
+  if (e.target.id === 'log-check-all') {
+    document.querySelectorAll('[data-log-check]').forEach(cb => {
+      cb.checked = e.target.checked;
+      e.target.checked ? LOG_SEL.add(cb.dataset.logCheck) : LOG_SEL.delete(cb.dataset.logCheck);
+    });
+    const bar = document.getElementById('log-export-sel');
+    if (bar) {
+      bar.disabled = !LOG_SEL.size;
+      bar.innerHTML = `${I.download} Export selected${LOG_SEL.size ? ` (${LOG_SEL.size})` : ''}`;
+    }
+    return;
+  }
   // Any <select> inside a search-row applies its filter immediately —
   // waiting for an explicit submit made dropdowns feel dead.
   if (e.target.tagName === 'SELECT' && e.target.closest?.('form.search-row')) {
-    if (e.target.id === 'service-cat') {
-      // Subcategory options depend on the chosen category — reset it so a
-      // stale subcategory can never silently filter results.
-      const sub = document.getElementById('service-subcat');
-      if (sub) sub.value = '';
+    if (e.target.id === 'driver-role') {
+      // Category options depend on driver type — a ride category must not
+      // linger into a logistics filter (and vice versa).
+      const cat = document.getElementById('driver-cat');
+      if (cat) cat.value = '';
     }
     e.target.closest('form.search-row').requestSubmit();
     return;

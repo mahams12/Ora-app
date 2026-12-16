@@ -11,8 +11,11 @@ async function main() {
   if (!getApps().length) initializeApp({ credential: cert(sa) });
   const custom = await getAuth().createCustomToken(uid);
   const apiKey = 'AIzaSyD7c36Ib75-RfI_apkBbvDNvAn1HVLjsrQ';
+  const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST
+    ? `http://${process.env.FIREBASE_AUTH_EMULATOR_HOST}/identitytoolkit.googleapis.com`
+    : 'https://identitytoolkit.googleapis.com';
   const res = await fetch(
-    `https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=${apiKey}`,
+    `${authHost}/v1/accounts:signInWithCustomToken?key=${apiKey}`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

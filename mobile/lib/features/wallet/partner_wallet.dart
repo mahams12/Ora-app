@@ -13,9 +13,11 @@ import '../../core/network/request_context.dart';
 ///                                  lowBalance, acceptBlocked }
 ///   GET  /wallet/transactions  → { entries: [WalletLedgerEntry] }
 ///   GET  /wallet/topups        → { topups: [WalletTopup] }
-///   POST /wallet/topups        → { topup } — creates a PENDING request;
-///                                points only credit after server-side
-///                                payment verification (internal resolver).
+///   POST /wallet/topups        → { topup } — credits points instantly for
+///                                'credit' kind; 'debit' (withdrawal)
+///                                requests stay PENDING until reviewed.
+///   POST /wallet/rewards/ack   → marks the welcome bonus popup as seen.
+///   PATCH /wallet/payout-account → saves the payout bank account.
 enum PartnerWalletTxnKind { topUp, commission, withdrawal }
 
 /// One ledger row — points are signed (+ top-up, − deduction).
@@ -40,6 +42,7 @@ class PartnerWalletTxn {
     final type = json['type'] as String? ?? '';
     final kind = switch (type) {
       'TOPUP_CREDIT' => PartnerWalletTxnKind.topUp,
+      'WELCOME_CREDIT' => PartnerWalletTxnKind.topUp,
       'WITHDRAWAL_DEBIT' => PartnerWalletTxnKind.withdrawal,
       'COMMISSION_DEBIT' => PartnerWalletTxnKind.commission,
       _ => (json['pointsDelta'] as num? ?? 0) >= 0
@@ -48,17 +51,19 @@ class PartnerWalletTxn {
     };
     final role = json['role'] as String?;
     final sourceId = json['sourceId'] as String?;
-    final title = switch (kind) {
-      PartnerWalletTxnKind.topUp => 'Points Added',
-      PartnerWalletTxnKind.commission => 'Commission Deducted',
-      PartnerWalletTxnKind.withdrawal => 'Withdrawal',
+    final title = switch ((kind, type)) {
+      (_, 'WELCOME_CREDIT') => 'Welcome Bonus',
+      (PartnerWalletTxnKind.topUp, _) => 'Points Added',
+      (PartnerWalletTxnKind.commission, _) => 'Commission Deducted',
+      (PartnerWalletTxnKind.withdrawal, _) => 'Withdrawal',
     };
-    final subtitle = switch (kind) {
-      PartnerWalletTxnKind.topUp =>
+    final subtitle = switch ((kind, type)) {
+      (_, 'WELCOME_CREDIT') => 'Sign-up reward • ORA',
+      (PartnerWalletTxnKind.topUp, _) =>
         'via ${_methodLabel(json['paymentMethod'] as String?)} • Top-up',
-      PartnerWalletTxnKind.commission =>
+      (PartnerWalletTxnKind.commission, _) =>
         '${_roleLabel(role)}${sourceId != null ? ' • #${_shortId(sourceId)}' : ''}',
-      PartnerWalletTxnKind.withdrawal =>
+      (PartnerWalletTxnKind.withdrawal, _) =>
         'via ${_methodLabel(json['paymentMethod'] as String?)}',
     };
     return PartnerWalletTxn(
@@ -108,7 +113,8 @@ class PartnerWalletTxn {
   }
 }
 
-/// A top-up / withdrawal request — PENDING until the server verifies payment.
+/// A top-up / withdrawal record — credits resolve instantly; withdrawals
+/// stay PENDING until server-side review.
 class WalletTopup {
   const WalletTopup({
     required this.topupId,
@@ -150,6 +156,9 @@ class PartnerWalletState {
     required this.commissionBps,
     required this.lowBalance,
     required this.acceptBlocked,
+    required this.welcomeBonusPoints,
+    required this.welcomeBonusSeen,
+    required this.payoutAccount,
   });
 
   /// 1 point = Rs 1 (inDrive-style prepaid wallet).
@@ -170,6 +179,15 @@ class PartnerWalletState {
 
   /// Negative balance — server blocks new accepts until recharged.
   final bool acceptBlocked;
+
+  /// One-time sign-up bonus — the wallet shows the congratulations popup
+  /// until `welcomeBonusSeen` is acked. 0 when no bonus was granted.
+  final int welcomeBonusPoints;
+  final bool welcomeBonusSeen;
+
+  /// Partner's payout bank/wallet account (accountTitle, bankName,
+  /// accountNumber) — null until attached.
+  final Map<String, String>? payoutAccount;
 }
 
 /// Remote data source for `/v1/wallet`.
@@ -216,8 +234,8 @@ class PartnerWalletApi {
     ];
   }
 
-  /// Creates a PENDING top-up (credit) or withdrawal (debit) request. Points
-  /// move only after server-side verification — never on this call.
+  /// Creates a top-up (credit — instant) or withdrawal (debit — pending
+  /// review) request.
   Future<WalletTopup> createTopup({
     required int points,
     required String method,
@@ -237,6 +255,33 @@ class PartnerWalletApi {
       idempotent: true,
     );
     return WalletTopup.fromJson(response.data!['topup'] as Map<String, dynamic>);
+  }
+
+  /// Marks the welcome bonus popup as seen — idempotent on the server.
+  Future<void> ackWelcomeBonus({required RequestContext context}) async {
+    await _apiClient.post<Map<String, dynamic>>(
+      '/wallet/rewards/ack',
+      data: const {},
+      context: context,
+    );
+  }
+
+  /// Saves the partner's payout bank/wallet account.
+  Future<void> savePayoutAccount({
+    required String accountTitle,
+    required String bankName,
+    required String accountNumber,
+    required RequestContext context,
+  }) async {
+    await _apiClient.patch<Map<String, dynamic>>(
+      '/wallet/payout-account',
+      data: {
+        'accountTitle': accountTitle,
+        'bankName': bankName,
+        'accountNumber': accountNumber,
+      },
+      context: context,
+    );
   }
 }
 
@@ -261,6 +306,9 @@ final partnerWalletProvider = FutureProvider.autoDispose<PartnerWalletState>((
 
   final config = (wallet['config'] as Map<String, dynamic>?) ?? const {};
   final bpsRaw = (config['commissionBps'] as Map<String, dynamic>?) ?? const {};
+  final rewards = (wallet['rewards'] as Map<String, dynamic>?) ?? const {};
+  final welcome = (rewards['welcomeBonus'] as Map<String, dynamic>?) ?? const {};
+  final payout = (wallet['payoutAccount'] as Map<String, dynamic>?) ?? const {};
   return PartnerWalletState(
     balancePoints: (wallet['points'] as num? ?? 0).toInt(),
     transactions: transactions,
@@ -274,6 +322,13 @@ final partnerWalletProvider = FutureProvider.autoDispose<PartnerWalletState>((
     },
     lowBalance: wallet['lowBalance'] == true,
     acceptBlocked: wallet['acceptBlocked'] == true,
+    welcomeBonusPoints: (welcome['points'] as num? ?? 0).toInt(),
+    welcomeBonusSeen: welcome['seen'] == true,
+    payoutAccount: payout.isEmpty
+        ? null
+        : {
+            for (final e in payout.entries) e.key: e.value?.toString() ?? '',
+          },
   );
 });
 
@@ -304,7 +359,31 @@ final partnerWalletActionsProvider = Provider((ref) {
     return topup;
   }
 
-  return (requestTopup: requestTopup, requestWithdrawal: requestWithdrawal);
+  Future<void> ackWelcomeBonus() async {
+    await api.ackWelcomeBonus(context: client.newContext());
+    ref.invalidate(partnerWalletProvider);
+  }
+
+  Future<void> savePayoutAccount({
+    required String accountTitle,
+    required String bankName,
+    required String accountNumber,
+  }) async {
+    await api.savePayoutAccount(
+      accountTitle: accountTitle,
+      bankName: bankName,
+      accountNumber: accountNumber,
+      context: client.newContext(),
+    );
+    ref.invalidate(partnerWalletProvider);
+  }
+
+  return (
+    requestTopup: requestTopup,
+    requestWithdrawal: requestWithdrawal,
+    ackWelcomeBonus: ackWelcomeBonus,
+    savePayoutAccount: savePayoutAccount,
+  );
 });
 
 /// Snapshot of the admin-configured rental listing fee plus the vendor's

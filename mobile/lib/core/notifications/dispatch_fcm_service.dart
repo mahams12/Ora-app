@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -9,6 +10,8 @@ import '../../app/router/routes.dart';
 import '../../features/driver/data/driver_device_token_remote_data_source.dart';
 import '../../features/driver/presentation/view_models/driver_invites_view_model.dart';
 import '../../features/driver/presentation/view_models/driver_open_rides_view_model.dart';
+import '../../features/marketplace/rental/presentation/views/rental_chat_view.dart';
+import '../../features/marketplace/services/presentation/views/service_inquiry_thread_view.dart';
 import '../network/api_client.dart';
 import 'dispatch_fcm_local_notifications.dart';
 import 'dispatch_invite_message.dart';
@@ -236,10 +239,15 @@ class DispatchFcmService {
 
   /// Route a local-notification tap. Payloads are prefixed at creation:
   /// `dispatch|<eventId>|<serviceType>` for invites, `passenger|<rideId>`
-  /// for passenger alerts. Bare ids (pre-prefix installs) fall back to the
-  /// driver open feed, matching historical behavior.
+  /// for passenger alerts, `chat|<kind>|<threadId>` for inquiry messages.
+  /// Bare ids (pre-prefix installs) fall back to the driver open feed,
+  /// matching historical behavior.
   void _routeNotificationTap(GoRouter router, WidgetRef ref, String payload) {
     final parts = payload.split('|');
+    if (parts.length >= 3 && parts.first == 'chat') {
+      _navigateToChat(router, kind: parts[1], threadId: parts[2]);
+      return;
+    }
     if (parts.length >= 2 && parts.first == 'dispatch') {
       _navigateToOpenRides(
         router,
@@ -270,6 +278,35 @@ class DispatchFcmService {
       return;
     }
     _navigateToOpenRides(router, ref, eventId: payload);
+  }
+
+  /// Open the tapped chat thread directly on the root navigator — chat
+  /// screens are pushed (not go_router routes), so the thread view lands on
+  /// top of whatever page is current.
+  void _navigateToChat(
+    GoRouter router, {
+    required String kind,
+    required String threadId,
+  }) {
+    final nav = router.routerDelegate.navigatorKey.currentState;
+    if (nav == null) return;
+    if (kind == 'service') {
+      unawaited(
+        nav.push(
+          MaterialPageRoute<void>(
+            builder: (_) => ServiceInquiryThreadView(threadId: threadId),
+          ),
+        ),
+      );
+    } else {
+      unawaited(
+        nav.push(
+          MaterialPageRoute<void>(
+            builder: (_) => RentalChatView(threadId: threadId),
+          ),
+        ),
+      );
+    }
   }
 
   /// Passenger-visible alerts for high-signal lifecycle events. Everything

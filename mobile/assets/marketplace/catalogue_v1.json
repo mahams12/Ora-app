@@ -124,7 +124,7 @@
       {"id": "music_lessons", "image": "services/subs/music_lessons.webp", "name": "Music lessons", "keywords": ["guitar", "piano", "music", "singing"]},
       {"id": "driving_instruction", "name": "Driving instruction", "keywords": ["driving", "license", "learner"]},
       {"id": "corporate_training", "name": "Professional skills & corporate training", "keywords": ["corporate", "skills", "workshop", "training"]}]},
-    {"id": "health", "name": "Health & Wellness", "image": "services/health.webp", "subcategories": [
+    {"id": "health", "name": "Health & Pharmacy", "image": "services/health.webp", "subcategories": [
       {"id": "doctor_visit", "name": "Doctor home visits", "keywords": ["doctor", "physician", "home visit", "gp"]},
       {"id": "home_nursing", "name": "Home nursing, attendants, elderly & post-surgery care", "keywords": ["nurse", "attendant", "elderly", "caregiver"]},
       {"id": "physiotherapy", "name": "Physiotherapy", "keywords": ["physio", "rehab", "back pain"]},
@@ -132,7 +132,7 @@
       {"id": "medical_equipment", "image": "services/subs/medical_equipment.webp", "name": "Medical equipment rental", "keywords": ["wheelchair", "hospital bed", "oxygen", "equipment"]},
       {"id": "vaccination", "name": "Vaccination services", "keywords": ["vaccine", "injection", "immunization"]},
       {"id": "dietitian", "name": "Dietitian consultation", "keywords": ["diet", "nutrition", "weight loss"]},
-      {"id": "mental_wellness", "name": "Mental wellness counselling", "keywords": ["therapy", "counselor", "psychologist", "mental health"]},
+      {"id": "mental_wellness", "name": "Pharmacy", "keywords": ["pharmacy", "medicine", "chemist", "drugstore", "prescription"]},
       {"id": "dental_eye", "name": "Dental & eye-care appointments", "keywords": ["dentist", "teeth", "eye", "optician"]}]},
     {"id": "family_pet", "name": "Child, Family & Pet Services", "image": "services/family_pet.webp", "subcategories": [
       {"id": "childcare", "name": "Babysitting, nanny & childcare", "keywords": ["babysitter", "nanny", "kids", "child care"]},
