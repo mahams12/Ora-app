@@ -38,6 +38,7 @@ function seedApprovedOnline(
     driverId: uid,
     userId: uid,
     availabilityState: 'online',
+    vehicle: { category: 'zip' },
     ...overrides,
   });
 }

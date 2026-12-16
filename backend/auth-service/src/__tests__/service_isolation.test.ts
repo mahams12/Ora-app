@@ -50,7 +50,7 @@ function seedDriver(
     userId: uid,
     fullName: `Driver ${uid}`,
     vehicle: {
-      category: 'car',
+      category: 'zip',
       make: 'Toyota',
       model: 'Corolla',
       year: 2021,
@@ -75,7 +75,10 @@ function seedCargoPartner(
     banned: false,
     displayName: uid,
     vendorApplications: {
-      cargo: { status: 'approved', details: { vehicleType } },
+      cargo: {
+        status: 'approved',
+        details: { vehicleType, loadCapacity: '1 – 3 tons' },
+      },
     },
   });
   db.seed('drivers', uid, {

@@ -51,6 +51,14 @@ function seedDriver(
     banned: false,
     ...overrides,
   });
+  // Vehicle-category matching: ride requests in this suite use category
+  // 'easy', served only by 'easy'-class drivers (fail-closed otherwise).
+  db.seed('drivers', uid, {
+    driverId: uid,
+    userId: uid,
+    vehicle: { category: 'easy' },
+    availabilityState: 'online',
+  });
 }
 
 function seedPricing(
@@ -95,7 +103,7 @@ const createBody = {
   pickup: { lat: 24.86, lng: 67.0, address: 'A' },
   destination: { lat: 24.9, lng: 67.1, address: 'B' },
   city: 'Karachi',
-  category: 'economy',
+  category: 'easy',
   serviceType: 'ride',
   passengerOfferMinor: 25000,
   pricingSnapshotId: 'snap-1',
@@ -778,7 +786,7 @@ describe('ride HTTP vertical slice', () => {
       inputs: {
         distanceKm: 5.2,
         durationMin: 18,
-        category: 'economy',
+        category: 'easy',
         serviceType: 'intercity',
       },
     });
@@ -819,7 +827,7 @@ describe('ride HTTP vertical slice', () => {
         ...createBody,
         pricingSnapshotId: 'snap-ic',
         serviceType: 'intercity',
-        category: 'economy',
+        category: 'easy',
       });
     expect(ok.status).toBe(201);
     expect(ok.body.data.serviceType).toBe('intercity');
@@ -1946,7 +1954,7 @@ describe('Phase 2I ride list / history', () => {
       state: 'SEARCHING',
       version: 1,
       requestVersion: 1,
-      category: 'economy',
+      category: 'easy',
       serviceType: 'ride',
       pickup: { lat: 24.86, lng: 67.0 },
       destination: { lat: 24.9, lng: 67.1 },

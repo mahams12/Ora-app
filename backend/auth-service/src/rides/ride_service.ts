@@ -12,9 +12,20 @@ import {
   assertPassenger,
   canServeServiceType,
   isDeliveryEligible,
+  isDriverApproved,
   loadActor,
   type EligibleActor,
 } from './eligibility';
+import {
+  cargoPartnerCapacityKg,
+  cargoPartnerClass,
+  cargoPartnerServesMoveCategory,
+  cargoWeightWithinCapacity,
+  driverRideClass,
+  rideCategoryServedByDriver,
+  assertTrailerCapacityInsideTx,
+  writePartnerJobLockTx,
+} from './vehicle_matching';
 import {
   assertOfferWithinBounds,
   loadPricingSnapshot,
@@ -70,7 +81,6 @@ import {
   DISPUTE_CATEGORIES,
   DISPUTES_COLLECTION,
   driverCourierVehicle,
-  moveVehicleFromCargoType,
   IDEMPOTENCY_TTL_MS,
   IdempotencyReplay,
   MAX_OFFERS_SUPERSEDE_IN_TXN,
@@ -1282,6 +1292,41 @@ function isOpenDiscoverable(ride: RideDoc, nowMs: number): boolean {
   return true;
 }
 
+/**
+ * Vehicle-category matching for open discovery — the same rules enforced
+ * at dispatch-wave selection and offer submission, so a request never
+ * appears that the caller could not actually serve:
+ * - `ride` → driver ride-category matrix (drivers/{uid}.vehicle.category)
+ * - `move` → partner class matrix + verified capacity vs cargo weight
+ * - courier / buy_deliver / intercity → unchanged (courier keeps its own
+ *   courierVehicle matching; the delivery services have no class matrix)
+ */
+function vehicleMatchAllows(
+  actor: EligibleActor,
+  ride: RideDoc,
+  driverDoc: Record<string, unknown> | null,
+): boolean {
+  if (ride.serviceType === 'ride') {
+    return rideCategoryServedByDriver(
+      driverRideClass(driverDoc),
+      ride.category,
+    );
+  }
+  if (
+    ride.serviceType === 'move' &&
+    (MOVE_VEHICLES as readonly string[]).includes(ride.category)
+  ) {
+    return (
+      cargoPartnerServesMoveCategory(actor.cargoPartnerClass, ride.category) &&
+      cargoWeightWithinCapacity(
+        actor.cargoCapacityKg,
+        ride.cargo?.weightKg ?? null,
+      )
+    );
+  }
+  return true;
+}
+
 /** Matches Firestore keyset `startAfter` on (createdAt desc, rideId desc). */
 function openRideBeforeCursor(
   ride: RideDoc,
@@ -2376,6 +2421,21 @@ export class RideService {
       .limit(scanCap)
       .get();
 
+    // Vehicle-category matching — one drivers/{uid} read supplies the
+    // ride-class matrix for `ride` requests; cargo partners reuse the
+    // class/capacity already resolved on the actor. Unknown classes and
+    // missing capacity fail closed (request hidden, offer rejected later).
+    let matchingDriverDoc: Record<string, unknown> | null = null;
+    if (isDriverApproved(actor) && actor.operatingRole === 'driver') {
+      const driverSnap = await this.db
+        .collection('drivers')
+        .doc(input.caller.uid)
+        .get();
+      matchingDriverDoc = driverSnap.exists
+        ? (driverSnap.data() as Record<string, unknown>)
+        : null;
+    }
+
     let eligible: RideDoc[] = [];
     for (const doc of snap.docs) {
       const ride = doc.data() as RideDoc;
@@ -2384,6 +2444,7 @@ export class RideService {
       // cargo partner never sees passenger rides or courier requests;
       // courier is driver-pool only under the separated operating roles.
       if (!canServeServiceType(actor, ride.serviceType)) continue;
+      if (!vehicleMatchAllows(actor, ride, matchingDriverDoc)) continue;
       if (invitedRideIds.has(ride.rideId)) continue;
       // Browse filters — exact match on stored fields; narrows the list the
       // driver sees, never what the driver is eligible for.
@@ -2906,15 +2967,43 @@ export class RideService {
           }
         }
 
-        // Ora Move — same gate for cargo bookings: the ride category carries
-        // the requested cargo vehicle class; a partner whose registered
-        // cargo vehicle doesn't match cannot offer.
+        // Rides vehicle matrix — the driver's registered ride category
+        // (drivers/{uid}.vehicle.category) must serve the request
+        // category. Unknown/missing classes fail closed. Courier,
+        // buy_deliver and intercity keep their existing behaviour.
+        if (ride.serviceType === 'ride') {
+          const driverSnap = await tx.get(
+            this.db.collection('drivers').doc(input.caller.uid),
+          );
+          const driverDoc = driverSnap.exists
+            ? (driverSnap.data() as Record<string, unknown>)
+            : null;
+          if (
+            !rideCategoryServedByDriver(
+              driverRideClass(driverDoc),
+              ride.category,
+            )
+          ) {
+            throw new RideDomainError(
+              'DRIVER_VEHICLE_MISMATCH',
+              422,
+              `This ride request needs a ${ride.category} vehicle class.`,
+            );
+          }
+        }
+
+        // Ora Move — partner-class matrix + verified capacity vs cargo
+        // weight + trailer concurrent-job advisory. The authoritative
+        // capacity/class re-check runs again inside selectOffer.
         if (
           ride.serviceType === 'move' &&
           (MOVE_VEHICLES as readonly string[]).includes(ride.category)
         ) {
           if (
-            moveVehicleFromCargoType(actor.cargoVehicleType) !== ride.category
+            !cargoPartnerServesMoveCategory(
+              actor.cargoPartnerClass,
+              ride.category,
+            )
           ) {
             throw new RideDomainError(
               'DRIVER_VEHICLE_MISMATCH',
@@ -2922,6 +3011,26 @@ export class RideService {
               `This cargo request needs a ${ride.category}.`,
             );
           }
+          if (
+            !cargoWeightWithinCapacity(
+              actor.cargoCapacityKg,
+              ride.cargo?.weightKg ?? null,
+            )
+          ) {
+            throw new RideDomainError(
+              'CAPACITY_EXCEEDED',
+              422,
+              'Cargo weight exceeds the partner vehicle load capacity.',
+            );
+          }
+          // Advisory only — the lock write + recount inside selectOffer is
+          // the atomic gate; here we just fail fast for the common case.
+          await assertTrailerCapacityInsideTx(
+            this.db,
+            tx,
+            input.caller.uid,
+            actor.cargoPartnerClass,
+          );
         }
 
         // Driver may not create offers while already assigned on another ride.
@@ -3739,6 +3848,65 @@ export class RideService {
           );
         }
 
+        // Vehicle-category re-validation at acceptance — the same matrix
+        // and capacity rules enforced at offer submission, re-checked
+        // against current docs so a partner/driver whose registration
+        // changed after offering cannot be assigned. The trailer lock doc
+        // write (deferred to the write phase) serializes concurrent
+        // acceptances on the partner's active-job count.
+        let needsPartnerJobLock = false;
+        if (ride.serviceType === 'ride') {
+          const driverProfileSnap = await tx.get(
+            this.db.collection('drivers').doc(offer.driverId),
+          );
+          const driverProfile = driverProfileSnap.exists
+            ? (driverProfileSnap.data() as Record<string, unknown>)
+            : null;
+          if (
+            !rideCategoryServedByDriver(
+              driverRideClass(driverProfile),
+              ride.category,
+            )
+          ) {
+            throw new RideDomainError(
+              'DRIVER_VEHICLE_MISMATCH',
+              422,
+              'Driver vehicle class no longer matches this ride request.',
+            );
+          }
+        }
+        if (
+          ride.serviceType === 'move' &&
+          (MOVE_VEHICLES as readonly string[]).includes(ride.category)
+        ) {
+          const partnerClass = cargoPartnerClass(driver);
+          if (!cargoPartnerServesMoveCategory(partnerClass, ride.category)) {
+            throw new RideDomainError(
+              'DRIVER_VEHICLE_MISMATCH',
+              422,
+              'Partner vehicle class no longer matches this cargo request.',
+            );
+          }
+          if (
+            !cargoWeightWithinCapacity(
+              cargoPartnerCapacityKg(driver),
+              ride.cargo?.weightKg ?? null,
+            )
+          ) {
+            throw new RideDomainError(
+              'CAPACITY_EXCEEDED',
+              422,
+              'Cargo weight exceeds the partner vehicle load capacity.',
+            );
+          }
+          needsPartnerJobLock = await assertTrailerCapacityInsideTx(
+            this.db,
+            tx,
+            offer.driverId,
+            partnerClass,
+          );
+        }
+
         // Bounded sibling supersede: read pending offers for this ride.
         const pendingQuery = await tx.get(
           this.db
@@ -3797,6 +3965,12 @@ export class RideService {
         });
 
         const nextVersion = ride.version + 1;
+        if (needsPartnerJobLock) {
+          // Serialize concurrent trailer acceptances — written inside the
+          // same transaction as the assignment so a racing accept retries
+          // and recounts active jobs.
+          writePartnerJobLockTx(tx, this.db, offer.driverId, nowIso);
+        }
         tx.update(rideRef, {
           state: 'DRIVER_ASSIGNED',
           assignedDriverId: offer.driverId,

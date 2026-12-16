@@ -45,6 +45,7 @@ function seedDriver(db: ReturnType<typeof memoryDb>, uid: string) {
     driverId: uid,
     userId: uid,
     availabilityState: 'online',
+    vehicle: { category: 'zip' },
   });
 }
 

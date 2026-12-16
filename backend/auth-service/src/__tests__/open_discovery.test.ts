@@ -24,6 +24,7 @@ function seedDriver(
   db: ReturnType<typeof memoryDb>,
   uid: string,
   overrides: Record<string, unknown> = {},
+  vehicleCategory = 'easy',
 ) {
   db.seed('users', uid, {
     uid,
@@ -34,6 +35,14 @@ function seedDriver(
     isActive: true,
     banned: false,
     ...overrides,
+  });
+  // Vehicle-category matching: ride requests here use 'easy'/'executive';
+  // the driver's registered class must serve the request category.
+  db.seed('drivers', uid, {
+    driverId: uid,
+    userId: uid,
+    vehicle: { category: vehicleCategory },
+    availabilityState: 'online',
   });
 }
 
@@ -79,7 +88,7 @@ const createBody = {
   pickup: { lat: 24.86, lng: 67.0, address: 'A' },
   destination: { lat: 24.9, lng: 67.1, address: 'B' },
   city: 'lahore',
-  category: 'economy',
+  category: 'easy',
   serviceType: 'ride',
   passengerOfferMinor: 25000,
   pricingSnapshotId: 'snap-1',
@@ -158,7 +167,7 @@ describe('Slice M0 open ride discovery', () => {
       state: 'SEARCHING',
       version: 1,
       requestVersion: 1,
-      category: 'economy',
+      category: 'easy',
       serviceType: 'ride',
       pickup: { lat: 24.86, lng: 67.0, address: 'Pickup A' },
       destination: { lat: 24.9, lng: 67.1, address: 'Dest B' },
@@ -627,7 +636,7 @@ describe('Slice M0 open ride discovery', () => {
 
   it('category filter returns only matching open rides', async () => {
     const db = memoryDb();
-    seedDriver(db, 'd-fcat');
+    seedDriver(db, 'd-fcat', {}, 'executive');
     seedOpenRide(db, { rideId: 'r-easy', category: 'easy' });
     seedOpenRide(db, { rideId: 'r-exec', category: 'executive' });
     const res = await listOpen(db, 'd-fcat', { category: 'executive' });

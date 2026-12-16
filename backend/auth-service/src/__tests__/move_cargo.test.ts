@@ -45,9 +45,9 @@ function seedDriver(
 function seedCargoPartner(
   db: ReturnType<typeof memoryDb>,
   uid: string,
-  opts: { vehicleType?: string | null; status?: string } = {},
+  opts: { vehicleType?: string | null; status?: string; loadCapacity?: string | null } = {},
 ) {
-  const { vehicleType = null, status = 'approved' } = opts;
+  const { vehicleType = null, status = 'approved', loadCapacity = '1 – 3 tons' } = opts;
   db.seed('users', uid, {
     uid,
     phoneNumber: '+923003333333',
@@ -59,7 +59,14 @@ function seedCargoPartner(
     vendorApplications: {
       cargo: {
         status,
-        ...(vehicleType != null ? { details: { vehicleType } } : {}),
+        ...(vehicleType != null || loadCapacity != null
+          ? {
+              details: {
+                ...(vehicleType != null ? { vehicleType } : {}),
+                ...(loadCapacity != null ? { loadCapacity } : {}),
+              },
+            }
+          : {}),
       },
     },
   });
@@ -554,8 +561,8 @@ describe('move open-discovery dedupe', () => {
   it('hides a ride the caller holds a live invite for; keeps it for others', async () => {
     const db = memoryDb();
     seedPassenger(db, 'p1');
-    seedCargoPartner(db, 'cp1');
-    seedCargoPartner(db, 'cp2');
+    seedCargoPartner(db, 'cp1', { vehicleType: 'Cargo Van' });
+    seedCargoPartner(db, 'cp2', { vehicleType: 'Cargo Van' });
     seedPricing(db);
     const ride = await createMoveRide(db, 'p1', 'm-dedupe-create-key');
 
@@ -599,8 +606,8 @@ describe('move open-discovery dedupe', () => {
   it('resurfaces the ride for a caller whose invite expired or was declined', async () => {
     const db = memoryDb();
     seedPassenger(db, 'p1');
-    seedCargoPartner(db, 'cp1');
-    seedCargoPartner(db, 'cp2');
+    seedCargoPartner(db, 'cp1', { vehicleType: 'Cargo Van' });
+    seedCargoPartner(db, 'cp2', { vehicleType: 'Cargo Van' });
     seedPricing(db);
     const ride = await createMoveRide(db, 'p1', 'm-resurface-key');
 
@@ -661,7 +668,7 @@ describe('move cargo projections', () => {
   it('passenger sees the full manifest; open discovery hides contacts', async () => {
     const db = memoryDb();
     seedPassenger(db, 'p1');
-    seedCargoPartner(db, 'cp1');
+    seedCargoPartner(db, 'cp1', { vehicleType: 'Cargo Van' });
     seedPricing(db);
     const ride = await createMoveRide(db, 'p1');
 
@@ -1218,7 +1225,7 @@ describe('cargo delivery-time preference + photos', () => {
   it('persists deliveryTime + photos and projects them non-contact in the open feed', async () => {
     const db = memoryDb();
     seedPassenger(db, 'p1');
-    seedCargoPartner(db, 'cp1', { vehicleType: 'Loader Rickshaw' });
+    seedCargoPartner(db, 'cp1', { vehicleType: 'Cargo Van' });
     seedPricing(db);
     const customAt = new Date(Date.now() + 26 * 3600 * 1000).toISOString();
     const photo = 'data:image/jpeg;base64,' + 'a'.repeat(100);

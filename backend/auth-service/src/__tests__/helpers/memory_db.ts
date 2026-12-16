@@ -353,6 +353,7 @@ export function memoryDb() {
             ref: makeDoc(collection, row.id),
           })),
           empty: rows.length === 0,
+          size: rows.length,
         };
       },
     };
@@ -532,6 +533,7 @@ export function memoryDb() {
                   ref: row.ref,
                 })),
                 empty: limited.length === 0,
+                size: limited.length,
               };
             }
             const ref = refOrQuery as DocRef;

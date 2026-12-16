@@ -20,11 +20,18 @@ import {
 import { logSafe } from '../http/errors';
 import type { DispatchTaskScheduler } from '../tasks/dispatch_tasks';
 import {
-  cargoPartnerMoveVehicle,
   driverCourierVehicle,
   MOVE_VEHICLES,
   type RideDoc,
 } from './types';
+import {
+  cargoPartnerCapacityKg,
+  cargoPartnerClass,
+  cargoPartnerServesMoveCategory,
+  cargoWeightWithinCapacity,
+  driverRideClass,
+  rideCategoryServedByDriver,
+} from './vehicle_matching';
 import { RideDomainError } from './types';
 import { resolveOperatingRoleFromDoc } from './eligibility';
 import {
@@ -327,10 +334,12 @@ export class DispatchWaveService {
 
       // Service-scoped operating pools — strictly separated:
       // move invites go only to cargo partners operating as
-      // 'logistics_partner' whose registered vehicle matches; courier,
-      // rides and every other passenger service go only to approved
-      // drivers operating as 'driver'. Courier keeps its vehicle-class
-      // filter above on top of the driver pool.
+      // 'logistics_partner' whose partner class serves the request
+      // category AND whose verified capacity covers the cargo weight;
+      // courier, rides and every other passenger service go only to
+      // approved drivers operating as 'driver'. Courier keeps its
+      // vehicle-class filter above on top of the driver pool; `ride`
+      // additionally applies the driver ride-category matrix.
       const candidateUserDoc =
         revalidationCtx?.prefetched.userByDriverId.get(candidate.driverId) ??
         null;
@@ -348,7 +357,14 @@ export class DispatchWaveService {
           cargoApp?.['status'] !== 'approved' ||
           resolveOperatingRoleFromDoc(candidateUserDoc) !==
             'logistics_partner' ||
-          cargoPartnerMoveVehicle(candidateUserDoc) !== ride.category
+          !cargoPartnerServesMoveCategory(
+            cargoPartnerClass(candidateUserDoc),
+            ride.category,
+          ) ||
+          !cargoWeightWithinCapacity(
+            cargoPartnerCapacityKg(candidateUserDoc),
+            ride.cargo?.weightKg ?? null,
+          )
         ) {
           continue;
         }
@@ -357,6 +373,22 @@ export class DispatchWaveService {
           candidateUserDoc?.['role'] !== 'driver' ||
           candidateUserDoc['driverStatus'] !== 'approved' ||
           resolveOperatingRoleFromDoc(candidateUserDoc) !== 'driver'
+        ) {
+          continue;
+        }
+        // Rides vehicle matrix — the driver's registered ride category
+        // must serve the request category. Courier/buy_deliver/intercity
+        // keep their existing (unrestricted-by-class) behaviour.
+        if (
+          ride.serviceType === 'ride' &&
+          !rideCategoryServedByDriver(
+            driverRideClass(
+              revalidationCtx?.prefetched.driverByDriverId.get(
+                candidate.driverId,
+              ) ?? null,
+            ),
+            ride.category,
+          )
         ) {
           continue;
         }

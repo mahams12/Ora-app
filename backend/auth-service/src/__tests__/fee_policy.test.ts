@@ -181,6 +181,12 @@ describe('payout snapshot in offer-select transaction', () => {
       isActive: true,
       banned: false,
     });
+    db.seed('drivers', uid, {
+      driverId: uid,
+      userId: uid,
+      vehicle: { category: 'easy' },
+      availabilityState: 'online',
+    });
   }
   function seedPricing(db: ReturnType<typeof memoryDb>) {
     db.seed('pricingSnapshots', 'snap-1', {
@@ -212,7 +218,7 @@ describe('payout snapshot in offer-select transaction', () => {
     pickup: { lat: 24.86, lng: 67.0, address: 'A' },
     destination: { lat: 24.9, lng: 67.1, address: 'B' },
     city: 'Karachi',
-    category: 'economy',
+    category: 'easy',
     serviceType: 'ride',
     passengerOfferMinor: 25000,
     pricingSnapshotId: 'snap-1',
@@ -359,7 +365,7 @@ describe('payout snapshot in offer-select transaction', () => {
 
   it('10. explicit feePolicies doc (NONE) → APPLIED resolution', async () => {
     const db = memoryDb();
-    db.seed(FEE_POLICIES_COLLECTION, 'karachi_economy', {
+    db.seed(FEE_POLICIES_COLLECTION, 'karachi_easy', {
       platformFeeType: 'NONE',
       version: 'v1',
       currency: 'PKR',
@@ -374,7 +380,7 @@ describe('payout snapshot in offer-select transaction', () => {
     const ride = db.getDoc('rides', rideId) as Record<string, unknown>;
     const snap = ride.feePolicySnapshot as Record<string, unknown>;
     expect(snap.resolution).toBe('APPLIED');
-    expect(snap.policyId).toBe('karachi_economy');
+    expect(snap.policyId).toBe('karachi_easy');
     expect(ride.driverPayoutMinor).toBe(27000);
   });
 

@@ -1,6 +1,11 @@
 import type { Firestore } from 'firebase-admin/firestore';
 import type { OperatingRole } from '../types';
 import { RideDomainError } from './types';
+import {
+  cargoPartnerCapacityKg,
+  cargoPartnerClass,
+  type CargoPartnerClass,
+} from './vehicle_matching';
 
 export interface EligibleActor {
   uid: string;
@@ -15,6 +20,18 @@ export interface EligibleActor {
    * [moveVehicleFromCargoType] in rides/types.
    */
   cargoVehicleType: string | null;
+  /**
+   * Logistics partner class resolved from `details.vehicleType` (or a
+   * canonical `details.vehicleClass`/`vehicleGroup`) via the centralized
+   * matching matrix — null when unregistered/unknown (fail closed).
+   */
+  cargoPartnerClass: CargoPartnerClass | null;
+  /**
+   * Verified load capacity in kg (`details.capacityKg` or parsed
+   * `loadCapacity`/`vehicleCapacity`). Null when missing/unparseable —
+   * move offers must fail closed on null.
+   */
+  cargoCapacityKg: number | null;
   /**
    * Resolved operating role — explicit `users/{uid}.operatingRole` when
    * present, otherwise derived: 'driver' when only the driver approval is
@@ -98,6 +115,8 @@ export async function loadActor(
       typeof cargoDetails['vehicleType'] === 'string'
         ? cargoDetails['vehicleType']
         : null,
+    cargoPartnerClass: cargoPartnerClass(data),
+    cargoCapacityKg: cargoPartnerCapacityKg(data),
     operatingRole: resolveOperatingRoleFromDoc(data),
     isActive: data.isActive !== false,
     banned: data.banned === true,

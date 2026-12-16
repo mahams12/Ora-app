@@ -42,6 +42,12 @@ function approvedDriver(
   overrides: Record<string, unknown> = {},
 ) {
   seedUser(db, uid, { role: 'driver', driverStatus: 'approved', ...overrides });
+  db.seed('drivers', uid, {
+    driverId: uid,
+    userId: uid,
+    vehicle: { category: 'easy' },
+    availabilityState: 'online',
+  });
 }
 
 function authFor(uid: string) {
@@ -180,7 +186,7 @@ async function assignRide(db: ReturnType<typeof memoryDb>) {
       pickup: { lat: 24.86, lng: 67.0, address: 'A' },
       destination: { lat: 24.9, lng: 67.1, address: 'B' },
       city: 'Karachi',
-      category: 'economy',
+      category: 'easy',
       serviceType: 'ride',
       passengerOfferMinor: 25000,
       pricingSnapshotId: 'snap-1',

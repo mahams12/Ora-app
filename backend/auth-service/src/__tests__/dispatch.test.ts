@@ -62,6 +62,9 @@ function seedApprovedOnline(
     driverId: uid,
     userId: uid,
     availabilityState: 'online',
+    // Ride requests in this suite use category 'zip' — only 'zip'-class
+    // drivers may be invited/offered (vehicle-category matching).
+    vehicle: { category: 'zip' },
     ...(homeCity != null ? { homeCity } : {}),
   });
 }
@@ -88,7 +91,9 @@ function seedCargoPartnerOnline(
     vendorApplications: {
       cargo: {
         status,
-        ...(vehicleType != null ? { details: { vehicleType } } : {}),
+        ...(vehicleType != null
+          ? { details: { vehicleType, loadCapacity: '1 – 3 tons' } }
+          : {}),
       },
     },
   });
@@ -791,6 +796,7 @@ describe('N4 dispatch wave MVP', () => {
     seedDispatchableRide(db, 'mv1', {
       serviceType: 'move',
       category: 'move_van',
+      cargo: { weightKg: 100 },
       expiresAt: new Date(now + 30 * 60 * 60_000).toISOString(),
     });
     const app = appFor(db, geoStore);
@@ -810,11 +816,12 @@ describe('N4 dispatch wave MVP', () => {
     const db = memoryDb();
     const geoStore = createMemoryGeoStore();
     const now = Date.now();
-    // cp0 'Cargo Van' (matches move_van); cp1 'Truck / Lorry' (different
-    // class); cp2 approved without a vehicle type; cp3 cargo pending.
+    // cp0 'Cargo Van' (vans → move_van + move_truck); cp1 'Loader
+    // Rickshaw' (three_wheeler → move_loader only, no match);
+    // cp2 approved without a vehicle type; cp3 cargo pending.
     const partners: Array<[string, string | null, string]> = [
       ['cp0', 'Cargo Van', 'approved'],
-      ['cp1', 'Truck / Lorry', 'approved'],
+      ['cp1', 'Loader Rickshaw', 'approved'],
       ['cp2', null, 'approved'],
       ['cp3', 'Cargo Van', 'pending'],
     ];
@@ -834,6 +841,7 @@ describe('N4 dispatch wave MVP', () => {
     seedDispatchableRide(db, 'mv2', {
       serviceType: 'move',
       category: 'move_van',
+      cargo: { weightKg: 100 },
     });
     const app = appFor(db, geoStore);
 
@@ -966,6 +974,7 @@ describe('N4 dispatch wave MVP', () => {
     seedDispatchableRide(db, 'mv3', {
       serviceType: 'move',
       category: 'move_van',
+      cargo: { weightKg: 100 },
     });
     const app = appFor(db, geoStore);
 

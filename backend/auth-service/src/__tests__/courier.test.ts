@@ -37,6 +37,12 @@ function seedDriver(
     banned: false,
     ...overrides,
   });
+  db.seed('drivers', uid, {
+    driverId: uid,
+    userId: uid,
+    vehicle: { category: 'easy' },
+    availabilityState: 'online',
+  });
 }
 
 function seedPricing(db: ReturnType<typeof memoryDb>, id = 'snap-1') {
@@ -739,7 +745,7 @@ describe('ride serviceType isolation', () => {
         pickup: { lat: 24.86, lng: 67.0 },
         destination: { lat: 24.9, lng: 67.1 },
         city: 'Karachi',
-        category: 'economy',
+        category: 'easy',
         serviceType: 'ride',
         passengerOfferMinor: 25000,
         pricingSnapshotId: 'snap-1',
