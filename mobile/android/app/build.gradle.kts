@@ -60,7 +60,7 @@ android {
 
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = if (oraDemoBuild) "com.ora.ora.demo" else "com.ora.ora"
+        applicationId = if (oraDemoBuild) "com.app.ora.demo" else "com.app.ora"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
