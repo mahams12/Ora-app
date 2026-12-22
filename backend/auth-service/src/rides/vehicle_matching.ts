@@ -105,9 +105,9 @@ export function rideCategoryServedByDriver(
 /**
  * Canonical logistics partner classes — aligned with the marketplace
  * catalogue logistics vehicle groups. `three_wheeler` exists as a partner
- * class even though the approved matrix lists it only as a request
- * category: a partner who registers a loader rickshaw serves three-wheeler
- * requests only (fail-safe default, never widened silently).
+ * class even though the approved matrix lists it as both a partner
+ * class and a request category: a partner who registers a loader
+ * rickshaw serves bikes + three-wheeler requests per the final matrix.
  */
 export const CARGO_PARTNER_CLASSES = [
   'bikes',
@@ -128,20 +128,14 @@ export type CargoPartnerClass = (typeof CARGO_PARTNER_CLASSES)[number];
  * `move_*` categories keep their historical coverage instead of being
  * reinterpreted.
  *
+ * FINAL APPROVED MATRIX (single source of truth):
  * - Bikes & Two-Wheelers       → bikes + three_wheeler
- * - Three-Wheelers             → three_wheeler (own class only — the
- *                                approved matrix grants bikes partners
- *                                three-wheeler work, not the reverse)
- * - Pickups & Light Commercial → pickups + vans
- * - Vans & Mini Trucks         → vans + trucks
- * - Medium & Heavy Trucks      → trucks + vans
- * - Trailers & Containers      → vans + trucks only (Vans & Mini
- *                                Trucks and Medium & Heavy Trucks
- *                                request groups), subject to capacity
- *                                + the 4-job cap. Pickups, bikes,
- *                                three-wheelers, trailers-level,
- *                                specialized and freight requests are
- *                                all excluded.
+ * - Three-Wheelers             → bikes + three_wheeler
+ * - Pickup & Light Container   → pickups + three_wheeler
+ * - Vans & Mini Trucks         → vans + pickups
+ * - Medium & Heavy Trucks      → trucks + vans + pickups
+ * - Trailers & Containers      → trailers + trucks + vans + pickups,
+ *                                subject to capacity + the 4-job cap
  * - Specialized Vehicles       → specialized only
  * - Air/Rail & Sea Freight     → freight only
  */
@@ -150,11 +144,11 @@ const PARTNER_ALLOWED_MOVE_GROUPS: Record<
   readonly MoveRequestGroup[]
 > = {
   bikes: ['bikes', 'three_wheeler'],
-  three_wheeler: ['three_wheeler'],
-  pickups: ['pickups', 'vans'],
-  vans: ['vans', 'trucks'],
-  trucks: ['trucks', 'vans'],
-  trailers: ['vans', 'trucks'],
+  three_wheeler: ['bikes', 'three_wheeler'],
+  pickups: ['pickups', 'three_wheeler'],
+  vans: ['vans', 'pickups'],
+  trucks: ['trucks', 'vans', 'pickups'],
+  trailers: ['trailers', 'trucks', 'vans', 'pickups'],
   specialized: ['specialized'],
   freight: ['freight'],
 };

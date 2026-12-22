@@ -4,6 +4,7 @@ import 'package:firebase_database/firebase_database.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app/app.dart';
@@ -60,6 +61,12 @@ void _installFrameTimingLogger() {
 /// Firebase exceptions are never shown to the user.
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Portrait-only — the app must never rotate to landscape, regardless of
+  // the device auto-rotate setting. The manifest also pins
+  // android:screenOrientation="portrait" for the native launch window.
+  await SystemChrome.setPreferredOrientations([
+    DeviceOrientation.portraitUp,
+  ]);
   _startupMark('main_enter');
   _installFrameTimingLogger();
 

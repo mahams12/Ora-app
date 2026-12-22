@@ -13,7 +13,10 @@ import {
   PricingError,
 } from './types';
 import type { PricingSnapshotDoc } from '../rides/types';
-import { isMoveRequestCategory } from '../rides/types';
+import {
+  isMoveRequestCategory,
+  moveVehicleClass,
+} from '../rides/types';
 import type { RoutingProvider } from '../routing/types';
 import { RoutingError } from '../routing/types';
 import { RIDE_LIST_SERVICE_TYPES } from '../rides/list_query';
@@ -235,10 +238,19 @@ export class PricingEstimateService {
       }
     }
 
+    // Move bookings may carry a granular catalogue tile id (e.g.
+    // 'trailers'); pricing rules are seeded per vehicle class
+    // (`move_*`), so the rule lookup resolves through moveVehicleClass
+    // while the customer-facing category stays on the snapshot/ride.
+    const pricingCategory =
+      serviceType === 'move'
+        ? (moveVehicleClass(categoryTrimmed) ?? categoryTrimmed)
+        : categoryTrimmed;
+
     // Fail closed before calling Google if rules are missing.
     const rules = await this.rules.loadActiveRule({
       city: body.city,
-      category: categoryRaw,
+      category: pricingCategory,
     });
 
     let route;
@@ -318,7 +330,10 @@ export class PricingEstimateService {
       expiresAt,
       inputs: {
         ...fare.inputs,
-        category: rules.category,
+        // Snapshot↔createRide consistency check compares this to the
+        // request category — keep the customer-facing value, not the
+        // pricing-rule class the fare was computed from.
+        category: categoryTrimmed.toLowerCase(),
         serviceType,
         pickup: {
           lat: pickup.lat,
@@ -371,7 +386,9 @@ export class PricingEstimateService {
       expiresAt,
       distanceKm: route.distanceKm,
       durationMin: route.durationMin,
-      category: rules.category,
+      // Customer-facing category — for move tile ids this is the tile,
+      // not the move_* pricing class the rule was loaded under.
+      category: categoryTrimmed.toLowerCase(),
       ...(legs ? { legs } : {}),
       ...(surchargeMinor > 0
         ? { stopFeesMinor, serviceFeeMinor }
