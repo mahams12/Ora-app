@@ -33,6 +33,12 @@ export interface ChatMessageLite {
 
 let _db: Database | null | undefined;
 
+/** Test-only seam — lets unit tests inject a fake Database (or reset the
+ * lazy cache with `undefined`). Never called in production paths. */
+export function __setChatRtdbForTest(db: Database | null | undefined): void {
+  _db = db;
+}
+
 function rtdb(): Database | null {
   if (_db !== undefined) return _db;
   if (!isRtdbConfigured()) {

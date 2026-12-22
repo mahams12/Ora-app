@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ORA — Settings Design Board (real features only)</title>
+<style>
+  :root {
+    --primary: #F88733;
+    --primary-deep: #E16F22;
+    --primary-muted: #E9C2AD;
+    --ink: #2A211D;
+    --slate: #8A6A56;
+    --slate-muted: #96705C;
+    --line: #E9C2AD;
+    --danger: #B33B36;
+    --danger-muted: #FCE9E7;
+    --success: #30A46C;
+    --surface-elevated: #FBEAD8;
+    --radius-card: 20px;
+    --shadow: 0 10px 24px rgba(42,33,29,.08);
+  }
+  * { margin:0; padding:0; box-sizing:border-box; font-family:-apple-system,'Segoe UI',Roboto,sans-serif; }
+  body { background:linear-gradient(180deg,#F9EDE6 0%,#F3E2D8 45%,#E7C8B6 100%); min-height:100vh; padding:32px 24px 80px; }
+  h1 { color:var(--ink); font-size:26px; text-align:center; margin-bottom:6px; }
+  .sub { color:var(--slate); text-align:center; font-size:14px; margin-bottom:36px; }
+  .board { display:flex; flex-wrap:wrap; gap:40px; justify-content:center; }
+  .frame-wrap { display:flex; flex-direction:column; align-items:center; gap:12px; }
+  .frame-label { font-size:13px; font-weight:700; color:var(--ink); letter-spacing:.4px; text-transform:uppercase; }
+  .frame-note { font-size:12px; color:var(--slate); max-width:300px; text-align:center; line-height:1.5; }
+  .phone { width:300px; height:640px; border-radius:36px; overflow:hidden; position:relative; background:linear-gradient(180deg,#F9EDE6 0%,#F3E2D8 45%,#E7C8B6 100%); box-shadow:0 24px 48px rgba(42,33,29,.22), inset 0 0 0 3px #2A211D; display:flex; flex-direction:column; }
+  .statusbar { height:34px; display:flex; justify-content:space-between; align-items:center; padding:0 22px; font-size:11px; font-weight:600; color:var(--ink); flex-shrink:0; }
+  .appbar { display:flex; align-items:center; gap:14px; padding:10px 16px; flex-shrink:0; }
+  .back-btn { width:32px; height:32px; border-radius:50%; background:#fff; display:flex; align-items:center; justify-content:center; color:var(--ink); font-size:15px; box-shadow:0 2px 6px rgba(42,33,29,.08); }
+  .appbar-title { font-size:17px; font-weight:700; color:var(--ink); }
+  .scroll { flex:1; overflow-y:auto; padding:6px 14px 20px; scrollbar-width:none; }
+  .scroll::-webkit-scrollbar { display:none; }
+
+  .profile-card { background:#fff; border-radius:var(--radius-card); padding:16px; display:flex; align-items:center; gap:14px; box-shadow:var(--shadow); margin-bottom:18px; }
+  .avatar { width:52px; height:52px; border-radius:50%; background:var(--primary); color:#fff; display:flex; align-items:center; justify-content:center; font-size:20px; font-weight:700; flex-shrink:0; }
+  .p-name { font-size:16px; font-weight:700; color:var(--ink); }
+  .p-phone { font-size:12px; color:var(--slate); margin-top:2px; }
+  .p-edit { font-size:12px; font-weight:700; color:var(--primary); margin-left:auto; }
+
+  .section-label { font-size:11px; font-weight:800; letter-spacing:1.1px; text-transform:uppercase; color:var(--slate-muted); margin:16px 4px 8px; }
+  .card { background:#fff; border-radius:var(--radius-card); box-shadow:var(--shadow); overflow:hidden; margin-bottom:4px; }
+  .row { display:flex; align-items:center; gap:12px; padding:13px 14px; position:relative; }
+  .row + .row::before { content:''; position:absolute; top:0; left:56px; right:14px; height:1px; background:#F3E2D8; }
+  .icon-chip { width:34px; height:34px; border-radius:11px; display:flex; align-items:center; justify-content:center; font-size:16px; flex-shrink:0; }
+  .chip-orange { background:var(--surface-elevated); color:var(--primary-deep); }
+  .chip-warm { background:#F3E2D8; color:var(--slate); }
+  .r-title { font-size:14px; font-weight:600; color:var(--ink); }
+  .r-sub { font-size:11px; color:var(--slate); margin-top:1px; }
+  .r-body { flex:1; min-width:0; }
+  .chev { color:var(--slate-muted); font-size:15px; flex-shrink:0; }
+  .val { font-size:12px; color:var(--slate); margin-right:2px; }
+  .val.on { color:var(--success); font-weight:700; }
+  .val.off { color:var(--danger); font-weight:700; }
+  .signout { margin-top:20px; background:#fff; border-radius:var(--radius-card); box-shadow:var(--shadow); }
+  .signout .row { justify-content:center; color:var(--danger); font-weight:700; font-size:14px; }
+  .ver { text-align:center; font-size:11px; color:var(--slate-muted); margin-top:16px; }
+
+  .sheet-wrap { flex:1; display:flex; flex-direction:column; justify-content:flex-end; background:rgba(42,33,29,.45); }
+  .sheet { background:#fff; border-radius:24px 24px 0 0; padding:10px 16px 28px; }
+  .grab { width:36px; height:4px; border-radius:2px; background:#E9C2AD; margin:4px auto 14px; }
+  .sheet h3 { font-size:16px; color:var(--ink); margin-bottom:4px; }
+  .sheet .hint { font-size:12px; color:var(--slate); margin-bottom:14px; }
+  .btn-primary { background:var(--primary); color:#fff; text-align:center; border-radius:99px; padding:13px; font-weight:700; font-size:14px; margin-top:10px; }
+  .btn-danger { background:var(--danger); color:#fff; text-align:center; border-radius:99px; padding:13px; font-weight:700; font-size:14px; margin-top:10px; }
+  .btn-ghost { text-align:center; padding:13px; font-weight:600; font-size:14px; color:var(--slate); }
+
+  .pts-hero { background:linear-gradient(135deg,#F88733,#E16F22); border-radius:var(--radius-card); padding:22px 18px; color:#fff; margin-bottom:16px; box-shadow:var(--shadow); }
+  .pts-num { font-size:34px; font-weight:800; }
+  .pts-lbl { font-size:12px; opacity:.85; }
+  .txn { display:flex; align-items:center; gap:12px; padding:12px 14px; position:relative; }
+  .txn + .txn::before { content:''; position:absolute; top:0; left:56px; right:14px; height:1px; background:#F3E2D8; }
+  .txn-pts { font-weight:800; font-size:14px; }
+  .pos { color:var(--success); }
+  .neg { color:var(--danger); }
+
+  .place-row { display:flex; align-items:center; gap:12px; padding:13px 14px; position:relative; }
+  .place-row + .place-row::before { content:''; position:absolute; top:0; left:56px; right:14px; height:1px; background:#F3E2D8; }
+
+  .field { background:#FDF3E8; border:1.5px solid var(--line); border-radius:14px; padding:12px 14px; margin-bottom:12px; }
+  .field label { font-size:11px; font-weight:700; color:var(--slate); display:block; margin-bottom:3px; }
+  .field .fv { font-size:14px; color:var(--ink); font-weight:600; }
+  .avatar-lg { width:84px; height:84px; border-radius:50%; background:var(--primary); color:#fff; display:flex; align-items:center; justify-content:center; font-size:30px; font-weight:700; margin:8px auto 6px; }
+  .cam-link { text-align:center; color:var(--primary); font-size:13px; font-weight:700; margin-bottom:18px; }
+
+  .legal p { font-size:12px; color:var(--slate); line-height:1.6; margin-bottom:10px; }
+  .legal b { color:var(--ink); }
+
+  .legend { max-width:640px; margin:48px auto 0; background:#fff; border-radius:20px; box-shadow:var(--shadow); padding:24px 28px; }
+  .legend h2 { font-size:16px; color:var(--ink); margin-bottom:14px; }
+  .legend table { width:100%; border-collapse:collapse; font-size:13px; }
+  .legend td { padding:8px 6px; border-bottom:1px solid #F3E2D8; color:var(--ink); vertical-align:top; }
+  .legend td:first-child { font-weight:700; white-space:nowrap; width:190px; }
+  .legend td:last-child { color:var(--slate); }
+  .cut { color:var(--danger); text-decoration:line-through; }
+</style>
+</head>
+<body>
+<h1>ORA — Settings (real features only)</h1>
+<p class="sub">v2 design · every row maps to something that exists in the app today · no placeholders</p>
+
+<div class="board">
+
+  <!-- ══ SCREEN 1 : MAIN ══ -->
+  <div class="frame-wrap">
+    <div class="frame-label">1 · Settings — main</div>
+    <div class="phone">
+      <div class="statusbar"><span>9:41</span><span>📶 🔋</span></div>
+      <div class="appbar"><div class="back-btn">←</div><div class="appbar-title">Settings</div></div>
+      <div class="scroll">
+        <div class="profile-card">
+          <div class="avatar">AJ</div>
+          <div><div class="p-name">Ahmed J.</div><div class="p-phone">+92 300 1264567 · Verified ✓</div></div>
+          <div class="p-edit">Edit</div>
+        </div>
+
+        <div class="section-label">Account</div>
+        <div class="card">
+          <div class="row"><div class="icon-chip chip-orange">👤</div><div class="r-body"><div class="r-title">Edit profile</div><div class="r-sub">Name &amp; photo</div></div><span class="chev">›</span></div>
+          <div class="row"><div class="icon-chip chip-orange">📍</div><div class="r-body"><div class="r-title">Saved places</div><div class="r-sub">Home, Work &amp; favourites</div></div><span class="chev">›</span></div>
+          <div class="row"><div class="icon-chip chip-orange">👛</div><div class="r-body"><div class="r-title">Wallet &amp; rewards</div><div class="r-sub">5,240 pts</div></div><span class="chev">›</span></div>
+        </div>
+
+        <div class="section-label">Permissions</div>
+        <div class="card">
+          <div class="row"><div class="icon-chip chip-warm">🔔</div><div class="r-body"><div class="r-title">Notifications</div><div class="r-sub">Ride updates &amp; chat alerts</div></div><span class="val on">On</span><span class="chev">›</span></div>
+          <div class="row"><div class="icon-chip chip-warm">�</div><div class="r-body"><div class="r-title">Location</div><div class="r-sub">Needed for pickup &amp; nearby</div></div><span class="val on">Allowed</span><span class="chev">›</span></div>
+        </div>
+
+        <div class="section-label">About</div>
+        <div class="card">
+          <div class="row"><div class="icon-chip chip-warm">📄</div><div class="r-body"><div class="r-title">Terms &amp; privacy policy</div></div><span class="chev">›</span></div>
+          <div class="row"><div class="icon-chip chip-warm">ℹ️</div><div class="r-body"><div class="r-title">About ORA</div></div><span class="val">v1.0.0</span><span class="chev">›</span></div>
+        </div>
+
+        <div class="signout"><div class="row">Log out</div></div>
+        <div class="ver">ORA v1.0.0 (build 21) · Made in Lahore 🇵🇰</div>
+      </div>
+    </div>
+    <div class="frame-note">Every row works day one. Notification/Location rows show live status and open the OS app-settings page.</div>
+  </div>
+
+  <!-- ══ SCREEN 2 : SAVED PLACES ══ -->
+  <div class="frame-wrap">
+    <div class="frame-label">2 · Tap → Saved places</div>
+    <div class="phone">
+      <div class="statusbar"><span>9:41</span><span>📶 🔋</span></div>
+      <div class="appbar"><div class="back-btn">←</div><div class="appbar-title">Saved places</div></div>
+      <div class="scroll">
+        <div class="section-label">Pinned</div>
+        <div class="card">
+          <div class="place-row"><div class="icon-chip chip-orange">🏠</div><div class="r-body"><div class="r-title">Home</div><div class="r-sub">House 12, DHA Phase 5, Lahore</div></div><span class="chev">›</span></div>
+          <div class="place-row"><div class="icon-chip chip-orange">💼</div><div class="r-body"><div class="r-title">Work</div><div class="r-sub">Set work address</div></div><span class="chev">›</span></div>
+        </div>
+        <div class="section-label">Favourites</div>
+        <div class="card">
+          <div class="place-row"><div class="icon-chip chip-warm">⭐</div><div class="r-body"><div class="r-title">Ami's place</div><div class="r-sub">Gulberg III, Lahore</div></div><span class="chev">⋯</span></div>
+          <div class="place-row"><div class="icon-chip chip-warm">⭐</div><div class="r-body"><div class="r-title">Gym</div><div class="r-sub">MM Alam Rd, Gulberg</div></div><span class="chev">⋯</span></div>
+        </div>
+        <div class="btn-primary">+ Add a place</div>
+      </div>
+    </div>
+    <div class="frame-note">Same data already powering pickup suggestions in ride-request — this is just the manage/edit UI.</div>
+  </div>
+
+  <!-- ══ SCREEN 3 : WALLET ══ -->
+  <div class="frame-wrap">
+    <div class="frame-label">3 · Tap → Wallet</div>
+    <div class="phone">
+      <div class="statusbar"><span>9:41</span><span>📶 🔋</span></div>
+      <div class="appbar"><div class="back-btn">←</div><div class="appbar-title">Wallet &amp; rewards</div></div>
+      <div class="scroll">
+        <div class="pts-hero">
+          <div class="pts-lbl">ORA POINTS</div>
+          <div class="pts-num">5,240</div>
+          <div class="pts-lbl">1 point = Rs 1 · use on rides &amp; services</div>
+        </div>
+        <div class="section-label">Activity</div>
+        <div class="card">
+          <div class="txn"><div class="icon-chip chip-orange">�</div><div class="r-body"><div class="r-title">Welcome bonus</div><div class="r-sub">Dec 15</div></div><div class="txn-pts pos">+5,000</div></div>
+          <div class="txn"><div class="icon-chip chip-warm">🚗</div><div class="r-body"><div class="r-title">Ride — Gulberg → DHA</div><div class="r-sub">Dec 18</div></div><div class="txn-pts neg">−260</div></div>
+          <div class="txn"><div class="icon-chip chip-warm">🔧</div><div class="r-body"><div class="r-title">AC installation</div><div class="r-sub">Dec 20</div></div><div class="txn-pts neg">−500</div></div>
+          <div class="txn"><div class="icon-chip chip-orange">💰</div><div class="r-body"><div class="r-title">Top-up</div><div class="r-sub">Dec 20</div></div><div class="txn-pts pos">+1,000</div></div>
+        </div>
+      </div>
+    </div>
+    <div class="frame-note">Real API: GET /v1/wallet + /transactions already serve passengers (welcome bonus 5,000 pts).</div>
+  </div>
+
+  <!-- ══ SCREEN 4 : EDIT PROFILE ══ -->
+  <div class="frame-wrap">
+    <div class="frame-label">4 · Tap → Edit profile</div>
+    <div class="phone">
+      <div class="statusbar"><span>9:41</span><span>📶 🔋</span></div>
+      <div class="appbar"><div class="back-btn">←</div><div class="appbar-title">Profile</div></div>
+      <div class="scroll" style="padding-top:18px;">
+        <div class="avatar-lg">AJ</div>
+        <div class="cam-link">📷 Change photo</div>
+        <div class="field"><label>NAME</label><div class="fv">Ahmed J.</div></div>
+        <div class="field"><label>PHONE (verified)</label><div class="fv">+92 300 1264567 🔒</div></div>
+        <div class="btn-primary" style="margin-top:14px;">Save</div>
+      </div>
+    </div>
+    <div class="frame-note">Existing ProfileView — zero new work, Settings just links to it.</div>
+  </div>
+
+  <!-- ══ SCREEN 5 : ABOUT ══ -->
+  <div class="frame-wrap">
+    <div class="frame-label">5 · Tap → About</div>
+    <div class="phone">
+      <div class="statusbar"><span>9:41</span><span>📶 🔋</span></div>
+      <div class="appbar"><div class="back-btn">←</div><div class="appbar-title">About ORA</div></div>
+      <div class="scroll legal" style="padding-top:14px;">
+        <div style="text-align:center;margin-bottom:18px;">
+          <div class="avatar" style="width:64px;height:64px;border-radius:18px;margin:0 auto 8px;font-size:24px;">O</div>
+          <div class="p-name">ORA</div>
+          <div class="p-phone">Ride · Cargo · Rental · Services</div>
+        </div>
+        <div class="card" style="padding:16px;">
+          <p><b>Version</b> — 1.0.0 (build 21)</p>
+          <p><b>Contact</b> — support@ora.pk</p>
+          <p style="margin-bottom:0;"><b>© 2026 ORA</b> — All rights reserved.</p>
+        </div>
+      </div>
+    </div>
+    <div class="frame-note">package_info_plus already in pubspec — version string is free.</div>
+  </div>
+
+  <!-- ══ SCREEN 6 : LOG OUT ══ -->
+  <div class="frame-wrap">
+    <div class="frame-label">6 · Tap → Log out</div>
+    <div class="phone">
+      <div class="statusbar"><span>9:41</span><span>📶 🔋</span></div>
+      <div class="appbar"><div class="back-btn">←</div><div class="appbar-title">Settings</div></div>
+      <div class="sheet-wrap">
+        <div class="sheet">
+          <div class="grab"></div>
+          <h3>Log out of ORA?</h3>
+          <div class="hint">You'll need your phone number + OTP to sign back in.</div>
+          <div class="btn-danger">Log out</div>
+          <div class="btn-ghost">Cancel</div>
+        </div>
+      </div>
+    </div>
+    <div class="frame-note">Confirm bottom sheet → existing logout() flow → back to welcome.</div>
+  </div>
+
+</div>
+
+<div class="legend">
+  <h2>Final scope — what's in / what was cut</h2>
+  <table>
+    <tr><td>Edit profile</td><td>Existing <code>profile_view.dart</code> — pure link</td></tr>
+    <tr><td>Saved places</td><td>Real <code>saved_places</code> feature (home/work/custom) already used by ride-request — needs manage screen</td></tr>
+    <tr><td>Wallet &amp; rewards</td><td>Real <code>GET /v1/wallet</code> + transactions — needs passenger wallet screen</td></tr>
+    <tr><td>Notifications / Location</td><td>Show live permission status → opens OS app settings (geolocator, already a dep)</td></tr>
+    <tr><td>Terms &amp; privacy</td><td>Static text page — zero backend</td></tr>
+    <tr><td>About ORA</td><td><code>package_info_plus</code> version + static info</td></tr>
+    <tr><td>Log out</td><td>Existing flow + confirm sheet</td></tr>
+    <tr><td class="cut">Language / اردو</td><td>Removed per your call — no i18n now</td></tr>
+    <tr><td class="cut">Emergency / SOS</td><td>Feature doesn't exist — cut</td></tr>
+    <tr><td class="cut">Location sharing toggle</td><td>Driver-side infra only — cut</td></tr>
+    <tr><td class="cut">Blocked users</td><td>Admin-side only — cut</td></tr>
+    <tr><td class="cut">Favourites (listings)</td><td>Heart is local-only, not persisted — cut until saved-listings backend exists</td></tr>
+    <tr><td class="cut">Refer &amp; earn</td><td>No referral backend — stays as drawer teaser</td></tr>
+    <tr><td class="cut">Delete account</td><td>No backend endpoint — cut</td></tr>
+    <tr><td class="cut">Help centre</td><td>No content exists — cut</td></tr>
+    <tr><td class="cut">Map &amp; location prefs</td><td>Nothing to configure — cut</td></tr>
+  </table>
+</div>
+
+</body>
+</html>

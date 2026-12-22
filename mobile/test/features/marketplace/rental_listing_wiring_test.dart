@@ -29,7 +29,7 @@ void main() {
             'city': 'Lahore',
             'priceMinor': 4500000,
             'priceUnit': 'month',
-            'images': const [],
+            'images': const <dynamic>[],
             'version': 1,
             'createdAt': '2026-12-04T00:00:00.000Z',
           };

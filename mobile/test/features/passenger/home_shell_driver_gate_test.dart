@@ -14,6 +14,7 @@ import 'package:ora/features/auth/domain/use_cases/logout_use_case.dart';
 import 'package:ora/features/auth/presentation/view_models/auth_state_notifier.dart';
 import 'package:ora/features/auth/presentation/view_models/auth_view_state.dart';
 import 'package:ora/features/auth/presentation/view_models/session_user_profile.dart';
+import 'package:ora/features/driver/presentation/view_models/list_polling.dart';
 import 'package:ora/features/driver/presentation/views/driver_shell_view.dart';
 import 'package:ora/features/passenger/presentation/views/home_shell_view.dart';
 import 'package:ora/features/ride/domain/entities/ride.dart';
@@ -84,6 +85,11 @@ void main() {
           getCurrentUserUseCaseProvider.overrideWithValue(getUser),
           listRidesUseCaseProvider.overrideWithValue(listRides),
           authStateNotifierProvider.overrideWith(_RefreshingAuthNotifier.new),
+          // Driver shell mounts invite polling on entry — pin the lifetime
+          // window closed so no Timer outlives the widget tree.
+          driverListPollingPolicyProvider.overrideWithValue(
+            const ListPollingPolicy(maxLifetime: Duration.zero),
+          ),
         ],
       );
       addTearDown(container.dispose);

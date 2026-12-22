@@ -89,8 +89,10 @@ void main() {
     // No phone digits anywhere on the surface.
     expect(find.textContaining('0300'), findsNothing);
     expect(find.textContaining('0321'), findsNothing);
-    // The privacy explainer replaces the call action.
-    expect(find.text('Chat to unlock call'), findsOneWidget);
+    // The call affordance stays visible but disabled behind a lock icon —
+    // the privacy explainer tells the customer how to unlock it.
+    expect(find.text('Call'), findsOneWidget);
+    expect(find.byIcon(Icons.lock_outline_rounded), findsWidgets);
     expect(
       find.textContaining("number is shared after you start a conversation"),
       findsOneWidget,

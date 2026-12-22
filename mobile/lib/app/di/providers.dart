@@ -70,6 +70,7 @@ import '../../features/ride/domain/ports/ride_compose_draft_store.dart';
 import '../../features/ride/domain/ports/trip_location_port.dart';
 import '../../features/ride/domain/repositories/ride_repository.dart';
 import '../../features/ride/domain/use_cases/ride_use_cases.dart';
+import '../../features/saved_listings/data/secure_saved_listings_store.dart';
 import '../../features/saved_places/data/secure_passenger_places_store.dart';
 import '../../features/saved_places/domain/ports/passenger_places_store.dart';
 import '../../core/notifications/dispatch_fcm_service.dart';
@@ -145,6 +146,12 @@ final fcmRideNudgeProvider = StreamProvider<RideFcmNudge>(
 /// durable, per-account (keys carry uid), and wiped on logout.
 final passengerPlacesStoreProvider = Provider<PassengerPlacesStore>(
   (ref) => SecurePassengerPlacesStore(ref.watch(secureStorageProvider)),
+);
+
+/// SAVED-LISTINGS: uid-scoped durable hearted-listing store — same contract
+/// as saved places (SecureStorage, wiped on logout).
+final savedListingsStoreProvider = Provider<SecureSavedListingsStore>(
+  (ref) => SecureSavedListingsStore(ref.watch(secureStorageProvider)),
 );
 
 /// COMPOSE-DRAFT: uid-scoped durable ride-request draft via SecureStorage —

@@ -18,10 +18,8 @@ import '../../../saved_places/presentation/widgets/passenger_places_sections.dar
 import '../../domain/models/cargo_draft.dart';
 import '../../domain/models/delivery_stop_draft.dart';
 import '../../domain/models/parcel_draft.dart';
-import '../../domain/models/passenger_city.dart';
 import '../../domain/models/resolved_passenger_location.dart';
 import '../../domain/models/ride_category_option.dart';
-import '../../domain/ports/pricing_estimate_port.dart';
 import '../offers/offer_display.dart';
 import '../models/ride_map_preview_model.dart';
 import '../utils/ride_request_map_layout.dart';

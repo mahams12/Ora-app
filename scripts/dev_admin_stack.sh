@@ -35,6 +35,20 @@ signin() {
     -d "{\"email\":\"$ADMIN_EMAIL\",\"password\":\"$ADMIN_PASS\",\"returnSecureToken\":true}"
 }
 
+# Emulator project namespace can drift (whoever started the suite chose it).
+# A minted token's `aud` reveals the real project — detect it after sign-in.
+token_aud() {
+  python3 - "$1" <<'EOF'
+import sys, json, base64
+try:
+    p = sys.argv[1].split('.')[1]
+    p += '=' * (-len(p) % 4)
+    print(json.loads(base64.b64decode(p)).get('aud', ''))
+except Exception:
+    print('')
+EOF
+}
+
 # ── 1. Firebase emulators ────────────────────────────────────────────────────
 if port_up 9099 && port_up 8181 && port_up 9000; then
   ok "emulators already running (auth:9099 firestore:8181 rtdb:9000)"
@@ -49,6 +63,11 @@ else
   wait_port 9000 "rtdb emulator" 30
   ok "emulators up — data persists to $EXPORT_DIR on clean exit"
 fi
+
+# Detect the running emulators' real project (only possible once an account
+# exists — refined again after the admin account check below).
+P_AUD=$(token_aud "$(signin | python3 -c 'import sys,json;print(json.load(sys.stdin).get("idToken",""))' 2>/dev/null || true)")
+[ -n "$P_AUD" ] && { PROJECT="$P_AUD"; ok "emulator project detected: $PROJECT"; }
 
 # ── 2. Backend :8080 ─────────────────────────────────────────────────────────
 if port_up 8080; then
@@ -103,6 +122,25 @@ fi
 
 UIDX=$(printf '%s' "$S" | python3 -c 'import sys,json;print(json.load(sys.stdin)["localId"])')
 TOKEN=$(printf '%s' "$S" | python3 -c 'import sys,json;print(json.load(sys.stdin)["idToken"])')
+
+# Firestore namespace = the auth emulator's project, not a guess.
+AUD=$(token_aud "$TOKEN"); [ -n "$AUD" ] && PROJECT="$AUD"
+
+# Backend must run with the same project or token verify fails.
+BPID=$(lsof -ti tcp:8080 | head -1 || true)
+if [ -n "$BPID" ]; then
+  BPROJ=$(ps eww "$BPID" 2>/dev/null | tr ' ' '\n' | grep '^FIREBASE_PROJECT_ID=' | cut -d= -f2 || true)
+  if [ -n "$BPROJ" ] && [ "$BPROJ" != "$PROJECT" ]; then
+    warn "backend on :8080 runs project '$BPROJ' but emulators use '$PROJECT' — restarting backend"
+    kill "$BPID" 2>/dev/null || true
+    sleep 1
+    (cd backend/auth-service && \
+      FIREBASE_PROJECT_ID=$PROJECT \
+      ORA_ADMIN_CORS_ORIGINS='http://localhost:8100,http://127.0.0.1:8100,http://[::]:8100,http://[::1]:8100' \
+      nohup bash scripts/dev_emulator_backend.sh > /tmp/ora-backend.log 2>&1 &)
+    wait_port 8080 "auth-service"
+  fi
+fi
 
 # Operator doc — write unconditionally (idempotent; fixes missing/perms drift).
 curl -s -X PATCH "$FS_EMU/v1/projects/$PROJECT/databases/(default)/documents/adminOperators/$UIDX" \

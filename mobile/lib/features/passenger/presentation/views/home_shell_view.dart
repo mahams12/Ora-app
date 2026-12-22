@@ -151,6 +151,7 @@ class _HomeShellViewState extends ConsumerState<HomeShellView> {
       default:
         return;
     }
+    if (!mounted) return;
     _vendorStatusSheetOpen = true;
     await showOraBottomSheet<void>(
       context: context,
@@ -726,6 +727,16 @@ class _HomeShellViewState extends ConsumerState<HomeShellView> {
             onTap: () => _selectPage(PassengerShellPage.rides),
           ),
           OraDrawerItem(
+            title: 'Saved',
+            icon: Icons.favorite_rounded,
+            iconBackground: OraColors.primaryMuted,
+            iconColor: OraColors.primary,
+            onTap: () {
+              _closeDrawer();
+              context.push(AppRoutes.saved);
+            },
+          ),
+          OraDrawerItem(
             title: 'Refer & earn',
             icon: Icons.card_giftcard_rounded,
             iconBackground: OraColors.primaryMuted,
@@ -760,14 +771,20 @@ class _HomeShellViewState extends ConsumerState<HomeShellView> {
             icon: Icons.settings_rounded,
             iconBackground: OraColors.surfaceElevated,
             iconColor: OraColors.textSecondary,
-            onTap: () => _showUnavailable('Settings'),
+            onTap: () {
+              _closeDrawer();
+              context.push(AppRoutes.settings);
+            },
           ),
           OraDrawerItem(
             title: 'Help centre',
             icon: Icons.help_outline_rounded,
             iconBackground: OraColors.surfaceElevated,
             iconColor: OraColors.textSecondary,
-            onTap: () => _showUnavailable('Help centre'),
+            onTap: () {
+              _closeDrawer();
+              context.push(AppRoutes.helpCentre);
+            },
           ),
           OraDrawerItem(
             title: 'Log out',
