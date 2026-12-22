@@ -1,5 +1,9 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
 
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../../../app/router/routes.dart';
 import '../../../../app/theme/ora_colors.dart';
 import '../../../../app/theme/ora_radius.dart';
 import '../../../../app/theme/ora_spacing.dart';
@@ -9,6 +13,7 @@ import '../../../../core/constants/app_constants.dart';
 import '../../../../core/utils/responsive.dart';
 import '../../../super_app/presentation/widgets/ora_module_grid.dart';
 import '../../../super_app/presentation/widgets/recent_activity_section.dart';
+import '../../../super_app/presentation/widgets/ride_service_tiles.dart';
 import '../view_models/home_view_model.dart';
 
 /// Authenticated passenger Home — matches the Ora HTML prototype shell.
@@ -79,15 +84,125 @@ class PassengerHomeView extends StatelessWidget {
             delegate: SliverChildListDelegate([
               Transform.translate(
                 offset: const Offset(0, -44),
-                child: const Column(
+                child: Column(
                   children: [
-                    OraModuleGrid(),
-                    SizedBox(height: OraSpacing.lg),
-                    RecentActivitySection(),
+                    const OraModuleGrid(),
+                    const SizedBox(height: OraSpacing.lg),
+                    _MoreOnOraStrip(onRequestRideEntry: onRequestRideEntry),
+                    const SizedBox(height: OraSpacing.lg),
+                    const RecentActivitySection(),
                   ],
                 ),
               ),
             ]),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// "More on ORA" promo strip — inDrive-style horizontal cards surfacing
+/// services that also exist in the rides catalogue. Same visuals and
+/// wiring as the rides hub tiles.
+class _MoreOnOraStrip extends StatelessWidget {
+  const _MoreOnOraStrip({required this.onRequestRideEntry});
+
+  final void Function(String? categoryId, {String? serviceType})
+  onRequestRideEntry;
+
+  static const double _tileWidth = 200;
+  static const double _tileHeight = 164;
+
+  // Taller, near-square tiles: the art anchors high on the right so its
+  // float can never reach the bottom title/subtitle.
+  static const double _tileImageW = 0.5;
+  static const double _tileImageH = 0.58;
+  static const Alignment _tileImageAlign = Alignment(1, -0.4);
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const OraSectionHeader(title: 'More on ORA'),
+        const SizedBox(height: OraSpacing.sm),
+        SizedBox(
+          height: _tileHeight,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            physics: const BouncingScrollPhysics(),
+            clipBehavior: Clip.none,
+            children: [
+              SizedBox(
+                width: _tileWidth,
+                child: RideServiceTile(
+                  title: 'For Events',
+                  subtitle: 'Event transport options',
+                  imageAsset: 'assets/marketplace/rides/for_events.webp',
+                  icon: Icons.event_rounded,
+                  badgeColor: OraColors.primary,
+                  imageWidthFactor: _tileImageW,
+                  imageHeightFactor: _tileImageH,
+                  imageAlignment: _tileImageAlign,
+                  height: _tileHeight,
+                  onTap: () => unawaited(
+                    context.push(AppRoutes.servicesForEvents),
+                  ),
+                ),
+              ),
+              const SizedBox(width: OraSpacing.sm),
+              SizedBox(
+                width: _tileWidth,
+                child: RideServiceTile(
+                  title: 'Courier',
+                  subtitle: 'Send anything same day',
+                  imageAsset: AppConstants.serviceCourierAsset,
+                  icon: Icons.inventory_2_outlined,
+                  badgeColor: OraColors.accentPurple,
+                  imageWidthFactor: _tileImageW,
+                  imageHeightFactor: _tileImageH,
+                  imageAlignment: _tileImageAlign,
+                  height: _tileHeight,
+                  onTap: () =>
+                      onRequestRideEntry(null, serviceType: 'courier'),
+                ),
+              ),
+              const SizedBox(width: OraSpacing.sm),
+              SizedBox(
+                width: _tileWidth,
+                child: RideServiceTile(
+                  title: 'Buy & Deliver',
+                  subtitle: 'We shop, you relax',
+                  imageAsset: 'assets/marketplace/logistics/bikes.webp',
+                  icon: Icons.shopping_bag_outlined,
+                  badgeColor: OraColors.info,
+                  imageWidthFactor: _tileImageW,
+                  imageHeightFactor: _tileImageH,
+                  imageAlignment: _tileImageAlign,
+                  height: _tileHeight,
+                  onTap: () =>
+                      onRequestRideEntry(null, serviceType: 'buy_deliver'),
+                ),
+              ),
+              const SizedBox(width: OraSpacing.sm),
+              SizedBox(
+                width: _tileWidth,
+                child: RideServiceTile(
+                  title: 'Women-Only Rides',
+                  subtitle: 'Women drivers only',
+                  imageAsset: 'assets/marketplace/rides/women_only.webp',
+                  icon: Icons.female_rounded,
+                  badgeColor: OraColors.accentCoral,
+                  imageWidthFactor: _tileImageW,
+                  imageHeightFactor: _tileImageH,
+                  imageAlignment: _tileImageAlign,
+                  height: _tileHeight,
+                  onTap: () =>
+                      onRequestRideEntry(null, serviceType: 'women_only'),
+                ),
+              ),
+            ],
           ),
         ),
       ],

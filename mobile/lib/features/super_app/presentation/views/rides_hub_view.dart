@@ -188,6 +188,24 @@ class RidesHubView extends ConsumerWidget {
                                 ),
                               );
                           unawaited(context.push<void>(route));
+                        } else if (action is RideWomenOnlyAction) {
+                          final route = AppRoutes.rideRequestUri(
+                            service: 'women_only',
+                          );
+                          ref
+                              .read(recentActivityProvider.notifier)
+                              .record(
+                                RecentActivity(
+                                  kind: RecentActivityKind.ride,
+                                  id: 'women_only',
+                                  title: option.name,
+                                  subtitle: 'Women drivers only',
+                                  imageAsset: option.image,
+                                  route: route,
+                                  atMs: DateTime.now().millisecondsSinceEpoch,
+                                ),
+                              );
+                          unawaited(context.push<void>(route));
                         } else if (action is RideCourierAction) {
                           final route = AppRoutes.rideRequestUri(
                             service: 'courier',
@@ -200,6 +218,22 @@ class RidesHubView extends ConsumerWidget {
                                   id: 'courier',
                                   title: option.name,
                                   subtitle: 'Send a parcel',
+                                  imageAsset: option.image,
+                                  route: route,
+                                  atMs: DateTime.now().millisecondsSinceEpoch,
+                                ),
+                              );
+                          unawaited(context.push<void>(route));
+                        } else if (action is RideForEventsAction) {
+                          const route = AppRoutes.servicesForEvents;
+                          ref
+                              .read(recentActivityProvider.notifier)
+                              .record(
+                                RecentActivity(
+                                  kind: RecentActivityKind.ride,
+                                  id: option.id,
+                                  title: option.name,
+                                  subtitle: option.blurb,
                                   imageAsset: option.image,
                                   route: route,
                                   atMs: DateTime.now().millisecondsSinceEpoch,

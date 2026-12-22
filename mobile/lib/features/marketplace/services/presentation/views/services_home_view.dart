@@ -171,8 +171,22 @@ class _ServicesHomeViewState extends ConsumerState<ServicesHomeView> {
                       child: ListView.builder(
                         padding: EdgeInsets.symmetric(horizontal: padding),
                         scrollDirection: Axis.horizontal,
-                        itemCount: data.services.length,
+                        itemCount: data.services.length + 1,
                         itemBuilder: (context, index) {
+                          // Extra tile after the catalogue categories — the
+                          // For Events card vendors' event-car listings land on.
+                          if (index == data.services.length) {
+                            return Padding(
+                              padding: const EdgeInsets.only(
+                                right: OraSpacing.sm,
+                              ),
+                              child: _ServiceCategoryTile(
+                                category: _forEventsCategory,
+                                onTap: () =>
+                                    context.push(AppRoutes.servicesForEvents),
+                              ),
+                            );
+                          }
                           final category = data.services[index];
                           return Padding(
                             padding: const EdgeInsets.only(
@@ -349,6 +363,14 @@ class _ServicesHomeViewState extends ConsumerState<ServicesHomeView> {
     );
   }
 }
+
+final _forEventsCategory = ServiceCategory(
+  id: 'for_events',
+  name: 'For Events',
+  image: 'rides/for_events.webp',
+  blurb: 'Cars for events & weddings',
+  subcategories: const [],
+);
 
 class _ServiceCategoryTile extends StatelessWidget {
   const _ServiceCategoryTile({required this.category, required this.onTap});

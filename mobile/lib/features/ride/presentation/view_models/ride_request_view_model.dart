@@ -92,6 +92,7 @@ const kRideRequestServiceTypes = <String>{
 const kRideRequestSeedableServiceTypes = <String>{
   ...kRideRequestServiceTypes,
   'move',
+  'women_only',
 };
 
 /// Ora Courier — vehicle classes a sender may request (inDrive-style).
@@ -130,6 +131,7 @@ class RideRequestUiState {
     this.categoryId = 'easy',
     this.moveVehicleOptionId,
     this.serviceType = 'ride',
+    this.womenOnly = false,
     this.paymentMethod = 'CASH',
     this.blockReason,
     this.errorMessage,
@@ -181,6 +183,11 @@ class RideRequestUiState {
   /// Backend-supported service kind sent on estimate + create
   /// (`ride` | `intercity`; courier/move stay unexposed in this UI).
   final String serviceType;
+
+  /// Women-Only rides — a `ride` request restricted to admin-flagged women
+  /// drivers. Seeded via `?service=women_only`; sent as `womenOnly: true`
+  /// on create while [serviceType] stays `ride`.
+  final bool womenOnly;
   final String paymentMethod;
   final RideRequestBlockReason? blockReason;
   final String? errorMessage;
@@ -253,6 +260,7 @@ class RideRequestUiState {
   final bool deliveryConfigLoaded;
 
   bool get isCourier => serviceType == 'courier';
+  bool get isWomenOnly => womenOnly && serviceType == 'ride';
   bool get isBuyDeliver => serviceType == 'buy_deliver';
   bool get isDelivery => isCourier || isBuyDeliver;
 
@@ -360,6 +368,7 @@ class RideRequestUiState {
     String? categoryId,
     String? moveVehicleOptionId,
     String? serviceType,
+    bool? womenOnly,
     String? paymentMethod,
     RideRequestBlockReason? blockReason,
     String? errorMessage,
@@ -424,6 +433,7 @@ class RideRequestUiState {
           ? null
           : (moveVehicleOptionId ?? this.moveVehicleOptionId),
       serviceType: serviceType ?? this.serviceType,
+      womenOnly: womenOnly ?? this.womenOnly,
       paymentMethod: paymentMethod ?? this.paymentMethod,
       blockReason: clearBlock ? null : (blockReason ?? this.blockReason),
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
@@ -843,10 +853,25 @@ class RideRequestViewModel extends AutoDisposeNotifier<RideRequestUiState> {
   }
 
   /// Route-deep-link seed (e.g. `?service=intercity` from the home tile).
+  /// `?service=women_only` keeps serviceType 'ride' and flags womenOnly —
+  /// the backend contract is `serviceType: 'ride'` + `womenOnly: true`.
   void seedServiceType(String? serviceType) {
     if (serviceType == null) return;
     final normalized = serviceType.trim().toLowerCase();
     if (!kRideRequestSeedableServiceTypes.contains(normalized)) return;
+    if (normalized == 'women_only') {
+      var next = state.copyWith(
+        serviceType: 'ride',
+        womenOnly: true,
+        clearMoveVehicleOption: true,
+      );
+      // Women-Only offers car classes only — Trio (rickshaw) is excluded.
+      if (next.categoryId == 'trio') {
+        next = next.copyWith(categoryId: 'easy');
+      }
+      state = next;
+      return;
+    }
     if (normalized == state.serviceType) return;
     var next = state.copyWith(
       serviceType: normalized,
@@ -865,12 +890,19 @@ class RideRequestViewModel extends AutoDisposeNotifier<RideRequestUiState> {
     // re-selected either — leaving move here would orphan the cargo draft
     // and silently book a passenger service instead.
     if (state.serviceType == 'move') return;
+    // Women-Only is intracity-only — the other service chips are hidden in
+    // this mode, so a stray call must never convert the booking into a
+    // different service or drop the flag.
+    if (state.isWomenOnly) return;
     final normalized = serviceType.trim().toLowerCase();
     if (!kRideRequestServiceTypes.contains(normalized)) return;
     if (normalized == state.serviceType) return;
     _invalidatePricing();
     var next = state.copyWith(
       serviceType: normalized,
+      // Women-Only is a seeded mode, not a service chip — switching the
+      // service chip always leaves women-only mode.
+      womenOnly: false,
       clearBlock: true,
       clearError: true,
     );
@@ -1845,6 +1877,8 @@ class RideRequestViewModel extends AutoDisposeNotifier<RideRequestUiState> {
   }
 
   void selectCategory(String categoryId) {
+    // Women-Only — car classes only; Trio (rickshaw) is not offered.
+    if (state.isWomenOnly && categoryId == 'trio') return;
     final valid = state.isMove
         ? moveCategoryById(categoryId) != null
         : rideCategoryById(categoryId) != null;
@@ -2321,6 +2355,8 @@ class RideRequestViewModel extends AutoDisposeNotifier<RideRequestUiState> {
           // Ora Move — the cargo manifest is required for move bookings and
           // forbidden on every other service type.
           if (state.isMove) 'cargo': state.cargo.toApiMap(),
+          // Women-Only — restrict dispatch/offers to flagged women drivers.
+          if (state.isWomenOnly) 'womenOnly': true,
           // Ora Courier v2 — ordered itinerary (pickup + intermediates +
           // destination). All new courier/B&D bookings are code-free v2.
           if (state.isDelivery && _fullItinerary() != null)

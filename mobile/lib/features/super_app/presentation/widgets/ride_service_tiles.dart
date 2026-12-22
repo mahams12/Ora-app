@@ -96,6 +96,11 @@ class RideServiceTile extends StatelessWidget {
     required this.badgeColor,
     required this.onTap,
     this.statusLabel,
+    this.imageWidthFactor = 0.55,
+    this.imageHeightFactor = 0.72,
+    this.imageAlignment = Alignment.centerRight,
+    this.textRightInset = 10,
+    this.height = 112,
     super.key,
   });
 
@@ -106,6 +111,23 @@ class RideServiceTile extends StatelessWidget {
   final Color badgeColor;
   final VoidCallback onTap;
   final String? statusLabel;
+
+  /// Fraction of tile width reserved for the floating image (right side).
+  final double imageWidthFactor;
+
+  /// Fraction of tile height for the floating image.
+  final double imageHeightFactor;
+
+  /// Where the image zone anchors inside the tile — raise it toward the
+  /// top on tall tiles so it can't drift onto the bottom text.
+  final Alignment imageAlignment;
+
+  /// Right padding for the bottom text — reserve at least the image zone
+  /// (tileWidth × imageWidthFactor) so the floating art never lands on it.
+  final double textRightInset;
+
+  /// Tile height in logical pixels.
+  final double height;
 
   @override
   Widget build(BuildContext context) {
@@ -123,7 +145,7 @@ class RideServiceTile extends StatelessWidget {
           child: OraFloaty(
             child: OraTapScale(
               child: SizedBox(
-                height: 112,
+                height: height,
                 child: Container(
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(OraRadius.card),
@@ -140,10 +162,10 @@ class RideServiceTile extends StatelessWidget {
                       child: ColoredBox(color: OraColors.surfaceElevated),
                     ),
                     Align(
-                      alignment: Alignment.centerRight,
+                      alignment: imageAlignment,
                       child: FractionallySizedBox(
-                        widthFactor: 0.55,
-                        heightFactor: 0.72,
+                        widthFactor: imageWidthFactor,
+                        heightFactor: imageHeightFactor,
                         child: Padding(
                           padding: const EdgeInsets.only(right: 8),
                           child: OraFloaty(
@@ -193,7 +215,7 @@ class RideServiceTile extends StatelessWidget {
                       ),
                     Positioned(
                       left: 12,
-                      right: 10,
+                      right: textRightInset,
                       bottom: 9,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,

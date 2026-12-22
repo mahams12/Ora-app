@@ -22,6 +22,18 @@ class RideComingLaterAction extends RideTypeAction {
   const RideComingLaterAction();
 }
 
+/// For Events — opens the dedicated services page listing vendors'
+/// cars for events (with driver, decorated, group transport).
+class RideForEventsAction extends RideTypeAction {
+  const RideForEventsAction();
+}
+
+/// Women-Only rides — opens the ride composer in women-only mode
+/// (`serviceType: 'ride'` + `womenOnly: true` on create).
+class RideWomenOnlyAction extends RideTypeAction {
+  const RideWomenOnlyAction();
+}
+
 class RideTypeOption {
   const RideTypeOption({
     required this.id,
@@ -86,9 +98,9 @@ const kRideTypeCatalogue = <RideTypeOption>[
   RideTypeOption(
     id: 'for_events',
     name: 'For Events',
-    blurb: 'Event transport options',
+    blurb: 'Cars for events & weddings',
     image: 'assets/marketplace/rides/for_events.webp',
-    action: RideComingLaterAction(),
+    action: RideForEventsAction(),
   ),
   RideTypeOption(
     id: 'six_seater',
@@ -137,6 +149,6 @@ const kRideTypeCatalogue = <RideTypeOption>[
     name: 'Women-Only Rides',
     blurb: 'A dedicated ride option',
     image: 'assets/marketplace/rides/women_only.webp',
-    action: RideComingLaterAction(),
+    action: RideWomenOnlyAction(),
   ),
 ];

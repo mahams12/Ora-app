@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ORA Home — Promo Strip Design Options</title>
+<style>
+  :root {
+    --bg: #F6E3D6;
+    --card: #FFF6EE;
+    --card-elev: #FFFDFB;
+    --ink: #2B1D14;
+    --muted: #9B8171;
+    --orange: #F5820A;
+    --orange-deep: #D9630F;
+    --pill: #F5820A;
+    --radius: 20px;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; font-family: -apple-system, 'Segoe UI', Roboto, sans-serif; }
+  body { background: #E8E4E1; display: flex; flex-direction: column; align-items: center; gap: 40px; padding: 40px 16px; }
+  .opt-label { font-size: 13px; font-weight: 700; letter-spacing: 1.5px; color: #888; text-transform: uppercase; }
+  .opt-label b { color: var(--orange-deep); }
+
+  .phone {
+    width: 392px; border-radius: 36px; overflow: hidden;
+    background: var(--bg);
+    box-shadow: 0 30px 80px rgba(60,30,10,.35);
+    border: 8px solid #1b1b1b;
+  }
+  .screen { padding-bottom: 18px; }
+
+  /* hero */
+  .hero {
+    background: linear-gradient(160deg, #F9B96B 0%, #F5820A 55%, #D9630F 100%);
+    padding: 20px 22px 56px; position: relative; overflow: hidden;
+    border-bottom-left-radius: 34px; border-bottom-right-radius: 34px;
+  }
+  .hero .brand { color: rgba(255,255,255,.85); font-size: 11px; letter-spacing: 3px; font-weight: 700; }
+  .hero h1 { color: #fff; font-size: 27px; line-height: 1.15; margin-top: 4px; font-weight: 800; }
+  .hero .rule { width: 34px; height: 3px; background: #fff; border-radius: 2px; margin-top: 8px; }
+  .hero .pin {
+    position: absolute; right: 26px; top: 16px; width: 52px; height: 52px;
+    background: #fff; border-radius: 50% 50% 50% 4px; transform: rotate(-45deg);
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 8px 20px rgba(0,0,0,.2);
+  }
+  .hero .pin::after { content: ''; width: 20px; height: 20px; background: var(--orange); border-radius: 50%; }
+
+  /* module grid */
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 0 18px; margin-top: -34px; }
+  .tile {
+    background: var(--card); border-radius: var(--radius); padding: 12px;
+    box-shadow: 0 8px 22px rgba(180,90,30,.15), 0 2px 6px rgba(180,90,30,.1);
+    border: 1px solid rgba(240,160,90,.35);
+    position: relative; height: 118px; overflow: hidden;
+  }
+  .tile img { position: absolute; right: 6px; top: 8px; width: 78px; height: 60px; object-fit: contain; }
+  .tile .ticon { width: 26px; height: 26px; background: #fff; border-radius: 9px; display: flex; align-items: center; justify-content: center; font-size: 13px; box-shadow: 0 2px 6px rgba(0,0,0,.08); position: absolute; bottom: 14px; left: 12px; }
+  .tile .tname { position: absolute; bottom: 16px; left: 46px; font-weight: 800; font-size: 14px; color: var(--ink); }
+  .tile .tgo { position: absolute; bottom: 14px; right: 12px; width: 24px; height: 24px; border-radius: 50%; background: var(--orange); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 13px; }
+
+  /* section header */
+  .sec-head { display: flex; align-items: center; justify-content: space-between; padding: 22px 18px 10px; }
+  .sec-head h2 { font-size: 16px; font-weight: 800; color: var(--ink); }
+  .sec-head .all { font-size: 12px; font-weight: 700; color: var(--orange-deep); }
+
+  /* ============ OPTION A — ORA tile-style promo cards ============ */
+  .stripA { display: flex; gap: 12px; overflow-x: auto; padding: 2px 18px 8px; scrollbar-width: none; }
+  .stripA::-webkit-scrollbar { display: none; }
+  .pcard {
+    flex: 0 0 218px; background: var(--card); border-radius: 18px;
+    border: 1px solid rgba(240,160,90,.35);
+    box-shadow: 0 6px 16px rgba(180,90,30,.13), 0 2px 5px rgba(180,90,30,.08);
+    padding: 10px 12px; height: 118px; position: relative; overflow: hidden;
+  }
+  .pcard .chip { width: 26px; height: 26px; background: #fff; border-radius: 9px; display: flex; align-items: center; justify-content: center; font-size: 13px; box-shadow: 0 2px 5px rgba(0,0,0,.07); }
+  .pcard img { position: absolute; right: 8px; top: 8px; width: 92px; height: 64px; object-fit: contain; }
+  .pcard .pname { position: absolute; bottom: 30px; left: 12px; font-weight: 800; font-size: 15px; color: var(--ink); }
+  .pcard .psub { position: absolute; bottom: 12px; left: 12px; font-size: 11px; color: var(--muted); font-weight: 600; }
+  .pcard .soon {
+    position: absolute; top: 10px; right: 10px; background: var(--pill);
+    color: #fff; font-size: 9.5px; font-weight: 800; padding: 4px 9px; border-radius: 20px;
+    box-shadow: 0 3px 8px rgba(245,130,10,.4);
+  }
+  .pcard.soon-dim img { opacity: .85; }
+
+  /* ============ OPTION B — compact inDrive-style cards ============ */
+  .stripB { display: flex; gap: 10px; overflow-x: auto; padding: 2px 18px 8px; scrollbar-width: none; }
+  .stripB::-webkit-scrollbar { display: none; }
+  .minicard {
+    flex: 0 0 132px; background: var(--card-elev); border-radius: 16px;
+    border: 1px solid rgba(240,160,90,.3);
+    box-shadow: 0 5px 14px rgba(180,90,30,.12), 0 2px 4px rgba(180,90,30,.07);
+    padding: 10px; height: 132px; position: relative; overflow: hidden;
+  }
+  .minicard img { width: 100%; height: 58px; object-fit: contain; margin-top: 2px; }
+  .minicard .mname { position: absolute; bottom: 26px; left: 10px; font-weight: 800; font-size: 12.5px; color: var(--ink); }
+  .minicard .msub { position: absolute; bottom: 11px; left: 10px; font-size: 10px; color: var(--muted); font-weight: 600; }
+  .minicard .soon {
+    position: absolute; top: 8px; right: 8px; background: var(--pill);
+    color: #fff; font-size: 8.5px; font-weight: 800; padding: 3px 7px; border-radius: 14px;
+  }
+
+  /* frequently used */
+  .freq { padding: 18px 18px 0; }
+  .freq h2 { font-size: 16px; font-weight: 800; color: var(--ink); margin-bottom: 10px; }
+  .frow { background: var(--card-elev); border-radius: 16px; border: 1px solid rgba(240,160,90,.3); padding: 12px; display: flex; align-items: center; gap: 10px; box-shadow: 0 5px 14px rgba(180,90,30,.12); }
+  .frow img { width: 42px; height: 42px; object-fit: contain; }
+  .frow .fn { font-weight: 800; font-size: 14px; }
+  .frow .fs { font-size: 11px; color: var(--muted); font-weight: 600; }
+  .frow .chev { margin-left: auto; color: var(--orange-deep); font-weight: 800; }
+
+  .navbar { display: flex; justify-content: space-around; margin: 16px 8px 0; background: var(--card); border-radius: 26px; padding: 10px 0 14px; border: 1px solid rgba(240,160,90,.3); }
+  .nav-i { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 10px; font-weight: 700; color: var(--muted); }
+  .nav-i .ic { width: 30px; height: 30px; border-radius: 50%; background: #FFE3C8; display: flex; align-items: center; justify-content: center; font-size: 14px; }
+  .nav-i.on .ic { background: var(--orange); color: #fff; }
+  .nav-i.on { color: var(--orange-deep); }
+</style>
+</head>
+<body>
+
+<!-- ============================ OPTION A ============================ -->
+<div class="opt-label">Option A — <b>Wide tile cards</b> (matches your existing service tiles)</div>
+<div class="phone"><div class="screen">
+
+  <div class="hero">
+    <div class="brand">ORA</div>
+    <h1>Your World.<br>One App.</h1>
+    <div class="rule"></div>
+    <div class="pin"></div>
+  </div>
+
+  <div class="grid">
+    <div class="tile"><img src="../mobile/assets/marketplace/modules/rides.webp"><div class="ticon">🚗</div><div class="tname">Rides</div><div class="tgo">›</div></div>
+    <div class="tile"><img src="../mobile/assets/marketplace/modules/logistics.webp"><div class="ticon">🚚</div><div class="tname">Logis…</div><div class="tgo">›</div></div>
+    <div class="tile"><img src="../mobile/assets/marketplace/modules/rental.webp"><div class="ticon">🏠</div><div class="tname">Rental</div><div class="tgo">›</div></div>
+    <div class="tile"><img src="../mobile/assets/marketplace/modules/services.webp"><div class="ticon">🛠</div><div class="tname">Servi…</div><div class="tgo">›</div></div>
+  </div>
+
+  <div class="sec-head"><h2>More on ORA</h2><div class="all">See all ›</div></div>
+  <div class="stripA">
+    <div class="pcard">
+      <div class="chip">📦</div>
+      <img src="../mobile/assets/branding/services/courier.webp">
+      <div class="pname">Courier</div>
+      <div class="psub">Send anything same day</div>
+    </div>
+    <div class="pcard">
+      <div class="chip">🛍️</div>
+      <img src="../mobile/assets/marketplace/logistics/bikes.webp">
+      <div class="pname">Buy &amp; Deliver</div>
+      <div class="psub">We shop, you relax</div>
+    </div>
+    <div class="pcard soon-dim">
+      <div class="soon">Coming later</div>
+      <div class="chip">🎉</div>
+      <img src="../mobile/assets/marketplace/rides/for_events.webp">
+      <div class="pname">For Events</div>
+      <div class="psub">Event transport options</div>
+    </div>
+    <div class="pcard soon-dim">
+      <div class="soon">Coming later</div>
+      <div class="chip">🚺</div>
+      <img src="../mobile/assets/marketplace/rides/women_only.webp">
+      <div class="pname">Women-Only</div>
+      <div class="psub">A dedicated ride option</div>
+    </div>
+  </div>
+
+  <div class="freq">
+    <h2>Frequently used</h2>
+    <div class="frow">
+      <img src="../mobile/assets/branding/services/courier.webp">
+      <div><div class="fn">Courier</div><div class="fs">Send a parcel</div></div>
+      <div class="chev">›</div>
+    </div>
+  </div>
+
+  <div class="navbar">
+    <div class="nav-i on"><div class="ic">🏠</div>Home</div>
+    <div class="nav-i"><div class="ic">🚗</div>Rides</div>
+    <div class="nav-i"><div class="ic">🚚</div>Logistics</div>
+    <div class="nav-i"><div class="ic">🏢</div>Rental</div>
+    <div class="nav-i"><div class="ic">🛠</div>Services</div>
+  </div>
+
+</div></div>
+
+<!-- ============================ OPTION B ============================ -->
+<div class="opt-label">Option B — <b>Compact cards</b> (inDrive-style smaller tiles, more visible at once)</div>
+<div class="phone"><div class="screen">
+
+  <div class="hero">
+    <div class="brand">ORA</div>
+    <h1>Your World.<br>One App.</h1>
+    <div class="rule"></div>
+    <div class="pin"></div>
+  </div>
+
+  <div class="grid">
+    <div class="tile"><img src="../mobile/assets/marketplace/modules/rides.webp"><div class="ticon">🚗</div><div class="tname">Rides</div><div class="tgo">›</div></div>
+    <div class="tile"><img src="../mobile/assets/marketplace/modules/logistics.webp"><div class="ticon">🚚</div><div class="tname">Logis…</div><div class="tgo">›</div></div>
+    <div class="tile"><img src="../mobile/assets/marketplace/modules/rental.webp"><div class="ticon">🏠</div><div class="tname">Rental</div><div class="tgo">›</div></div>
+    <div class="tile"><img src="../mobile/assets/marketplace/modules/services.webp"><div class="ticon">🛠</div><div class="tname">Servi…</div><div class="tgo">›</div></div>
+  </div>
+
+  <div class="sec-head"><h2>More on ORA</h2><div class="all">See all ›</div></div>
+  <div class="stripB">
+    <div class="minicard">
+      <img src="../mobile/assets/branding/services/courier.webp">
+      <div class="mname">Courier</div>
+      <div class="msub">Send a parcel</div>
+    </div>
+    <div class="minicard">
+      <img src="../mobile/assets/marketplace/logistics/bikes.webp">
+      <div class="mname">Buy &amp; Deliver</div>
+      <div class="msub">We shop, you relax</div>
+    </div>
+    <div class="minicard">
+      <div class="soon">Coming later</div>
+      <img src="../mobile/assets/marketplace/rides/for_events.webp">
+      <div class="mname">For Events</div>
+      <div class="msub">Event transport</div>
+    </div>
+    <div class="minicard">
+      <div class="soon">Coming later</div>
+      <img src="../mobile/assets/marketplace/rides/women_only.webp">
+      <div class="mname">Women-Only</div>
+      <div class="msub">Dedicated rides</div>
+    </div>
+  </div>
+
+  <div class="freq">
+    <h2>Frequently used</h2>
+    <div class="frow">
+      <img src="../mobile/assets/branding/services/courier.webp">
+      <div><div class="fn">Courier</div><div class="fs">Send a parcel</div></div>
+      <div class="chev">›</div>
+    </div>
+  </div>
+
+  <div class="navbar">
+    <div class="nav-i on"><div class="ic">🏠</div>Home</div>
+    <div class="nav-i"><div class="ic">🚗</div>Rides</div>
+    <div class="nav-i"><div class="ic">🚚</div>Logistics</div>
+    <div class="nav-i"><div class="ic">🏢</div>Rental</div>
+    <div class="nav-i"><div class="ic">🛠</div>Services</div>
+  </div>
+
+</div></div>
+
+</body>
+</html>

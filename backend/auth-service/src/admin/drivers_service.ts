@@ -97,6 +97,8 @@ export interface DriverDirectoryItem {
   vendorId?: string;
   /** Resolved category: vehicle.category for drivers, move class for partners. */
   category?: string | null;
+  /** Women-Only rides — admin-flagged women driver (drivers/{uid}.womenOnly). */
+  womenOnly?: boolean;
 }
 
 export interface DriverDirectoryResult {
@@ -442,6 +444,7 @@ export class AdminDriversService {
                 (d.vehicle as Record<string, unknown> | undefined)?.category as
                   | string
                   | null ?? null,
+              womenOnly: d.womenOnly === true,
             };
           });
         return {
@@ -499,6 +502,7 @@ export class AdminDriversService {
                 (d.vehicle as Record<string, unknown> | undefined)?.category as
                   | string
                   | null ?? null,
+              womenOnly: d.womenOnly === true,
             };
           });
         return {
@@ -534,6 +538,7 @@ export class AdminDriversService {
           (d.vehicle as Record<string, unknown> | undefined)?.category as
             | string
             | null ?? null,
+        womenOnly: d.womenOnly === true,
       };
     });
 
@@ -703,6 +708,7 @@ export class AdminDriversService {
       preferredCategories: Array.isArray(d.preferredCategories)
         ? d.preferredCategories
         : [],
+      womenOnly: d.womenOnly === true,
       rating: typeof d.rating === 'number' ? d.rating : null,
       totalRides: ridesCount,
       completedRides: completedCount,
@@ -967,6 +973,15 @@ export class AdminDriversService {
       }
       patch.preferredCategories = cats;
       changed.preferredCategories = cats;
+    }
+    // Women-Only — admin verification flag: flagged drivers may discover,
+    // be invited to, offer on and be assigned women-only ride requests.
+    if (body.womenOnly !== undefined) {
+      if (typeof body.womenOnly !== 'boolean') {
+        throw new OperatorError('VALIDATION_ERROR', 400, 'womenOnly must be a boolean.');
+      }
+      patch.womenOnly = body.womenOnly;
+      changed.womenOnly = body.womenOnly;
     }
     if (Object.keys(patch).length === 0) {
       throw new OperatorError('VALIDATION_ERROR', 400, 'No updatable fields supplied.');

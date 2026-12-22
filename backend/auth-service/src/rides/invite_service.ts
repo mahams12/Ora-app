@@ -68,6 +68,8 @@ export interface InvitedRideItem {
   currency: string;
   serviceType: string;
   category: string;
+  /** Women-Only rides — the request is restricted to flagged women drivers. */
+  womenOnly: boolean;
   distanceKm: number | null;
   passengerCount: number;
   /**
@@ -201,6 +203,7 @@ export class InviteService {
         currency: 'PKR',
         serviceType: ride.serviceType,
         category: ride.category,
+        womenOnly: ride.womenOnly === true,
         distanceKm: ride.distanceKm,
         passengerCount: ride.passengerCount,
         ...(ride.serviceType === 'courier' && ride.parcel

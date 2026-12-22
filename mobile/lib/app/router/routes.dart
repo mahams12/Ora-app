@@ -86,6 +86,8 @@ class AppRoutes {
   static const rentalCategory = '/rental/category/:categoryId';
   static const services = '/services';
   static const servicesSearch = '/services/search';
+  static const servicesForEvents = '/services/for-events';
+  static const servicesForEventsSub = '/services/for-events/:subId';
   static const servicesSaved = '/services/saved';
   static const servicesCategory = '/services/:categoryId';
   static const servicesSubcategory = '/services/:categoryId/:subId';
@@ -161,6 +163,9 @@ class AppRoutes {
   static String servicesSubcategoryPath(String categoryId, String subId) =>
       '/services/${Uri.encodeComponent(categoryId)}/'
       '${Uri.encodeComponent(subId)}';
+
+  static String servicesForEventsSubPath(String subId) =>
+      '/services/for-events/${Uri.encodeComponent(subId)}';
 
   static String servicesSearchPath(String query) =>
       Uri(path: servicesSearch, queryParameters: {'q': query}).toString();

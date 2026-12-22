@@ -703,7 +703,7 @@ class _HomeShellViewState extends ConsumerState<HomeShellView> {
       bottomNavigationBar: OraModuleBottomBar(
         selected: _page == PassengerShellPage.rides
             ? OraModuleDestination.rides
-            : null,
+            : OraModuleDestination.home,
       ),
       drawer: OraDrawerShell(
         avatarInitials: homeState.avatarInitials,

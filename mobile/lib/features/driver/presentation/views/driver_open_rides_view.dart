@@ -557,6 +557,13 @@ class OpenRideOfferSheetState extends ConsumerState<OpenRideOfferSheet> {
                         icon: Icons.directions_car_rounded,
                         label: ride.paymentMethod,
                       ),
+                      if (ride.womenOnly) ...[
+                        const SizedBox(width: OraSpacing.xs),
+                        const DriverStatPill(
+                          icon: Icons.female_rounded,
+                          label: 'Women only',
+                        ),
+                      ],
                     ],
                   ),
                   const SizedBox(height: OraSpacing.sm),
