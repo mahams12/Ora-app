@@ -2366,30 +2366,10 @@ export class RideService {
     const actor = await loadActor(this.db, input.caller.uid);
     assertDeliveryEligible(actor);
 
-    // Availability gate — offline drivers/partners are excluded from
-    // open-request discovery entirely (dispatch waves already skip them via
-    // nearby_service). Returns an empty page rather than an error so the
-    // feed stays renderable while the toggle is off.
-    const availSnap = await this.db
-      .collection('drivers')
-      .doc(input.caller.uid)
-      .get();
-    const availState = availSnap.exists
-      ? (availSnap.data() as Record<string, unknown>).availabilityState
-      : null;
-    if (availState !== 'online') {
-      return {
-        httpStatus: 200,
-        body: { data: { rides: [], nextCursor: null } },
-        meta: {
-          limit: 0,
-          hasCursor: false,
-          resultCount: 0,
-          hasNextPage: false,
-        },
-      };
-    }
-
+    // Offline drivers/partners may still browse open requests — the online
+    // requirement is enforced at offer submit / select / invite-accept, not
+    // at discovery. Dispatch waves independently skip offline drivers via
+    // nearby_service.
     const parsed = parseOpenDiscoveryQuery(input.query);
     const binding = discoveryBinding({
       serviceType: parsed.serviceType,

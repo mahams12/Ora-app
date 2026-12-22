@@ -4,7 +4,8 @@
  * Covers the spec regression matrix: go-online balance gate (exact /
  * below / above threshold, config override, partner parity), manual
  * offline, DRIVER_OFFLINE on every acceptance path (offer submit,
- * invite accept, offer select, open discovery), auto-offline on
+ * invite accept, offer select), open discovery while offline,
+ * auto-offline on
  * wallet debit while preserving the active job, and the admin
  * force-offline restriction lifecycle (set → blocked go-online →
  * unrestrict → manual go-online again).
@@ -353,16 +354,21 @@ describe('work acceptance while offline', () => {
     expect(db.getDoc('rides', 'r1')!.assignedDriverId).toBeNull();
   });
 
-  it('open-request discovery returns empty while offline', async () => {
+  it('offline driver can browse open requests but cannot submit an offer', async () => {
     const db = memoryDb();
     seedUser(db, 'p1');
     seedApprovedDriver(db, 'd1', { online: false });
     seedRide(db, 'r1');
+    // Discovery stays open — browsing requests does not require online.
     const res = await request(appFor(db, 'd1'))
       .get('/v1/rides/open')
       .set(AUTH);
     expect(res.status).toBe(200);
-    expect(res.body.data.rides).toHaveLength(0);
+    expect(res.body.data.rides).toHaveLength(1);
+    // But offering is gated by the online requirement.
+    const offer = await offerOn(db, 'd1', 'r1', 'o-offline-1');
+    expect(offer.status).toBe(403);
+    expect(offer.body.error.code).toBe('DRIVER_OFFLINE');
   });
 
   it('open-request discovery returns rides while online (control)', async () => {
