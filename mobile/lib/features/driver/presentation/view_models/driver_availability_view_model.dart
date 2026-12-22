@@ -105,11 +105,21 @@ class DriverAvailabilityController extends Notifier<DriverAvailabilityUiState> {
   late final DriverAvailabilityRemoteDataSource _remote;
   late final FailureMapper _failures;
 
+  /// Admin force-offline / unrestrict and balance-triggered auto-offline
+  /// land server-side — poll so a foregrounded app reflects them within
+  /// this interval without needing a toggle or app resume.
+  static const _kRefreshInterval = Duration(seconds: 30);
+
   @override
   DriverAvailabilityUiState build() {
     _remote = ref.read(driverAvailabilityRemoteDataSourceProvider);
     _failures = ref.read(failureMapperProvider);
     Future.microtask(refresh);
+    final timer = Timer.periodic(
+      _kRefreshInterval,
+      (_) => unawaited(refresh()),
+    );
+    ref.onDispose(timer.cancel);
     return const DriverAvailabilityUiState();
   }
 
