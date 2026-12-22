@@ -4,11 +4,27 @@ import '../../../../core/network/request_context.dart';
 /// Durable driver availability snapshot returned by
 /// GET /v1/drivers/availability and the go-online/go-offline mutations.
 class DriverAvailabilitySnapshot {
-  const DriverAvailabilitySnapshot({required this.availabilityState});
+  const DriverAvailabilitySnapshot({
+    required this.availabilityState,
+    this.restricted = false,
+    this.restrictionReason,
+    this.balanceMinor,
+    this.minOnlineBalanceMinor,
+  });
 
   /// 'online' | 'offline' — server-validated enum; anything else is treated
   /// as offline by callers (never trust an unknown label).
   final String availabilityState;
+
+  /// Admin force-offline restriction — while true the user cannot go
+  /// online until an operator clears it (POST /admin .../unrestrict).
+  final bool restricted;
+  final String? restrictionReason;
+
+  /// Server-reported wallet balance (paisa) and the configured minimum
+  /// required to go online — authoritative, never client-computed.
+  final int? balanceMinor;
+  final int? minOnlineBalanceMinor;
 
   bool get isOnline => availabilityState == 'online';
 }
@@ -67,8 +83,19 @@ class ApiDriverAvailabilityRemoteDataSource
     final data = envelope?['data'];
     if (data is Map) {
       final state = data['availabilityState'];
+      final reason = data['restrictionReason'];
       return DriverAvailabilitySnapshot(
         availabilityState: state is String ? state : 'offline',
+        restricted: data['restricted'] == true,
+        restrictionReason: reason is String && reason.isNotEmpty
+            ? reason
+            : null,
+        balanceMinor: data['balanceMinor'] is num
+            ? (data['balanceMinor'] as num).toInt()
+            : null,
+        minOnlineBalanceMinor: data['minOnlineBalanceMinor'] is num
+            ? (data['minOnlineBalanceMinor'] as num).toInt()
+            : null,
       );
     }
     return const DriverAvailabilitySnapshot(availabilityState: 'offline');

@@ -76,6 +76,9 @@ describe('logistics offers redesign backend support', () => {
         },
       },
     });
+    // Online marker only — vehicle facts must still come from the cargo
+    // application fallback under test.
+    db.seed('drivers', 'lp-1', { availabilityState: 'online' });
     seedPricing(db);
     const passengerApp = appFor(db, 'pass-1');
     const create = await request(passengerApp)

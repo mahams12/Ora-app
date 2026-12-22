@@ -309,6 +309,11 @@ describe('driver onboarding', () => {
     const app = appFor(db, 'p1');
 
     const application = await submit(app);
+    db.seed('walletAccounts', 'p1', {
+      userId: 'p1',
+      balanceMinor: 100_000,
+      currency: 'PKR',
+    });
     const online = await request(app)
       .post('/v1/drivers/go-online')
       .set('Authorization', 'Bearer t')

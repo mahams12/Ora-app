@@ -345,6 +345,11 @@ describe('single canonical profile — no duplicates', () => {
     expect(toDriver.body.activeMode).toBe('driver');
 
     // 5. Go online, then switch back — durable offline.
+    db.seed('walletAccounts', 'u1', {
+      userId: 'u1',
+      balanceMinor: 100_000,
+      currency: 'PKR',
+    });
     await request(appFor(db, 'u1'))
       .post('/v1/drivers/go-online')
       .set('Authorization', 'Bearer t');

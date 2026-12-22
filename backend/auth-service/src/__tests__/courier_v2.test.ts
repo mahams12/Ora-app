@@ -36,6 +36,11 @@ function seedDriver(
     banned: false,
     ...overrides,
   });
+  db.seed('drivers', uid, {
+    driverId: uid,
+    userId: uid,
+    availabilityState: 'online',
+  });
 }
 
 function seedPricing(db: ReturnType<typeof memoryDb>, id = 'snap-1') {

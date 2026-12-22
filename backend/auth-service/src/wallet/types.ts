@@ -55,6 +55,14 @@ export interface WalletConfig {
    * app can show the reward popup exactly once. 0 disables the bonus.
    */
   welcomeBonusPoints: number;
+  /**
+   * Minimum wallet balance (minor units) a driver or logistics partner must
+   * hold to go Online and to stay Online. Checked inside the go-online
+   * transaction and re-applied at every wallet decrement — crossing below
+   * this flips availability to offline automatically. Admin-configured via
+   * PUT /v1/admin/wallet-config. Default 50,000 = Rs 500.
+   */
+  minOnlineBalanceMinor: number;
 }
 
 export const DEFAULT_WALLET_CONFIG: WalletConfig = {
@@ -64,6 +72,7 @@ export const DEFAULT_WALLET_CONFIG: WalletConfig = {
   rentalListingFeePoints: 0,
   serviceListingFeePoints: 0,
   welcomeBonusPoints: 5_000,
+  minOnlineBalanceMinor: 50_000,
 };
 
 export interface WalletAccount {

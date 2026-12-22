@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/di/providers.dart';
@@ -29,6 +31,10 @@ class DriverAvailabilityUiState {
     this.busy = false,
     this.loaded = false,
     this.errorMessage,
+    this.restricted = false,
+    this.restrictionReason,
+    this.balanceMinor,
+    this.minOnlineBalanceMinor,
   });
 
   /// 'online' | 'offline' — last value confirmed by the server.
@@ -42,13 +48,39 @@ class DriverAvailabilityUiState {
 
   final String? errorMessage;
 
+  /// Admin force-offline restriction — go-online returns
+  /// AVAILABILITY_RESTRICTED until an operator clears it.
+  final bool restricted;
+  final String? restrictionReason;
+
+  /// Server-reported wallet balance + the configured go-online minimum
+  /// (paisa). Null until the first status fetch that includes them.
+  final int? balanceMinor;
+  final int? minOnlineBalanceMinor;
+
   bool get isOnline => availabilityState == 'online';
+
+  /// Whole rupees for display — paisa → Rs.
+  String? get balanceRupees =>
+      balanceMinor == null ? null : 'Rs ${balanceMinor! ~/ 100}';
+  String? get minOnlineBalanceRupees => minOnlineBalanceMinor == null
+      ? null
+      : 'Rs ${minOnlineBalanceMinor! ~/ 100}';
+
+  bool get balanceBelowMinimum =>
+      balanceMinor != null &&
+      minOnlineBalanceMinor != null &&
+      balanceMinor! < minOnlineBalanceMinor!;
 
   DriverAvailabilityUiState copyWith({
     String? availabilityState,
     bool? busy,
     bool? loaded,
     String? errorMessage,
+    bool? restricted,
+    String? restrictionReason,
+    int? balanceMinor,
+    int? minOnlineBalanceMinor,
     bool clearError = false,
   }) {
     return DriverAvailabilityUiState(
@@ -56,6 +88,11 @@ class DriverAvailabilityUiState {
       busy: busy ?? this.busy,
       loaded: loaded ?? this.loaded,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
+      restricted: restricted ?? this.restricted,
+      restrictionReason: restrictionReason ?? this.restrictionReason,
+      balanceMinor: balanceMinor ?? this.balanceMinor,
+      minOnlineBalanceMinor:
+          minOnlineBalanceMinor ?? this.minOnlineBalanceMinor,
     );
   }
 }
@@ -83,6 +120,10 @@ class DriverAvailabilityController extends Notifier<DriverAvailabilityUiState> {
         availabilityState: snap.availabilityState,
         loaded: true,
         clearError: true,
+        restricted: snap.restricted,
+        restrictionReason: snap.restrictionReason,
+        balanceMinor: snap.balanceMinor,
+        minOnlineBalanceMinor: snap.minOnlineBalanceMinor,
       );
     } catch (error) {
       state = state.copyWith(
@@ -104,7 +145,13 @@ class DriverAvailabilityController extends Notifier<DriverAvailabilityUiState> {
         busy: false,
         loaded: true,
       );
+      // The mutation response only carries the state flag — pull the full
+      // snapshot so balance/restriction fields stay fresh.
+      unawaited(refresh());
     } catch (error) {
+      // Keep the rejection message visible — a refresh would clearError and
+      // hide the INSUFFICIENT_ONLINE_BALANCE / AVAILABILITY_RESTRICTED
+      // reason. Balance/restriction fields already reflect the last GET.
       state = state.copyWith(
         busy: false,
         errorMessage: _failures.fromException(error).userMessage,

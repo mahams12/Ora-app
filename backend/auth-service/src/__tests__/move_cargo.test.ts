@@ -35,6 +35,7 @@ function seedDriver(
     banned: false,
     ...overrides,
   });
+  db.seed('drivers', uid, { availabilityState: 'online' });
 }
 
 /**
@@ -70,6 +71,7 @@ function seedCargoPartner(
       },
     },
   });
+  db.seed('drivers', uid, { availabilityState: 'online' });
 }
 
 function seedPricing(db: ReturnType<typeof memoryDb>, id = 'snap-1') {
@@ -873,6 +875,7 @@ describe('mutually exclusive operating roles', () => {
       },
       ...overrides,
     });
+    db.seed('drivers', uid, { availabilityState: 'online' });
   }
 
   function seedOpenRide(db: ReturnType<typeof memoryDb>, rideId: string) {

@@ -30,6 +30,11 @@ function seedApprovedDriver(
     driverStatus: 'approved',
     ...overrides,
   });
+  db.seed('walletAccounts', uid, {
+    userId: uid,
+    balanceMinor: 100_000,
+    currency: 'PKR',
+  });
 }
 
 function authFor(uid: string) {

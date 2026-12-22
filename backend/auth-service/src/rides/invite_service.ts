@@ -344,6 +344,21 @@ export class InviteService {
           }
           throw e;
         }
+        // Availability gate — an offline driver/partner must not burn their
+        // one-shot claim; createOffer re-checks again in its own tx.
+        const availSnap = await tx.get(
+          this.db.collection('drivers').doc(input.caller.uid),
+        );
+        const availState = availSnap.exists
+          ? (availSnap.data() as Record<string, unknown>).availabilityState
+          : null;
+        if (availState !== 'online') {
+          throw new RideDomainError(
+            'DRIVER_OFFLINE',
+            403,
+            'You are offline. Go online to accept jobs.',
+          );
+        }
         const claim: DriverInviteResponseDoc = {
           responseId: inviteResponseDocId(wave.waveId, input.caller.uid),
           rideId: input.rideId,

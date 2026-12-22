@@ -46,7 +46,9 @@ void main() {
 
     remote.nextState = 'online';
     await c.read(driverAvailabilityProvider.notifier).toggle();
-    expect(remote.calls, ['get', 'online']);
+    await Future<void>.delayed(Duration.zero);
+    await Future<void>.delayed(Duration.zero);
+    expect(remote.calls, ['get', 'online', 'get']);
     expect(sub.read().isOnline, isTrue);
     expect(sub.read().busy, isFalse);
     sub.close();
@@ -62,7 +64,9 @@ void main() {
 
     remote.nextState = 'offline';
     await c.read(driverAvailabilityProvider.notifier).toggle();
-    expect(remote.calls, ['get', 'offline']);
+    await Future<void>.delayed(Duration.zero);
+    await Future<void>.delayed(Duration.zero);
+    expect(remote.calls, ['get', 'offline', 'get']);
     expect(sub.read().isOnline, isFalse);
     sub.close();
   });

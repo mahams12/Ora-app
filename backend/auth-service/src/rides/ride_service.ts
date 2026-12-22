@@ -2366,6 +2366,30 @@ export class RideService {
     const actor = await loadActor(this.db, input.caller.uid);
     assertDeliveryEligible(actor);
 
+    // Availability gate — offline drivers/partners are excluded from
+    // open-request discovery entirely (dispatch waves already skip them via
+    // nearby_service). Returns an empty page rather than an error so the
+    // feed stays renderable while the toggle is off.
+    const availSnap = await this.db
+      .collection('drivers')
+      .doc(input.caller.uid)
+      .get();
+    const availState = availSnap.exists
+      ? (availSnap.data() as Record<string, unknown>).availabilityState
+      : null;
+    if (availState !== 'online') {
+      return {
+        httpStatus: 200,
+        body: { data: { rides: [], nextCursor: null } },
+        meta: {
+          limit: 0,
+          hasCursor: false,
+          resultCount: 0,
+          hasNextPage: false,
+        },
+      };
+    }
+
     const parsed = parseOpenDiscoveryQuery(input.query);
     const binding = discoveryBinding({
       serviceType: parsed.serviceType,
@@ -2946,6 +2970,25 @@ export class RideService {
             throw new RideDomainError(e.code, e.httpStatus, e.message);
           }
           throw e;
+        }
+
+        // Availability gate — drivers and logistics partners must be
+        // Online to accept work, re-validated inside the transaction so a
+        // toggle-off (or admin force-offline / low-balance auto-offline)
+        // racing the offer can't slip through. Missing drivers doc =
+        // offline.
+        const availSnap = await tx.get(
+          this.db.collection('drivers').doc(input.caller.uid),
+        );
+        const availState = availSnap.exists
+          ? (availSnap.data() as Record<string, unknown>).availabilityState
+          : null;
+        if (availState !== 'online') {
+          throw new RideDomainError(
+            'DRIVER_OFFLINE',
+            403,
+            'You are offline. Go online to accept jobs.',
+          );
         }
 
         // Ora Courier — sender-requested vehicle class is authoritative and
@@ -3860,6 +3903,24 @@ export class RideService {
           );
         }
 
+        // Availability re-check at assignment — the selected driver/partner
+        // must still be Online inside this transaction, so an offline
+        // transition (manual, admin-forced or low-balance) between their
+        // offer and the passenger's accept can't assign to an offline actor.
+        const driverProfileSnap = await tx.get(
+          this.db.collection('drivers').doc(offer.driverId),
+        );
+        const driverProfile = driverProfileSnap.exists
+          ? (driverProfileSnap.data() as Record<string, unknown>)
+          : null;
+        if (driverProfile?.availabilityState !== 'online') {
+          throw new RideDomainError(
+            'DRIVER_OFFLINE',
+            403,
+            'This driver is offline and cannot take the job right now.',
+          );
+        }
+
         // Vehicle-category re-validation at acceptance — the same matrix
         // and capacity rules enforced at offer submission, re-checked
         // against current docs so a partner/driver whose registration
@@ -3868,12 +3929,6 @@ export class RideService {
         // acceptances on the partner's active-job count.
         let needsPartnerJobLock = false;
         if (ride.serviceType === 'ride') {
-          const driverProfileSnap = await tx.get(
-            this.db.collection('drivers').doc(offer.driverId),
-          );
-          const driverProfile = driverProfileSnap.exists
-            ? (driverProfileSnap.data() as Record<string, unknown>)
-            : null;
           if (
             !rideCategoryServedByDriver(
               driverRideClass(driverProfile),

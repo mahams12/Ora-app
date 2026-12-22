@@ -88,6 +88,7 @@ export function createWalletRouter(db: Firestore): Router {
           rentalListingFeePoints: wallet.config.rentalListingFeePoints,
           serviceListingFeePoints: wallet.config.serviceListingFeePoints,
           welcomeBonusPoints: wallet.config.welcomeBonusPoints,
+          minOnlineBalanceMinor: wallet.config.minOnlineBalanceMinor,
         },
         rewards: { welcomeBonus: wallet.welcomeBonus },
         payoutAccount: wallet.payoutAccount,

@@ -72,6 +72,11 @@ class _DriverShellViewState extends ConsumerState<DriverShellView>
           .read(driverPresenceProvider.notifier)
           .onAppLifecycle(state == AppLifecycleState.resumed);
     }
+    // Backend is authoritative — re-pull availability on resume so an
+    // admin force-offline or low-balance auto-offline lands immediately.
+    if (state == AppLifecycleState.resumed) {
+      unawaited(ref.read(driverAvailabilityProvider.notifier).refresh());
+    }
   }
 
   Future<void> _syncDispatchFcmToken() async {
@@ -266,6 +271,21 @@ class _DriverShellViewState extends ConsumerState<DriverShellView>
     ref.watch(driverPresenceProvider);
     final availability = ref.watch(driverAvailabilityProvider);
 
+    // Surface toggle/status failures (insufficient balance, admin
+    // restriction) as a snackbar the moment they happen.
+    ref.listen<String?>(
+      driverAvailabilityProvider.select((s) => s.errorMessage),
+      (prev, next) {
+        if (next == null || next == prev) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(next),
+            backgroundColor: OraColors.dangerForeground,
+          ),
+        );
+      },
+    );
+
     return Scaffold(
       key: _scaffoldKey,
       backgroundColor: Colors.transparent,
@@ -399,6 +419,11 @@ class _DriverShellViewState extends ConsumerState<DriverShellView>
             onToggleAvailability: () => unawaited(
               ref.read(driverAvailabilityProvider.notifier).toggle(),
             ),
+            availabilityRestricted: availability.restricted,
+            restrictionReason: availability.restrictionReason,
+            walletBalanceMinor: availability.balanceMinor,
+            minOnlineBalanceMinor: availability.minOnlineBalanceMinor,
+            availabilityError: availability.errorMessage,
           ),
           const SizedBox.shrink(),
           _DriverSubpage(

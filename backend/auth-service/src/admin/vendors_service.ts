@@ -250,6 +250,13 @@ export class AdminVendorsService {
       .doc(typeof v.ownerUid === 'string' ? v.ownerUid : '')
       .get();
     const u = uSnap.exists ? uSnap.data()! : {};
+    // Availability lives on drivers/{ownerUid} for logistics partners —
+    // surface it so operators can see/enforce online state from here.
+    const drvSnap = await this.db
+      .collection('drivers')
+      .doc(typeof v.ownerUid === 'string' ? v.ownerUid : '')
+      .get();
+    const drv = drvSnap.exists ? drvSnap.data()! : {};
     // Logistics partners onboard via vendorApplications.cargo on the user
     // doc — contact/documents live there, not in vendorPrivate.
     const cargoApp = (
@@ -266,6 +273,19 @@ export class AdminVendorsService {
       ownerUid: typeof v.ownerUid === 'string' ? v.ownerUid : null,
       kind: v.kind ?? null,
       status: vendorStatusOf(v),
+      availabilityState: drv.availabilityState ?? 'offline',
+      availabilityRestriction:
+        drv.availabilityRestriction != null &&
+        typeof drv.availabilityRestriction === 'object'
+          ? {
+              active:
+                (drv.availabilityRestriction as Record<string, unknown>)
+                  .active === true,
+              reason:
+                (drv.availabilityRestriction as Record<string, unknown>)
+                  .reason ?? null,
+            }
+          : null,
       applicationVersion:
         typeof v.applicationVersion === 'number' ? v.applicationVersion : 1,
       displayName: v.displayName ?? null,

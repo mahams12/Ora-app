@@ -699,6 +699,24 @@ export class AdminDriversService {
       homeCity: d.homeCity ?? '—',
       status: effectiveStatus(d, u),
       availabilityState: d.availabilityState ?? 'offline',
+      availabilityRestriction:
+        d.availabilityRestriction != null &&
+        typeof d.availabilityRestriction === 'object'
+          ? {
+              active:
+                (d.availabilityRestriction as Record<string, unknown>)
+                  .active === true,
+              reason:
+                (d.availabilityRestriction as Record<string, unknown>)
+                  .reason ?? null,
+              by:
+                (d.availabilityRestriction as Record<string, unknown>).by ??
+                null,
+              at:
+                (d.availabilityRestriction as Record<string, unknown>).at ??
+                null,
+            }
+          : null,
       activeRideId: activeRideSnap?.docs[0]?.id ?? null,
       preferredCategories: Array.isArray(d.preferredCategories)
         ? d.preferredCategories
@@ -895,21 +913,70 @@ export class AdminDriversService {
     });
   }
 
-  /** POST /force-offline — online driver → offline, no status change (§3.3). */
-  async forceOffline(actorUid: string, driverId: string): Promise<void> {
+  /**
+   * POST /force-offline — forces the driver/partner offline AND sets an
+   * explicit admin restriction flag (`availabilityRestriction.active`).
+   * While restricted the user cannot switch themselves online; an admin
+   * must call `clearAvailabilityRestriction`. Reason is required by the
+   * route layer and stored for audit + in-app explanation.
+   */
+  async forceOffline(
+    actorUid: string,
+    driverId: string,
+    body?: Record<string, unknown>,
+  ): Promise<void> {
     const dRef = this.db.collection(DRIVERS).doc(driverId);
     const snap = await dRef.get();
-    if (!snap.exists) throw new OperatorError('NOT_FOUND', 404, 'Driver not found.');
-    const d = snap.data()!;
-    if (d.availabilityState === 'online') {
-      await dRef.update({
+    const nowIso = new Date().toISOString();
+    const reason =
+      body && typeof body.reason === 'string' ? body.reason.trim() : '';
+    const homeCity = snap.exists ? snap.data()!.homeCity : undefined;
+    // Upsert: a partner who never toggled online has no drivers doc yet —
+    // the restriction must still be recorded so their first go-online is
+    // blocked.
+    await dRef.set(
+      {
+        driverId,
+        userId: driverId,
         availabilityState: 'offline',
         forcedOfflineBy: actorUid,
-        forcedOfflineAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      });
-    }
-    await this.geoOffline(driverId, d.homeCity);
+        forcedOfflineAt: nowIso,
+        availabilityRestriction: {
+          active: true,
+          ...(reason ? { reason } : {}),
+          by: actorUid,
+          at: nowIso,
+        },
+        updatedAt: nowIso,
+        ...(snap.exists ? {} : { createdAt: nowIso }),
+      },
+      { merge: true },
+    );
+    await this.geoOffline(driverId, homeCity);
+  }
+
+  /**
+   * POST /unrestrict — clears the admin restriction flag so the user may
+   * go online again manually. Does NOT flip them online — the normal
+   * go-online gate (approval + min balance) still applies.
+   */
+  async clearAvailabilityRestriction(
+    actorUid: string,
+    driverId: string,
+  ): Promise<void> {
+    const dRef = this.db.collection(DRIVERS).doc(driverId);
+    const snap = await dRef.get();
+    if (!snap.exists)
+      throw new OperatorError('NOT_FOUND', 404, 'Driver not found.');
+    const nowIso = new Date().toISOString();
+    await dRef.update({
+      availabilityRestriction: {
+        active: false,
+        clearedBy: actorUid,
+        clearedAt: nowIso,
+      },
+      updatedAt: nowIso,
+    });
   }
 
   /**

@@ -299,8 +299,19 @@ export function createAdminRouter(
   router.post(
     '/drivers/:driverId/force-offline',
     adminAuth,
-    driverAction('drivers.suspend', 'driver.force_offline', (u, d) =>
-      drivers.forceOffline(u, d),
+    driverAction('drivers.suspend', 'driver.force_offline', (u, d, b) =>
+      drivers.forceOffline(u, d, b),
+    ),
+  );
+  /** POST /v1/admin/drivers/:driverId/unrestrict — clears the admin
+   * availability restriction. Does NOT put the driver online. */
+  router.post(
+    '/drivers/:driverId/unrestrict',
+    adminAuth,
+    driverAction(
+      'drivers.suspend',
+      'driver.clear_availability_restriction',
+      (u, d) => drivers.clearAvailabilityRestriction(u, d),
     ),
   );
 
@@ -606,6 +617,38 @@ export function createAdminRouter(
     adminAuth,
     vendorAction('vendors.suspend', 'vendor.reactivate', (u, v, b) =>
       vendors.reactivate(u, v, b),
+    ),
+  );
+  /**
+   * Vendor-side availability control — logistics partners are vendors but
+   * their online state lives on drivers/{ownerUid}, so both actions resolve
+   * the vendor doc's ownerUid and reuse the drivers service. force-offline
+   * sets the admin restriction flag; unrestrict clears it without putting
+   * the vendor online.
+   */
+  const resolveVendorOwner = async (vendorId: string): Promise<string> => {
+    const snap = await db.collection('vendors').doc(vendorId).get();
+    const owner = snap.exists ? snap.data()?.ownerUid : null;
+    if (typeof owner !== 'string' || !owner) {
+      throw new OperatorError('NOT_FOUND', 404, 'Vendor not found.');
+    }
+    return owner;
+  };
+  router.post(
+    '/vendors/:vendorId/force-offline',
+    adminAuth,
+    vendorAction('vendors.suspend', 'vendor.force_offline', async (u, v, b) =>
+      drivers.forceOffline(u, await resolveVendorOwner(v), b),
+    ),
+  );
+  router.post(
+    '/vendors/:vendorId/unrestrict',
+    adminAuth,
+    vendorAction(
+      'vendors.suspend',
+      'vendor.clear_availability_restriction',
+      async (u, v) =>
+        drivers.clearAvailabilityRestriction(u, await resolveVendorOwner(v)),
     ),
   );
 
@@ -1759,13 +1802,35 @@ export function createAdminRouter(
         );
         patch.commissionBps = { ...current.commissionBps, ...bps };
       }
+      // minOnlineBalanceMinor — smallest wallet balance (paisa) that lets a
+      // driver/logistics partner go/stay online. Dropping it below takes
+      // effect on the next go-online or wallet debit.
+      const minOnlineRaw = req.body?.minOnlineBalanceMinor;
+      if (minOnlineRaw !== undefined) {
+        if (
+          typeof minOnlineRaw !== 'number' ||
+          !Number.isInteger(minOnlineRaw) ||
+          minOnlineRaw < 0 ||
+          minOnlineRaw > 100_000_000
+        ) {
+          sendApiError(
+            req,
+            res,
+            400,
+            'VALIDATION_ERROR',
+            'minOnlineBalanceMinor must be an integer between 0 and 100,000,000.',
+          );
+          return;
+        }
+        patch.minOnlineBalanceMinor = minOnlineRaw;
+      }
       if (Object.keys(patch).length === 0) {
         sendApiError(
           req,
           res,
           400,
           'VALIDATION_ERROR',
-          'Provide rentalListingFeePoints, serviceListingFeePoints, and/or commissionBps.',
+          'Provide rentalListingFeePoints, serviceListingFeePoints, commissionBps, and/or minOnlineBalanceMinor.',
         );
         return;
       }
