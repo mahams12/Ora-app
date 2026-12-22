@@ -227,15 +227,13 @@ class _DriverHomeViewState extends ConsumerState<DriverHomeView> {
                                   ).copyWith(fontSize: 11),
                                 )
                               else if (!widget.availabilityOnline &&
-                                  widget.minOnlineBalanceMinor != null)
+                                  _balanceBelowMinimum())
                                 Text(
                                   _balanceCaption(),
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
                                   style: OraTypography.caption(
-                                    _balanceBelowMinimum()
-                                        ? OraColors.danger
-                                        : OraColors.textMuted,
+                                    OraColors.danger,
                                   ).copyWith(fontSize: 11),
                                 ),
                             ],
