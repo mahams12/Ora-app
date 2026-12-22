@@ -614,6 +614,24 @@ export async function createTopup(
       const doc = existing.docs[0];
       return toTopup(doc.id, doc.data());
     }
+    // Withdrawals are validated against the live balance at request time —
+    // otherwise an account could queue debits it can never cover. Read
+    // inside the tx so a concurrent deduction can't slip the request in.
+    if (kind === 'debit') {
+      const accountSnap = await tx.get(
+        db.collection(WALLET_ACCOUNTS).doc(caller.uid),
+      );
+      const balanceMinor = accountSnap.exists
+        ? Number((accountSnap.data() ?? {}).balanceMinor ?? 0)
+        : 0;
+      if (balanceMinor < amountMinor) {
+        err(
+          'INSUFFICIENT_BALANCE',
+          409,
+          'Wallet balance cannot cover this withdrawal.',
+        );
+      }
+    }
     const id = `topup-${randomUUID()}`;
     const topup: WalletTopup = {
       topupId: id,
