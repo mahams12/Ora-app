@@ -801,7 +801,7 @@ function vVendorDetail(id, d) {
         ${d.propertyType ? infoItem(I.building, 'Property Type', esc(d.propertyType)) : ''}
         ${d.about ? infoItem(I.info, d.kind === 'rental' ? 'Property Details' : 'About', esc(d.about)) : ''}
         ${infoItem(I.check, 'Public Contact Consent', d.publicContactConsent ? 'Yes' : 'No')}
-        ${d.kind === 'cargo' ? infoItem(I.activity, 'Availability', `${esc(d.availabilityState || 'offline')}${d.availabilityRestriction?.active ? ' · <span style="color:#B33B36;font-weight:600">Restricted</span>' : ''}`) : ''}
+        ${d.kind === 'logistics' ? infoItem(I.activity, 'Availability', `${esc(d.availabilityState || 'offline')}${d.availabilityRestriction?.active ? ' · <span style="color:#B33B36;font-weight:600">Restricted</span>' : ''}`) : ''}
       </div>
     </div>`;
 
@@ -885,8 +885,8 @@ function vVendorDetail(id, d) {
   } else if (d.status === 'approved') {
     actions = `
       <div class="review-actions">
-        ${d.kind === 'cargo' ? `<button class="btn btn-outline" data-vaction="force-offline" data-vid="${esc(id)}">${I.info} Force Offline</button>` : ''}
-        ${d.kind === 'cargo' && d.availabilityRestriction?.active ? `<button class="btn btn-outline" data-vaction="unrestrict" data-vid="${esc(id)}">${I.check} Remove Restriction</button>` : ''}
+        ${d.kind === 'logistics' ? `<button class="btn btn-outline" data-vaction="force-offline" data-vid="${esc(id)}">${I.info} Force Offline</button>` : ''}
+        ${d.kind === 'logistics' && d.availabilityRestriction?.active ? `<button class="btn btn-outline" data-vaction="unrestrict" data-vid="${esc(id)}">${I.check} Remove Restriction</button>` : ''}
         <button class="btn btn-outline" data-vedit="${esc(id)}">${I.note} Edit Details</button>
         <button class="btn btn-outline-danger" data-vaction="suspend" data-vid="${esc(id)}">${I.ban} Suspend Vendor</button>
       </div>`;
