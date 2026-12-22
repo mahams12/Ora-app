@@ -372,7 +372,12 @@ class DriverOpenRidesViewModel
         unavailable ||
         code == 'IDEMPOTENCY_KEY_REUSED' ||
         code == 'VALIDATION' ||
-        code == 'FORBIDDEN';
+        code == 'FORBIDDEN' ||
+        code == 'CAPACITY_EXCEEDED' ||
+        code == 'JOB_LIMIT_REACHED' ||
+        code == 'DRIVER_VEHICLE_MISMATCH' ||
+        code == 'DRIVER_NOT_ELIGIBLE' ||
+        code == 'OFFER_AMOUNT_MISMATCH';
 
     if (definitiveKeyClear) {
       final old = _createOpKey;

@@ -28,7 +28,7 @@ import { RideService } from '../src/rides/ride_service';
 import { RideDomainError } from '../src/rides/types';
 import {
   CAPACITY_ACTIVE_STATES,
-  TRAILER_PARTNER_MAX_ACTIVE,
+  PARTNER_MAX_ACTIVE_JOBS,
 } from '../src/rides/vehicle_matching';
 
 const PREFIX = 'tcp_';
@@ -214,7 +214,7 @@ async function main() {
 
   // ── 1. Baseline: 3 active → 4th select succeeds, 5th impossible ──────
   console.log('\n[1] baseline: 3 active jobs, selects fill to cap');
-  for (let i = 0; i < TRAILER_PARTNER_MAX_ACTIVE - 1; i++) {
+  for (let i = 0; i < PARTNER_MAX_ACTIVE_JOBS - 1; i++) {
     await seedActiveJob(db, i);
   }
   ok('3 active seeded', (await activeJobCount(db)) === 3);
@@ -223,7 +223,7 @@ async function main() {
   const b2 = await seedRideOffer(db, 101);
   const r1 = await select(svc, b1.rideId, b1.offerId, b1.passengerId, 'b1');
   ok('4th slot select succeeds', r1.ok && r1.status === 200, JSON.stringify(r1));
-  ok('now at cap (4)', (await activeJobCount(db)) === TRAILER_PARTNER_MAX_ACTIVE);
+  ok('now at cap (4)', (await activeJobCount(db)) === PARTNER_MAX_ACTIVE_JOBS);
 
   const r2 = await select(svc, b2.rideId, b2.offerId, b2.passengerId, 'b2');
   ok(
@@ -231,7 +231,7 @@ async function main() {
     !r2.ok && r2.code === 'JOB_LIMIT_REACHED',
     JSON.stringify(r2),
   );
-  ok('still at cap (4)', (await activeJobCount(db)) === TRAILER_PARTNER_MAX_ACTIVE);
+  ok('still at cap (4)', (await activeJobCount(db)) === PARTNER_MAX_ACTIVE_JOBS);
 
   // ── 2. 5-way concurrent selectOffer — exactly 4 may win ──────────────
   console.log('\n[2] 5 concurrent selectOffer vs fresh partner (0 active)');
@@ -259,10 +259,10 @@ async function main() {
     (r) => !r.ok && r.code === 'JOB_LIMIT_REACHED',
   );
   const other = results.length - wins.length - limitRejects.length;
-  ok('exactly 4 winners', wins.length === TRAILER_PARTNER_MAX_ACTIVE, `wins=${wins.length}`);
+  ok('exactly 4 winners', wins.length === PARTNER_MAX_ACTIVE_JOBS, `wins=${wins.length}`);
   ok('exactly 1 JOB_LIMIT_REACHED', limitRejects.length === 1, `rejects=${limitRejects.length}`);
   ok('no unexpected outcomes', other === 0, `other=${other}`);
-  ok('partner holds exactly 4 active', (await activeJobCount(db)) === TRAILER_PARTNER_MAX_ACTIVE);
+  ok('partner holds exactly 4 active', (await activeJobCount(db)) === PARTNER_MAX_ACTIVE_JOBS);
 
   // ── 3. Terminal state releases capacity ──────────────────────────────
   console.log('\n[3] terminal completion frees a slot');
@@ -278,11 +278,11 @@ async function main() {
   if (winnerRideId) {
     await db.collection('rides').doc(winnerRideId).update({ state: 'RIDE_COMPLETED' });
   }
-  ok('back to 3 active', (await activeJobCount(db)) === TRAILER_PARTNER_MAX_ACTIVE - 1);
+  ok('back to 3 active', (await activeJobCount(db)) === PARTNER_MAX_ACTIVE_JOBS - 1);
   const j = await seedRideOffer(db, 300);
   const r3 = await select(svc, j.rideId, j.offerId, j.passengerId, 'after-free');
   ok('select succeeds after release', r3.ok && r3.status === 200, JSON.stringify(r3));
-  ok('back at cap (4)', (await activeJobCount(db)) === TRAILER_PARTNER_MAX_ACTIVE);
+  ok('back at cap (4)', (await activeJobCount(db)) === PARTNER_MAX_ACTIVE_JOBS);
 
   await cleanup(db);
   console.log(`\n${passed} passed, ${failed} failed`);

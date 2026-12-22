@@ -15,7 +15,6 @@ import '../../../driver/presentation/view_models/driver_availability_view_model.
 import '../../../driver/presentation/views/driver_assigned_rides_view.dart';
 import '../../../driver/presentation/views/driver_earnings_view.dart';
 import '../../../driver/presentation/views/driver_home_view.dart';
-import '../../../driver/presentation/views/driver_open_rides_view.dart';
 import '../../../driver/presentation/views/driver_profile_view.dart';
 import '../../../driver/presentation/views/driver_wallet_view.dart';
 import '../../../driver/presentation/widgets/driver_nav_bar.dart';
@@ -50,10 +49,19 @@ class _LogisticsShellViewState extends ConsumerState<LogisticsShellView>
   late LogisticsShellPage _page;
   bool _signingOut = false;
 
+  /// Bumped whenever an entry point asks for the requests feed — the Jobs
+  /// screen's Requests tab is the single requests surface, so "open" page
+  /// requests land there with the tab focused.
+  int _requestsFocusNonce = 0;
+
+  LogisticsShellPage _resolvePage(LogisticsShellPage tab) =>
+      tab == LogisticsShellPage.open ? LogisticsShellPage.assigned : tab;
+
   @override
   void initState() {
     super.initState();
-    _page = widget.initialTab;
+    _page = _resolvePage(widget.initialTab);
+    if (widget.initialTab == LogisticsShellPage.open) _requestsFocusNonce = 1;
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => _syncDispatchFcmToken(),
@@ -90,9 +98,11 @@ class _LogisticsShellViewState extends ConsumerState<LogisticsShellView>
   @override
   void didUpdateWidget(LogisticsShellView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.initialTab != oldWidget.initialTab &&
-        widget.initialTab != _page) {
-      setState(() => _page = widget.initialTab);
+    if (widget.initialTab != oldWidget.initialTab) {
+      if (widget.initialTab == LogisticsShellPage.open) {
+        _requestsFocusNonce++;
+      }
+      setState(() => _page = _resolvePage(widget.initialTab));
     }
   }
 
@@ -117,6 +127,19 @@ class _LogisticsShellViewState extends ConsumerState<LogisticsShellView>
       ref.read(driverRecentsProvider.notifier).record(recent);
     }
     setState(() => _page = page);
+  }
+
+  /// Requests entries (drawer, home tile, bell, deep links) all land on the
+  /// Jobs screen's Requests tab — the single delivery-requests surface.
+  void _openRequests() {
+    _closeDrawer();
+    ref.read(driverRecentsProvider.notifier).record(
+      DriverRecentDestination.requests,
+    );
+    setState(() {
+      _page = LogisticsShellPage.assigned;
+      _requestsFocusNonce++;
+    });
   }
 
   void _openProfile() {
@@ -295,7 +318,7 @@ class _LogisticsShellViewState extends ConsumerState<LogisticsShellView>
             icon: Icons.travel_explore_rounded,
             iconBackground: OraColors.secondaryMuted,
             iconColor: OraColors.tealBright,
-            onTap: () => _selectPage(LogisticsShellPage.open),
+            onTap: _openRequests,
           ),
           OraDrawerItem(
             title: 'My Deliveries',
@@ -376,7 +399,7 @@ class _LogisticsShellViewState extends ConsumerState<LogisticsShellView>
             avatarData: profile?.avatarData,
             onSwitchToPassenger: _onSwitchToPassenger,
             onOpenProfile: _openProfile,
-            onOpenRideRequests: () => _selectPage(LogisticsShellPage.open),
+            onOpenRideRequests: _openRequests,
             onOpenAssignedTrips: () =>
                 _selectPage(LogisticsShellPage.assigned),
             onOpenEarnings: () => _selectPage(LogisticsShellPage.earnings),
@@ -395,27 +418,12 @@ class _LogisticsShellViewState extends ConsumerState<LogisticsShellView>
               ref.read(driverAvailabilityProvider.notifier).toggle(),
             ),
           ),
-          _LogisticsSubpage(
-            title: 'Delivery Requests',
-            child: DriverOpenRidesView(
-              active: _page == LogisticsShellPage.open,
-              infoText:
-                  'Available delivery requests from Ora\'s servers for '
-                  'approved logistics partners.',
-              sheetTitle: 'New Delivery Request',
-              offerLabel: 'Customer Offer',
-              invitesSectionLabel: 'Delivery requests for you',
-              // Cargo-scoped browse filters — the partner feed only ever
-              // contains move requests, so passenger service/category
-              // chips would be dead filters.
-              serviceTypeOptions: const ['move'],
-              categoryOptions: kMoveCategoryOptions,
-            ),
-          ),
+          const SizedBox.shrink(),
           _LogisticsSubpage(
             title: 'My Deliveries',
             child: DriverAssignedRidesView(
               active: _page == LogisticsShellPage.assigned,
+              requestsFocusNonce: _requestsFocusNonce,
               ridePathFor: AppRoutes.logisticsDeliveryPath,
               jobSingular: 'delivery',
               jobPlural: 'deliveries',
@@ -436,7 +444,7 @@ class _LogisticsShellViewState extends ConsumerState<LogisticsShellView>
             title: 'My Earnings',
             subtitle: 'Track your income, deliveries and performance',
             artHeader: true,
-            onBell: () => _selectPage(LogisticsShellPage.open),
+            onBell: _openRequests,
             child: DriverEarningsView(
               active: _page == LogisticsShellPage.earnings,
               ridePathFor: AppRoutes.logisticsDeliveryPath,

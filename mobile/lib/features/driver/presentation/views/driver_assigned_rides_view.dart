@@ -42,6 +42,7 @@ class DriverAssignedRidesView extends ConsumerStatefulWidget {
     this.requestsInvitesSectionLabel = 'Ride requests for you',
     this.requestsServiceTypeOptions = rideHistoryServiceTypes,
     this.requestsCategoryOptions = kRideCategoryOptions,
+    this.requestsFocusNonce = 0,
   });
 
   final bool active;
@@ -63,6 +64,11 @@ class DriverAssignedRidesView extends ConsumerStatefulWidget {
   final String requestsInvitesSectionLabel;
   final List<String> requestsServiceTypeOptions;
   final List<RideCategoryOption> requestsCategoryOptions;
+
+  /// Bumped by the shell whenever an entry point asks for the Requests tab
+  /// (drawer "requests", home tile, bell, deep link). Each increment jumps
+  /// back to Requests even if another tab was left selected.
+  final int requestsFocusNonce;
 
   @override
   ConsumerState<DriverAssignedRidesView> createState() =>
@@ -99,6 +105,12 @@ class _DriverAssignedRidesViewState
     super.didUpdateWidget(oldWidget);
     if (widget.active && !oldWidget.active) {
       _maybeLoadInitial();
+    }
+    if (widget.requestsFocusNonce != oldWidget.requestsFocusNonce) {
+      setState(() {
+        _tab = _BookingTab.requests;
+        _mountedTabs.add(_tab);
+      });
     }
   }
 

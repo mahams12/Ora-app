@@ -11,6 +11,17 @@ import 'app_failure.dart';
 class FailureMapper {
   const FailureMapper();
 
+  /// 422 domain rejections that must reach the UI with their machine code
+  /// intact — offer/invite flows distinguish these from stale-version
+  /// validation errors. Everything else stays [AppFailure.validation].
+  static const Set<String> _domainConflictCodes = {
+    'CAPACITY_EXCEEDED',
+    'JOB_LIMIT_REACHED',
+    'DRIVER_VEHICLE_MISMATCH',
+    'DRIVER_NOT_ELIGIBLE',
+    'OFFER_AMOUNT_MISMATCH',
+  };
+
   AppFailure fromException(Object error, [StackTrace? stackTrace]) {
     if (error is AppFailure) {
       return error;
@@ -151,6 +162,9 @@ class FailureMapper {
       }
       if (code == 'INVALID_PHONE') {
         return AppFailure.invalidPhone(message: message);
+      }
+      if (code != null && _domainConflictCodes.contains(code)) {
+        return AppFailure.conflict(message: message, code: code);
       }
       return AppFailure.validation(
         message: message,

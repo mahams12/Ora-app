@@ -18,7 +18,6 @@ import '../widgets/driver_ui_kit.dart';
 import 'driver_assigned_rides_view.dart';
 import 'driver_earnings_view.dart';
 import 'driver_home_view.dart';
-import 'driver_open_rides_view.dart';
 import 'driver_profile_view.dart';
 
 enum DriverShellPage { home, open, assigned, earnings, profile }
@@ -40,10 +39,19 @@ class _DriverShellViewState extends ConsumerState<DriverShellView>
   late DriverShellPage _page;
   bool _signingOut = false;
 
+  /// Bumped whenever an entry point asks for the requests feed — the Jobs
+  /// screen's Requests tab is the single requests surface, so "open" page
+  /// requests land there with the tab focused.
+  int _requestsFocusNonce = 0;
+
+  DriverShellPage _resolvePage(DriverShellPage tab) =>
+      tab == DriverShellPage.open ? DriverShellPage.assigned : tab;
+
   @override
   void initState() {
     super.initState();
-    _page = widget.initialTab;
+    _page = _resolvePage(widget.initialTab);
+    if (widget.initialTab == DriverShellPage.open) _requestsFocusNonce = 1;
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => _syncDispatchFcmToken(),
@@ -77,9 +85,11 @@ class _DriverShellViewState extends ConsumerState<DriverShellView>
   @override
   void didUpdateWidget(DriverShellView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.initialTab != oldWidget.initialTab &&
-        widget.initialTab != _page) {
-      setState(() => _page = widget.initialTab);
+    if (widget.initialTab != oldWidget.initialTab) {
+      if (widget.initialTab == DriverShellPage.open) {
+        _requestsFocusNonce++;
+      }
+      setState(() => _page = _resolvePage(widget.initialTab));
     }
   }
 
@@ -106,6 +116,19 @@ class _DriverShellViewState extends ConsumerState<DriverShellView>
       ref.read(driverRecentsProvider.notifier).record(recent);
     }
     setState(() => _page = page);
+  }
+
+  /// Requests entries (drawer, home tile, bell, /driver/open deep link)
+  /// all land on the Jobs screen's Requests tab — the single feed surface.
+  void _openRequests() {
+    _closeDrawer();
+    ref.read(driverRecentsProvider.notifier).record(
+      DriverRecentDestination.requests,
+    );
+    setState(() {
+      _page = DriverShellPage.assigned;
+      _requestsFocusNonce++;
+    });
   }
 
   void _openProfile() {
@@ -285,7 +308,7 @@ class _DriverShellViewState extends ConsumerState<DriverShellView>
             icon: Icons.travel_explore_rounded,
             iconBackground: OraColors.secondaryMuted,
             iconColor: OraColors.tealBright,
-            onTap: () => _selectPage(DriverShellPage.open),
+            onTap: _openRequests,
           ),
           OraDrawerItem(
             title: 'My Rides',
@@ -366,7 +389,7 @@ class _DriverShellViewState extends ConsumerState<DriverShellView>
             avatarData: profile?.avatarData,
             onSwitchToPassenger: () => context.go(AppRoutes.home),
             onOpenProfile: _openProfile,
-            onOpenRideRequests: () => _selectPage(DriverShellPage.open),
+            onOpenRideRequests: _openRequests,
             onOpenAssignedTrips: () => _selectPage(DriverShellPage.assigned),
             onOpenEarnings: () => _selectPage(DriverShellPage.earnings),
             onUnavailable: _showUnavailable,
@@ -377,21 +400,19 @@ class _DriverShellViewState extends ConsumerState<DriverShellView>
               ref.read(driverAvailabilityProvider.notifier).toggle(),
             ),
           ),
-          _DriverSubpage(
-            title: 'Ride Requests',
-            child: DriverOpenRidesView(active: _page == DriverShellPage.open),
-          ),
+          const SizedBox.shrink(),
           _DriverSubpage(
             title: 'My Rides',
             child: DriverAssignedRidesView(
               active: _page == DriverShellPage.assigned,
+              requestsFocusNonce: _requestsFocusNonce,
             ),
           ),
           _DriverSubpage(
             title: 'My Earnings',
             subtitle: 'Track your income, trips and performance',
             artHeader: true,
-            onBell: () => _selectPage(DriverShellPage.open),
+            onBell: _openRequests,
             child: DriverEarningsView(
               active: _page == DriverShellPage.earnings,
             ),

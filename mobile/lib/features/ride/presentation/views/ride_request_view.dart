@@ -1083,7 +1083,7 @@ class _ReviewPane extends StatelessWidget {
                 : state.isMove
                 ? 'Request cargo move'
                 : 'Request ${cat.name}',
-            onPressed: canSubmit ? onSubmit : null,
+            onPressed: onSubmit,
           ),
         ),
       ],

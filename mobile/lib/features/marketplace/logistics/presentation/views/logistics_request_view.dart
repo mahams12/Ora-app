@@ -1191,7 +1191,7 @@ class _LogisticsReviewPane extends StatelessWidget {
           child: OraButton(
             label: 'Confirm request',
             leadingIcon: Icons.check_circle_outline,
-            onPressed: canSubmit ? onSubmit : null,
+            onPressed: onSubmit,
           ),
         ),
       ],

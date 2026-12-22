@@ -23,7 +23,7 @@ import {
   cargoWeightWithinCapacity,
   driverRideClass,
   rideCategoryServedByDriver,
-  assertTrailerCapacityInsideTx,
+  assertPartnerCapacityInsideTx,
   writePartnerJobLockTx,
 } from './vehicle_matching';
 import {
@@ -3025,28 +3025,40 @@ export class RideService {
           }
           // Advisory only — the lock write + recount inside selectOffer is
           // the atomic gate; here we just fail fast for the common case.
-          await assertTrailerCapacityInsideTx(
+          // All partner classes share the 4-job cap + cumulative weight
+          // limit (active load + this request must stay ≤ capacity).
+          await assertPartnerCapacityInsideTx(
             this.db,
             tx,
             input.caller.uid,
             actor.cargoPartnerClass,
+            actor.cargoCapacityKg,
+            ride.cargo?.weightKg ?? null,
           );
         }
 
-        // Driver may not create offers while already assigned on another ride.
-        const activeAssigned = await tx.get(
-          this.db
-            .collection(RIDES)
-            .where('assignedDriverId', '==', input.caller.uid)
-            .where('state', '==', 'DRIVER_ASSIGNED')
-            .limit(1),
-        );
-        if (!activeAssigned.empty) {
-          throw new RideDomainError(
-            'DRIVER_NOT_ELIGIBLE',
-            422,
-            'Driver already has an active assigned ride.',
+        // Driver may not create offers while already assigned on another
+        // ride. Logistics partners on move requests are exempt — they may
+        // hold up to PARTNER_MAX_ACTIVE_JOBS active jobs, gated by the
+        // cumulative weight check in assertPartnerCapacityInsideTx above.
+        if (
+          ride.serviceType !== 'move' ||
+          !isMoveRequestCategory(ride.category)
+        ) {
+          const activeAssigned = await tx.get(
+            this.db
+              .collection(RIDES)
+              .where('assignedDriverId', '==', input.caller.uid)
+              .where('state', '==', 'DRIVER_ASSIGNED')
+              .limit(1),
           );
+          if (!activeAssigned.empty) {
+            throw new RideDomainError(
+              'DRIVER_NOT_ELIGIBLE',
+              422,
+              'Driver already has an active assigned ride.',
+            );
+          }
         }
 
         const amountMinor = assertPositiveIntegerMinor(
@@ -3899,11 +3911,13 @@ export class RideService {
               'Cargo weight exceeds the partner vehicle load capacity.',
             );
           }
-          needsPartnerJobLock = await assertTrailerCapacityInsideTx(
+          needsPartnerJobLock = await assertPartnerCapacityInsideTx(
             this.db,
             tx,
             offer.driverId,
             partnerClass,
+            cargoPartnerCapacityKg(driver),
+            ride.cargo?.weightKg ?? null,
           );
         }
 
@@ -3966,9 +3980,9 @@ export class RideService {
 
         const nextVersion = ride.version + 1;
         if (needsPartnerJobLock) {
-          // Serialize concurrent trailer acceptances — written inside the
+          // Serialize concurrent partner acceptances — written inside the
           // same transaction as the assignment so a racing accept retries
-          // and recounts active jobs.
+          // and recounts active jobs + weight.
           writePartnerJobLockTx(tx, this.db, offer.driverId, nowIso);
         }
         tx.update(rideRef, {

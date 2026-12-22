@@ -471,11 +471,11 @@ export function cargoWeightWithinCapacity(
 }
 
 // ---------------------------------------------------------------------------
-// Trailers & Containers — concurrent active-job cap
+// Logistics partners — concurrent active-job cap + cumulative weight
 // ---------------------------------------------------------------------------
 
-/** Max simultaneously active bookings for a trailers partner. */
-export const TRAILER_PARTNER_MAX_ACTIVE = 4;
+/** Max simultaneously active bookings for ANY logistics partner class. */
+export const PARTNER_MAX_ACTIVE_JOBS = 4;
 
 /**
  * Ride states that occupy a partner capacity slot. Terminal/releasing
@@ -501,26 +501,33 @@ export function partnerJobLockRef(db: Firestore, uid: string) {
   return db.collection(PARTNER_JOB_LOCKS).doc(uid);
 }
 
-export function isTrailerPartnerClass(
-  partnerClass: CargoPartnerClass | null,
-): boolean {
-  return partnerClass === 'trailers';
+/** Weight (kg) carried by one active ride doc — missing/invalid → 0. */
+function activeRideWeightKg(data: FirebaseFirestore.DocumentData): number {
+  const cargo = data?.['cargo'];
+  if (cargo == null || typeof cargo !== 'object') return 0;
+  const w = (cargo as Record<string, unknown>)['weightKg'];
+  return typeof w === 'number' && Number.isFinite(w) && w > 0 ? w : 0;
 }
 
 /**
- * Atomic trailer-capacity gate. MUST be called inside the assignment
- * transaction BEFORE any writes: reads the partner lock doc + counts
- * active assigned rides; throws when the cap is reached. Returns true when
- * the caller must write the lock doc at the end of the transaction (the
- * write is what serializes concurrent acceptances).
+ * Atomic partner-capacity gate. MUST be called inside the assignment
+ * transaction BEFORE any writes: reads the partner lock doc, counts
+ * active assigned rides and sums their cargo weight; enforces BOTH the
+ * per-partner active-job cap and the cumulative weight limit
+ * (active weight + the incoming request's weight must stay ≤ the
+ * partner's verified capacity). Returns true when the caller must write
+ * the lock doc at the end of the transaction (the write is what
+ * serializes concurrent acceptances).
  */
-export async function assertTrailerCapacityInsideTx(
+export async function assertPartnerCapacityInsideTx(
   db: Firestore,
   tx: Transaction,
   partnerUid: string,
   partnerClass: CargoPartnerClass | null,
+  capacityKg: number | null,
+  addedWeightKg: number | null | undefined,
 ): Promise<boolean> {
-  if (!isTrailerPartnerClass(partnerClass)) return false;
+  if (partnerClass == null) return false;
 
   const lockRef = partnerJobLockRef(db, partnerUid);
   // Read the lock doc unconditionally — the later tx.set on it is what
@@ -532,11 +539,26 @@ export async function assertTrailerCapacityInsideTx(
       .where('assignedDriverId', '==', partnerUid)
       .where('state', 'in', [...CAPACITY_ACTIVE_STATES]),
   );
-  if (activeSnap.size >= TRAILER_PARTNER_MAX_ACTIVE) {
+  if (activeSnap.size >= PARTNER_MAX_ACTIVE_JOBS) {
     throw new RideDomainError(
       'JOB_LIMIT_REACHED',
       409,
-      `Trailers & Containers partners can hold at most ${TRAILER_PARTNER_MAX_ACTIVE} active jobs.`,
+      `Logistics partners can hold at most ${PARTNER_MAX_ACTIVE_JOBS} active jobs.`,
+    );
+  }
+  const activeWeightKg = activeSnap.docs.reduce(
+    (sum, doc) => sum + activeRideWeightKg(doc.data()),
+    0,
+  );
+  const added =
+    typeof addedWeightKg === 'number' && Number.isFinite(addedWeightKg)
+      ? addedWeightKg
+      : 0;
+  if (capacityKg == null || activeWeightKg + added > capacityKg) {
+    throw new RideDomainError(
+      'CAPACITY_EXCEEDED',
+      422,
+      'You have exceeded maximum weight.',
     );
   }
   return true;
@@ -556,21 +578,28 @@ export function writePartnerJobLockTx(
   });
 }
 
-/**
- * Advisory (non-authoritative) trailer-capacity pre-check for offer
- * submission — same count, no lock write. The authoritative gate runs
- * again inside selectOffer's transaction.
- */
-export async function trailerCapacityAvailable(
+/** Count of a partner's currently active (slot-occupying) jobs. */
+export async function countPartnerActiveJobs(
   db: Firestore,
   partnerUid: string,
-  partnerClass: CargoPartnerClass | null,
-): Promise<boolean> {
-  if (!isTrailerPartnerClass(partnerClass)) return true;
+): Promise<number> {
   const snap = await db
     .collection('rides')
     .where('assignedDriverId', '==', partnerUid)
     .where('state', 'in', [...CAPACITY_ACTIVE_STATES])
     .get();
-  return snap.size < TRAILER_PARTNER_MAX_ACTIVE;
+  return snap.size;
+}
+
+/** Total cargo weight (kg) across a partner's active jobs. */
+export async function partnerActiveWeightKg(
+  db: Firestore,
+  partnerUid: string,
+): Promise<number> {
+  const snap = await db
+    .collection('rides')
+    .where('assignedDriverId', '==', partnerUid)
+    .where('state', 'in', [...CAPACITY_ACTIVE_STATES])
+    .get();
+  return snap.docs.reduce((sum, doc) => sum + activeRideWeightKg(doc.data()), 0);
 }

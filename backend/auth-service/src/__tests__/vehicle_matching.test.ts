@@ -5,17 +5,17 @@ import { memoryDb } from './helpers/memory_db';
 import {
   CARGO_PARTNER_CLASSES,
   DRIVER_RIDE_CLASSES,
-  TRAILER_PARTNER_MAX_ACTIVE,
+  PARTNER_MAX_ACTIVE_JOBS,
   cargoPartnerCapacityKg,
   cargoPartnerClass,
   cargoPartnerClassFromVehicleType,
   cargoPartnerServesMoveCategory,
   cargoWeightWithinCapacity,
+  countPartnerActiveJobs,
   driverRideClass,
-  isTrailerPartnerClass,
+  partnerActiveWeightKg,
   parseCapacityStringToKg,
   rideCategoryServedByDriver,
-  trailerCapacityAvailable,
 } from '../rides/vehicle_matching';
 
 // ---------------------------------------------------------------------------
@@ -471,15 +471,16 @@ describe('cargo capacity parsing', () => {
 });
 
 // ---------------------------------------------------------------------------
-// 4. Trailer concurrent-job cap (pure + store-level)
+// 4. Partner concurrent-job cap + cumulative weight (pure + store-level)
 // ---------------------------------------------------------------------------
 
-describe('trailer concurrent-job cap', () => {
+describe('partner concurrent-job cap', () => {
   function seedActiveRide(
     db: ReturnType<typeof memoryDb>,
     rideId: string,
     partnerUid: string,
     state: string,
+    weightKg?: number,
   ) {
     db.seed('rides', rideId, {
       rideId,
@@ -488,6 +489,9 @@ describe('trailer concurrent-job cap', () => {
       state,
       serviceType: 'move',
       category: 'move_van',
+      ...(weightKg != null
+        ? { cargo: { weightKg } }
+        : {}),
       version: 3,
       requestVersion: 1,
       expiresAt: new Date(Date.now() + 60_000).toISOString(),
@@ -496,51 +500,39 @@ describe('trailer concurrent-job cap', () => {
     });
   }
 
-  it('identifies only the trailers class for the cap', () => {
-    expect(isTrailerPartnerClass('trailers')).toBe(true);
-    expect(isTrailerPartnerClass('trucks')).toBe(false);
-    expect(isTrailerPartnerClass('vans')).toBe(false);
-    expect(isTrailerPartnerClass(null)).toBe(false);
+  it('cap is 4 active jobs for every partner class', () => {
+    expect(PARTNER_MAX_ACTIVE_JOBS).toBe(4);
   });
 
-  it('allows 3, blocks at 4, frees on terminal state', async () => {
+  it('counts active jobs; terminal state frees the slot', async () => {
     const db = memoryDb();
     const partner = 'tp-1';
     for (let i = 0; i < 3; i++) {
       seedActiveRide(db, `r-act-${i}`, partner, 'DRIVER_EN_ROUTE');
     }
-    expect(await trailerCapacityAvailable(db, partner, 'trailers')).toBe(
-      true,
-    );
+    expect(await countPartnerActiveJobs(db as never, partner)).toBe(3);
     seedActiveRide(db, 'r-act-3', partner, 'DRIVER_ARRIVED');
-    expect(await trailerCapacityAvailable(db, partner, 'trailers')).toBe(
-      false,
-    );
+    expect(await countPartnerActiveJobs(db as never, partner)).toBe(4);
     // Terminal state releases the slot.
     db.seed('rides', 'r-act-0', {
       ...db.getDoc('rides', 'r-act-0'),
       state: 'RIDE_COMPLETED',
     });
-    expect(await trailerCapacityAvailable(db, partner, 'trailers')).toBe(
-      true,
-    );
-    // A 5th active booking is impossible.
-    seedActiveRide(db, 'r-act-4', partner, 'DRIVER_ASSIGNED');
-    expect(await trailerCapacityAvailable(db, partner, 'trailers')).toBe(
-      false,
-    );
-    expect(TRAILER_PARTNER_MAX_ACTIVE).toBe(4);
+    expect(await countPartnerActiveJobs(db as never, partner)).toBe(3);
+    // Non-active states never counted.
+    seedActiveRide(db, 'r-term', partner, 'CANCELLED');
+    seedActiveRide(db, 'r-search', partner, 'SEARCHING');
+    expect(await countPartnerActiveJobs(db as never, partner)).toBe(3);
   });
 
-  it('non-trailer classes are never capped', async () => {
+  it('sums cargo weight across active jobs only', async () => {
     const db = memoryDb();
-    for (let i = 0; i < 6; i++) {
-      seedActiveRide(db, `r-truck-${i}`, 'tp-truck', 'DRIVER_EN_ROUTE');
-    }
-    expect(await trailerCapacityAvailable(db, 'tp-truck', 'trucks')).toBe(
-      true,
-    );
-    expect(await trailerCapacityAvailable(db, 'tp-none', null)).toBe(true);
+    const partner = 'tp-w';
+    seedActiveRide(db, 'w-1', partner, 'DRIVER_EN_ROUTE', 12000);
+    seedActiveRide(db, 'w-2', partner, 'RIDE_STARTED', 5000);
+    seedActiveRide(db, 'w-term', partner, 'RIDE_COMPLETED', 9000);
+    seedActiveRide(db, 'w-none', partner, 'DRIVER_ASSIGNED'); // no cargo
+    expect(await partnerActiveWeightKg(db as never, partner)).toBe(17000);
   });
 });
 
@@ -1097,6 +1089,7 @@ describe('trailer partner concurrent acceptance cap', () => {
     rideId: string,
     partnerUid: string,
     state: string,
+    weightKg?: number,
   ) {
     db.seed('rides', rideId, {
       rideId,
@@ -1105,6 +1098,7 @@ describe('trailer partner concurrent acceptance cap', () => {
       state,
       serviceType: 'move',
       category: 'move_truck',
+      ...(weightKg != null ? { cargo: { weightKg } } : {}),
       version: 3,
       requestVersion: 1,
       expiresAt: new Date(Date.now() + 60_000).toISOString(),
@@ -1131,7 +1125,7 @@ describe('trailer partner concurrent acceptance cap', () => {
     const offerId = offer.body.data.offerId as string;
 
     // Partner now holds 4 active jobs → selection must fail.
-    for (let i = 0; i < TRAILER_PARTNER_MAX_ACTIVE; i++) {
+    for (let i = 0; i < PARTNER_MAX_ACTIVE_JOBS; i++) {
       seedActiveAssignedRide(db, `tc-act-${i}`, 'tp', 'DRIVER_EN_ROUTE');
     }
     let rideDoc = db.getDoc('rides', ride.rideId)!;
@@ -1179,7 +1173,7 @@ describe('trailer partner concurrent acceptance cap', () => {
 
     // Partner at 3 active jobs; two passengers race to select the partner's
     // offers on two different requests — only one slot remains.
-    for (let i = 0; i < TRAILER_PARTNER_MAX_ACTIVE - 1; i++) {
+    for (let i = 0; i < PARTNER_MAX_ACTIVE_JOBS - 1; i++) {
       seedActiveAssignedRide(db, `cc-act-${i}`, 'tp2', 'RIDE_STARTED');
     }
 
@@ -1224,11 +1218,11 @@ describe('trailer partner concurrent acceptance cap', () => {
     expect(offer3.status).toBe(409);
   });
 
-  it('non-trailer truck partners are not capped', async () => {
+  it('non-trailer partner classes share the same 4-job cap', async () => {
     const db = memoryDb();
     seedPartner(db, 'tp3', 'Truck / Lorry', { capacityKg: 20000 });
     seedMovePricing(db);
-    for (let i = 0; i < TRAILER_PARTNER_MAX_ACTIVE + 1; i++) {
+    for (let i = 0; i < PARTNER_MAX_ACTIVE_JOBS; i++) {
       seedActiveAssignedRide(db, `nt-act-${i}`, 'tp3', 'DRIVER_EN_ROUTE');
     }
     seedPassenger(db, 'pnt');
@@ -1239,16 +1233,61 @@ describe('trailer partner concurrent acceptance cap', () => {
       'idem-nt',
     );
     const offer = await submitOffer(db, ride.rideId, 'tp3', 471000, 'o-nt');
-    expect(offer.status).toBe(201);
-    const rideDoc = db.getDoc('rides', ride.rideId)!;
-    const res = await selectOffer(
+    expect(offer.status).toBe(409);
+    expect(offer.body.error?.code ?? offer.body.code).toBe('JOB_LIMIT_REACHED');
+  });
+
+  it('cumulative active weight + new request must stay within capacity', async () => {
+    const db = memoryDb();
+    // Truck partner: 20,000 kg capacity. Already carrying 17,000 kg.
+    seedPartner(db, 'tw', 'Truck / Lorry', { capacityKg: 20000 });
+    seedMovePricing(db);
+    seedActiveAssignedRide(db, 'tw-a', 'tw', 'DRIVER_EN_ROUTE', 12000);
+    seedActiveAssignedRide(db, 'tw-b', 'tw', 'RIDE_STARTED', 5000);
+
+    // 4,000 kg request → 17,000 + 4,000 = 21,000 > 20,000 → rejected at offer.
+    seedPassenger(db, 'pw1');
+    const rideOver = await createRide(
       db,
-      ride.rideId,
-      offer.body.data.offerId as string,
-      'pnt',
+      'pw1',
+      moveBody('move_truck', 4000, 'tw-over'),
+      'idem-tw-over',
+    );
+    const over = await submitOffer(db, rideOver.rideId, 'tw', 471000, 'o-tw-over');
+    expect(over.status).toBe(422);
+    expect(over.body.error?.code ?? over.body.code).toBe('CAPACITY_EXCEEDED');
+    expect(over.body.error?.message ?? over.body.message).toBe(
+      'You have exceeded maximum weight.',
+    );
+
+    // 3,000 kg request → 17,000 + 3,000 = 20,000 = capacity → allowed.
+    seedPassenger(db, 'pw2');
+    const rideFit = await createRide(
+      db,
+      'pw2',
+      moveBody('move_truck', 3000, 'tw-fit'),
+      'idem-tw-fit',
+    );
+    const fit = await submitOffer(db, rideFit.rideId, 'tw', 471000, 'o-tw-fit');
+    expect(fit.status).toBe(201);
+
+    // Acceptance re-validates: grow the partner's load after the offer so
+    // the same offer now exceeds capacity → selectOffer rejects.
+    seedActiveAssignedRide(db, 'tw-c', 'tw', 'DRIVER_ASSIGNED', 3000);
+    const rideDoc = db.getDoc('rides', rideFit.rideId)!;
+    const sel = await selectOffer(
+      db,
+      rideFit.rideId,
+      fit.body.data.offerId as string,
+      'pw2',
       rideDoc.version as number,
     );
-    expect(res.status).toBe(200);
+    // 17,000 + 3,000 (tw-c) + 3,000 (new) = 23,000 > 20,000 → weight error.
+    expect(sel.status).toBe(422);
+    expect(sel.body.error?.code ?? sel.body.code).toBe('CAPACITY_EXCEEDED');
+    expect(sel.body.error?.message ?? sel.body.message).toBe(
+      'You have exceeded maximum weight.',
+    );
   });
 });
 
@@ -1295,5 +1334,6 @@ describe('courier regression', () => {
     // zip → bike class; request needs 'car' → mismatch (existing rule).
     expect(res.status).toBe(422);
     expect(res.body.error?.code ?? res.body.code).toBe('DRIVER_VEHICLE_MISMATCH');
-  });
+  }
+  );
 });
