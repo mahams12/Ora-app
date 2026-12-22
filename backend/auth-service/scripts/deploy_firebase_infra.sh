@@ -5,7 +5,7 @@
 # Why this exists: `firebase` CLI may be logged into a different account than
 # the gcloud session; the gcloud token is already authorized for the project.
 #
-# Usage:  PROJECT=oraapp-a9be5 ./scripts/deploy_firebase_infra.sh
+# Usage:  PROJECT=ora-app-d8112 ./scripts/deploy_firebase_infra.sh
 # Run from the REPO ROOT (reads firestore.rules, database.rules.json,
 # firestore.indexes.json).
 #
@@ -13,7 +13,7 @@
 # are skipped (ALREADY_EXISTS tolerated).
 set -euo pipefail
 
-PROJECT="${PROJECT:-oraapp-a9be5}"
+PROJECT="${PROJECT:-ora-app-d8112}"
 RTDB_URL="${RTDB_URL:-https://${PROJECT}-default-rtdb.asia-southeast1.firebasedatabase.app}"
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 

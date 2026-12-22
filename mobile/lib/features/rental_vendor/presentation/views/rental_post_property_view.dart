@@ -695,7 +695,8 @@ class _RentalPostPropertyViewState
       // Published — draft has served its purpose. The flag also stops
       // dispose() from re-saving the just-submitted content.
       _draftCleared = true;
-      FormDraftStore.clear(_draftKey);
+      await FormDraftStore.clear(_draftKey);
+      if (!mounted) return;
       await showOraBottomSheet<void>(
         context: context,
         child: Column(

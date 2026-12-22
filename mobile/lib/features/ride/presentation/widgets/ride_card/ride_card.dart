@@ -6,7 +6,6 @@ import '../../../../../app/theme/ora_radius.dart';
 import '../../../../../app/theme/ora_spacing.dart';
 import '../../../../../app/theme/ora_typography.dart';
 import 'ride_card_actions.dart';
-import 'ride_card_assets.dart';
 import 'ride_card_category.dart';
 import 'ride_card_fare.dart';
 import 'ride_card_header.dart';

@@ -6,7 +6,6 @@ import 'package:url_launcher/url_launcher.dart';
 import 'dart:async';
 
 import '../../../../../app/di/providers.dart';
-import '../../../../../app/router/routes.dart';
 import '../../../../../app/theme/ora_colors.dart';
 import '../../../../../app/theme/ora_radius.dart';
 import '../../../../../app/theme/ora_spacing.dart';
@@ -18,7 +17,8 @@ import '../../../catalogue/catalogue_provider.dart';
 import '../../../data/services_providers.dart';
 import '../../../data/listing_image_cache.dart';
 import '../../../shared/widgets/ora_listing_image.dart';
-import 'package:go_router/go_router.dart';
+import '../../../../saved_listings/presentation/view_models/saved_listings_view_model.dart';
+import 'service_inquiry_thread_view.dart';
 
 /// Customer-facing service listing detail — full gallery, category
 /// details, provider card, reviews and the contact/chat entry points.
@@ -37,7 +37,6 @@ class ServiceDetailView extends ConsumerWidget {
     final detail = ref.watch(serviceListingDetailProvider(listingId));
     return Scaffold(
       backgroundColor: const Color(0xFFFBEFE4),
-      appBar: AppBar(title: const Text('Service')),
       body: detail.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (error, _) => Center(
@@ -81,9 +80,35 @@ class _ServiceDetailBody extends ConsumerStatefulWidget {
 }
 
 class _ServiceDetailBodyState extends ConsumerState<_ServiceDetailBody> {
-  bool _busy = false;
   final _galleryController = PageController();
   int _galleryPage = 0;
+
+  /// Same persisted-heart contract as the rental detail — the Saved screen
+  /// (sidebar) reads this same store.
+  bool get _saved => SavedListingsNotifier.isSaved(
+        ref.watch(savedListingsProvider).valueOrNull,
+        'service:${widget.listing.listingId}',
+      );
+
+  void _toggleSaved() {
+    unawaited(
+      ref
+          .read(savedListingsProvider.notifier)
+          .toggleService(widget.listing)
+          .then((added) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              added
+                  ? 'Saved — find it in the sidebar under Saved'
+                  : 'Removed from Saved',
+            ),
+          ),
+        );
+      }),
+    );
+  }
 
   @override
   void dispose() {
@@ -91,35 +116,19 @@ class _ServiceDetailBodyState extends ConsumerState<_ServiceDetailBody> {
     super.dispose();
   }
 
-  Future<void> _startChat() async {
-    if (_busy) return;
-    final started = await showModalBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      builder: (sheetContext) => const _InquiryComposer(),
-    );
-    if (started == null || !mounted) return;
-    setState(() => _busy = true);
-    try {
-      final thread = await ref
-          .read(serviceMutationsProvider)
-          .sendInquiry(listingId: widget.listing.listingId, body: started);
-      if (!mounted) return;
-      unawaited(
-        context.push(AppRoutes.serviceInquiryPath(thread.threadId)),
-      );
-    } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            ref.read(failureMapperProvider).fromException(error).userMessage,
-          ),
+  void _startChat() {
+    // Same contract as the rental detail: Chat opens the full chat module
+    // directly — the view reuses an existing thread or creates it on the
+    // first message. No pre-compose sheet.
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ServiceInquiryThreadView(
+          listingId: widget.listing.listingId,
+          listingTitle: widget.listing.title,
+          otherPartyName: widget.listing.vendorDisplayName,
         ),
-      );
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
+      ),
+    );
   }
 
   Future<void> _call(String number) async {
@@ -136,10 +145,12 @@ class _ServiceDetailBodyState extends ConsumerState<_ServiceDetailBody> {
       children: [
         Expanded(
           child: ListView(
-            padding: const EdgeInsets.only(bottom: OraSpacing.xxl),
+            padding: EdgeInsets.zero,
             children: [
-        if (listing.images.isNotEmpty)
-          Padding(
+        // Gallery is always rendered — an empty placeholder keeps the
+        // overlapping white card anchored correctly when a listing has
+        // no photos (same contract as the rental detail).
+        Padding(
             padding: const EdgeInsets.fromLTRB(
               OraSpacing.xs,
               OraSpacing.xs,
@@ -153,7 +164,10 @@ class _ServiceDetailBodyState extends ConsumerState<_ServiceDetailBody> {
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    PageView.builder(
+                    if (listing.images.isEmpty)
+                      const _ServiceGalleryEmpty()
+                    else
+                      PageView.builder(
                       controller: _galleryController,
                       itemCount: listing.images.length,
                       onPageChanged: (i) {
@@ -171,6 +185,66 @@ class _ServiceDetailBodyState extends ConsumerState<_ServiceDetailBody> {
                       },
                       itemBuilder: (context, index) => _ServiceGalleryPage(
                         source: listing.images[index],
+                      ),
+                    ),
+                    // Readability scrim + floating buttons — same
+                    // full-bleed header as the rental detail (no AppBar).
+                    const Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      height: 110,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [
+                              OraColors.photoScrim,
+                              Colors.transparent,
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      child: SafeArea(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: OraSpacing.sm,
+                            vertical: OraSpacing.xs,
+                          ),
+                          child: Row(
+                            children: [
+                              _circleButton(
+                                icon: Icons.arrow_back_ios_new_rounded,
+                                onTap: () =>
+                                    Navigator.of(context).maybePop(),
+                                semantic: 'Back',
+                              ),
+                              const Spacer(),
+                              _circleButton(
+                                icon: Icons.ios_share_rounded,
+                                onTap: _shareComingSoon,
+                                semantic: 'Share',
+                              ),
+                              const SizedBox(width: OraSpacing.xs),
+                              _circleButton(
+                                icon: _saved
+                                    ? Icons.favorite_rounded
+                                    : Icons.favorite_border_rounded,
+                                iconColor: _saved
+                                    ? OraColors.primary
+                                    : OraColors.textPrimary,
+                                onTap: _toggleSaved,
+                                semantic: 'Favourite',
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
                     if (listing.images.length > 1)
@@ -383,9 +457,10 @@ class _ServiceDetailBodyState extends ConsumerState<_ServiceDetailBody> {
             children: [
               Expanded(
                 child: OraButton(
-                  label: _busy ? 'Opening…' : 'Chat',
+                  label: 'Chat',
                   leadingIcon: Icons.chat_bubble_outline_rounded,
-                  onPressed: _busy ? null : _startChat,
+                  foregroundColor: OraColors.textPrimary,
+                  onPressed: _startChat,
                 ),
               ),
               const SizedBox(width: OraSpacing.sm),
@@ -394,15 +469,11 @@ class _ServiceDetailBodyState extends ConsumerState<_ServiceDetailBody> {
                 // after the customer opens a chat — the call affordance
                 // stays visibly disabled until then, never just absent.
                 child: OraButton(
-                  label: listing.contactNumber != null
-                      ? 'Call'
-                      : 'Chat to unlock call',
+                  label: 'Call',
                   leadingIcon: listing.contactNumber != null
                       ? Icons.phone_rounded
                       : Icons.lock_outline_rounded,
-                  foregroundColor: listing.contactNumber != null
-                      ? OraColors.textPrimary
-                      : null,
+                  foregroundColor: OraColors.textPrimary,
                   onPressed: listing.contactNumber != null
                       ? () => _call(listing.contactNumber!)
                       : null,
@@ -412,6 +483,36 @@ class _ServiceDetailBodyState extends ConsumerState<_ServiceDetailBody> {
           ),
         ),
       ],
+    );
+  }
+
+  void _shareComingSoon() {
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('Sharing is coming soon.')));
+  }
+
+  Widget _circleButton({
+    required IconData icon,
+    required VoidCallback onTap,
+    required String semantic,
+    Color iconColor = OraColors.textPrimary,
+  }) {
+    return Semantics(
+      button: true,
+      label: semantic,
+      child: Material(
+        color: OraColors.photoChip,
+        shape: const CircleBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(10),
+            child: Icon(icon, size: 18, color: iconColor),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -770,7 +871,16 @@ class _CategoryPills extends ConsumerWidget {
         children: [
           Icon(icon, size: 13, color: OraColors.primary),
           const SizedBox(width: 4),
-          Text(label, style: OraTypography.caption(OraColors.textPrimary)),
+          // Long subcategory names must shrink inside the pill — an
+          // unconstrained Row child overflows the card edge.
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: OraTypography.caption(OraColors.textPrimary),
+            ),
+          ),
         ],
       ),
     );
@@ -816,63 +926,48 @@ class _ReviewTile extends StatelessWidget {
   }
 }
 
-class _InquiryComposer extends StatefulWidget {
-  const _InquiryComposer();
-
-  @override
-  State<_InquiryComposer> createState() => _InquiryComposerState();
-}
-
-class _InquiryComposerState extends State<_InquiryComposer> {
-  final _controller = TextEditingController();
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
+/// Empty-gallery placeholder — same treatment as the rental detail's
+/// _GalleryEmpty so the photo card always occupies its slot.
+class _ServiceGalleryEmpty extends StatelessWidget {
+  const _ServiceGalleryEmpty();
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.only(
-        left: OraSpacing.md,
-        right: OraSpacing.md,
-        top: OraSpacing.lg,
-        bottom: MediaQuery.of(context).viewInsets.bottom + OraSpacing.lg,
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFFF9EDE6), Color(0xFFFBEAD8)],
+        ),
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Message the provider',
-            style: OraTypography.sectionTitle(OraColors.textPrimary),
-          ),
-          const SizedBox(height: OraSpacing.sm),
-          TextField(
-            controller: _controller,
-            maxLines: 4,
-            minLines: 2,
-            autofocus: true,
-            textCapitalization: TextCapitalization.sentences,
-            decoration: const InputDecoration(
-              hintText: 'Describe what you need, when, and where…',
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                color: OraColors.surface.withValues(alpha: 0.75),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.home_repair_service_outlined,
+                size: 48,
+                color: OraColors.primary,
+              ),
             ),
-          ),
-          const SizedBox(height: OraSpacing.md),
-          SizedBox(
-            width: double.infinity,
-            child: OraButton(
-              label: 'Start conversation',
-              onPressed: () {
-                final body = _controller.text.trim();
-                if (body.isEmpty) return;
-                Navigator.of(context).pop(body);
-              },
+            const SizedBox(height: OraSpacing.sm),
+            Text(
+              'Photos coming soon',
+              style: OraTypography.bodyEmphasis(OraColors.textPrimary),
             ),
-          ),
-        ],
+            Text(
+              'This verified provider has no photos yet',
+              style: OraTypography.caption(OraColors.textSecondary),
+            ),
+          ],
+        ),
       ),
     );
   }

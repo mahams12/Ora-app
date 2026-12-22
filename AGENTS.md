@@ -32,9 +32,15 @@ them by LAN IP. Install: `adb -s <serial> install -r build/app/outputs/flutter-a
 
 ## Backend tests
 
-`npx vitest run` — 1049 tests; `rides.test.ts` has known timing flakes
+`npx vitest run` — 1114 tests; `rides.test.ts` has known timing flakes
 (socket hang up, timing 403s, concurrency counts) that pass on rerun.
 Estimate rate limit: 10/min/uid.
+
+Emulator-based security/e2e harnesses (run with the local stack up, backend
+namespace `oraapp-a9be5`):
+- `npx tsx scripts/_tmp_rtdb_rules_test.ts` — 25 assertions over database.rules.json
+- `npx tsx scripts/_tmp_firestore_rules_test.ts` — 31 assertions over firestore.rules
+- `npx tsx scripts/_tmp_chat_e2e.ts` — 16-step rental inquiry → RTDB chat flow
 
 ## Data model gotchas
 
@@ -55,3 +61,17 @@ Estimate rate limit: 10/min/uid.
 - `POST /v1/wallet/topups` credits `kind:'credit'` instantly (self-service);
   `kind:'debit'` withdrawals stay PENDING until internal/admin resolve.
   Payout account: PATCH /v1/wallet/payout-account → `users/{uid}.payoutAccount`.
+
+## Production reactivation (blocked on billing — do in order)
+
+Billing is DISABLED on `ora-app-d8112` (account 01F8D7-D18C5B-52F1F4).
+Cloud Run exists (`ora-auth-service` in us-central1) but serves 503 while
+billing is off, and `api.ora.app` currently resolves to a Vercel A-record
+that returns DEPLOYMENT_NOT_FOUND for every path.
+
+Once billing is enabled:
+1. `gcloud run services describe ora-auth-service --region us-central1 --project ora-app-d8112` — confirm healthy; redeploy via `scripts/deploy_production_cloud_run.sh` if the revision is stale.
+2. `./scripts/wire_api_domain_mapping.sh` — creates the Cloud Run domain mapping and prints the exact DNS records to set at the registrar (replace the Vercel A records).
+3. `PROJECT=ora-app-d8112 ./backend/auth-service/scripts/deploy_firebase_infra.sh` (or `firebase deploy --only firestore:rules,firestore:indexes,database` — `.firebaserc` pins default project) — deployed rules are STALE (Firestore = deny-all only, RTDB = missing chatInbox/chatMessages/rideChats paths, 0/140 composite indexes deployed). Index audit note: `firestore.indexes.json` now covers every composite query in `backend/auth-service/src` — including `serviceListings`, `walletLedgerEntries`, `walletTopups`, `serviceCategoryRequests`, `rides(state+completedAt)` and multi-filter rental combos that previously had NO index and would `FAILED_PRECONDITION` in prod.
+4. Enable App Check enforcement (Play Integrity is already registered on `com.app.ora`; enforcement is currently UNENFORCED for all services).
+5. Verify: `curl https://api.ora.app/healthz` → `{"ok":true}`.

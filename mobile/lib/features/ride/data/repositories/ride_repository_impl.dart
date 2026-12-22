@@ -215,6 +215,7 @@ class RideRepositoryImpl implements RideRepository {
     }
   }
 
+  @override
   Future<Ride> cancelRide({
     required String rideId,
     String? reason,

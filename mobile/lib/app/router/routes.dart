@@ -13,6 +13,20 @@ class AppRoutes {
   // Protected
   static const home = '/home';
   static const profile = '/profile';
+
+  /// Passenger settings + about page. Legal docs open the hosted marketing
+  /// site directly (privacy-policy / terms-of-service pages).
+  static const settings = '/settings';
+  static const about = '/settings/about';
+
+  /// Passenger support surface (in-app pages — no web dependency yet).
+  static const helpCentre = '/settings/support';
+  static const contactSupport = '/settings/support/contact';
+  static const reportProblem = '/settings/support/report';
+  static const faqs = '/settings/support/faqs';
+
+  /// Hearted rental/service listings — sidebar "Saved" destination.
+  static const saved = '/saved';
   static const driverRegistration = '/become-driver';
 
   /// Partner/vendor registrations (single-scroll forms).

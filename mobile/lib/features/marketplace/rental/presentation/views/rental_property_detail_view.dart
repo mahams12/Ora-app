@@ -13,6 +13,7 @@ import '../../../../../app/theme/ora_spacing.dart';
 import '../../../../../app/theme/ora_typography.dart';
 import '../../../../../app/theme/widgets/ora_bottom_sheet.dart';
 import '../../../../../app/theme/widgets/ora_button.dart';
+import '../../../../saved_listings/presentation/view_models/saved_listings_view_model.dart';
 import '../../../data/listing_image_cache.dart';
 import '../../../data/marketplace_providers.dart';
 import 'rental_chat_view.dart';
@@ -239,12 +240,44 @@ class _RentalPropertyDetailViewState
   var _galleryPage = 0;
   var _aboutExpanded = false;
   var _tab = _DetailTab.about;
-  var _favourite = false;
   String? _fetchedPhone;
   bool? _fetchedAvailable;
   List<String>? _fetchedPhotos;
 
   RentalPropertyDetailModel get model => widget.model;
+
+  /// Persisted-heart state — watches the uid-scoped saved listings store so
+  /// the heart reflects the Saved screen instantly in both directions.
+  bool get _saved {
+    final id = widget.listingId;
+    if (id == null) return false;
+    return SavedListingsNotifier.isSaved(
+      ref.watch(savedListingsProvider).valueOrNull,
+      'rental:$id',
+    );
+  }
+
+  void _toggleSaved() {
+    final id = widget.listingId;
+    if (id == null) return; // preview mode — nothing to persist
+    unawaited(
+      ref
+          .read(savedListingsProvider.notifier)
+          .toggleRental(listingId: id, model: widget.model)
+          .then((added) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              added
+                  ? 'Saved — find it in the sidebar under Saved'
+                  : 'Removed from Saved',
+            ),
+          ),
+        );
+      }),
+    );
+  }
 
   /// Photo sources actually rendered: browse cards carry only the cover
   /// thumb (full images are stripped from list payloads server-side), so
@@ -471,14 +504,13 @@ class _RentalPropertyDetailViewState
                         ),
                         const SizedBox(width: OraSpacing.xs),
                         _circleButton(
-                          icon: _favourite
+                          icon: _saved
                               ? Icons.favorite_rounded
                               : Icons.favorite_border_rounded,
-                          iconColor: _favourite
+                          iconColor: _saved
                               ? OraColors.primary
                               : OraColors.textPrimary,
-                          onTap: () =>
-                              setState(() => _favourite = !_favourite),
+                          onTap: _toggleSaved,
                           semantic: 'Favourite',
                         ),
                       ],

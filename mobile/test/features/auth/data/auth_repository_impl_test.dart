@@ -1,5 +1,5 @@
 import 'package:firebase_auth/firebase_auth.dart'
-    show AdditionalUserInfo, User, UserCredential;
+    show AdditionalUserInfo, FirebaseAuthException, User, UserCredential;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:ora/core/errors/app_failure.dart';
@@ -264,10 +264,10 @@ void main() {
       expect(restored?.uid, 'uid-1');
     });
 
-    test('clears the session when the token cannot be refreshed', () async {
+    test('clears the session when the credential is rejected', () async {
       final user = MockFirebaseUser();
-      when(() => user.getIdToken(any()))
-          .thenThrow(const AppFailure.sessionExpired());
+      when(() => user.getIdToken(any())).thenThrow(
+          FirebaseAuthException(code: 'user-token-expired'));
       when(() => firebase.currentFirebaseUser).thenReturn(user);
       when(() => firebase.signOut()).thenAnswer((_) async {});
       await storage.write(key: StorageKeys.otpSessionId, value: 'stale');
@@ -277,6 +277,25 @@ void main() {
       expect(restored, isNull);
       verify(() => firebase.signOut()).called(1);
       expect(await storage.read(key: StorageKeys.otpSessionId), isNull);
+    });
+
+    test('keeps the session when refresh fails transiently', () async {
+      final user = MockFirebaseUser();
+      when(() => user.uid).thenReturn('uid-1');
+      when(() => user.phoneNumber).thenReturn('+923001234567');
+      when(() => user.emailVerified).thenReturn(false);
+      when(() => user.displayName).thenReturn(null);
+      when(() => user.getIdToken(any())).thenThrow(
+          FirebaseAuthException(code: 'network-request-failed'));
+      when(() => firebase.currentFirebaseUser).thenReturn(user);
+      await storage.write(key: StorageKeys.otpSessionId, value: 'session');
+
+      final restored = await repository.restoreSession();
+
+      expect(restored?.uid, 'uid-1');
+      verifyNever(() => firebase.signOut());
+      expect(
+          await storage.read(key: StorageKeys.otpSessionId), 'session');
     });
   });
 

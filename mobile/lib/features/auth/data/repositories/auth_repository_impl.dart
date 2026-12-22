@@ -1,6 +1,7 @@
 import 'dart:async';
 
-import 'package:firebase_auth/firebase_auth.dart' show User;
+import 'package:firebase_auth/firebase_auth.dart'
+    show FirebaseAuthException, User;
 import 'package:uuid/uuid.dart';
 
 import '../../../../core/errors/app_failure.dart';
@@ -121,12 +122,31 @@ class AuthRepositoryImpl implements AuthRepository {
       _logger.info('Session restored', metadata: {'op': 'restore_session'});
       return _toAuthUser(user);
     } catch (e) {
+      // Only a definitive credential rejection invalidates the session.
+      // Network/timeout/rate-limit failures must not sign the user out —
+      // clearing here would log riders out whenever the app opens offline.
+      final fatal = e is FirebaseAuthException &&
+          const {
+            'user-token-expired',
+            'user-disabled',
+            'invalid-user-token',
+            'requires-recent-login',
+            'app-not-authorized',
+            'invalid-credential',
+          }.contains(e.code);
+      if (fatal) {
+        _logger.warning(
+          'Session restore: credential rejected; clearing session',
+          metadata: {'op': 'restore_session', 'error': e.toString()},
+        );
+        await logout();
+        return null;
+      }
       _logger.warning(
-        'Session restore: token refresh failed; clearing session',
+        'Session restore: token refresh unavailable; keeping session',
         metadata: {'op': 'restore_session', 'error': e.toString()},
       );
-      await logout();
-      return null;
+      return _toAuthUser(user);
     }
   }
 

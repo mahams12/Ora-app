@@ -37,6 +37,9 @@ import '../../features/marketplace/services/presentation/views/services_category
 import '../../features/marketplace/services/presentation/views/services_empty_view.dart';
 import '../../features/marketplace/services/presentation/views/services_home_view.dart';
 import '../../features/marketplace/services/presentation/views/services_search_results_view.dart';
+import '../../features/saved_listings/presentation/views/saved_listings_view.dart';
+import '../../features/settings/presentation/views/settings_view.dart';
+import '../../features/settings/presentation/views/support_views.dart';
 import '../../features/super_app/presentation/views/rides_hub_view.dart';
 import '../../features/ride/presentation/views/active_ride_view.dart';
 import '../../features/ride/presentation/views/offers_inbox_view.dart';
@@ -96,6 +99,41 @@ GoRouter createAppRouter({
         path: AppRoutes.profile,
         name: 'profile',
         builder: (context, state) => const ProfileView(),
+      ),
+      GoRoute(
+        path: AppRoutes.settings,
+        name: 'settings',
+        builder: (context, state) => const SettingsView(),
+      ),
+      GoRoute(
+        path: AppRoutes.about,
+        name: 'about',
+        builder: (context, state) => const AboutView(),
+      ),
+      GoRoute(
+        path: AppRoutes.helpCentre,
+        name: 'help-centre',
+        builder: (context, state) => const HelpCentreView(),
+      ),
+      GoRoute(
+        path: AppRoutes.contactSupport,
+        name: 'contact-support',
+        builder: (context, state) => const ContactSupportView(),
+      ),
+      GoRoute(
+        path: AppRoutes.reportProblem,
+        name: 'report-problem',
+        builder: (context, state) => const ReportProblemView(),
+      ),
+      GoRoute(
+        path: AppRoutes.faqs,
+        name: 'faqs',
+        builder: (context, state) => const FaqsView(),
+      ),
+      GoRoute(
+        path: AppRoutes.saved,
+        name: 'saved',
+        builder: (context, state) => const SavedListingsView(),
       ),
       GoRoute(
         path: AppRoutes.driverRegistration,

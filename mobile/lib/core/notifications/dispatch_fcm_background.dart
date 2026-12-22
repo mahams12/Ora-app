@@ -12,7 +12,7 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   if (invite != null) {
     await DispatchFcmLocalNotifications.showDispatchInvite(
       invite: invite,
-      payload: 'dispatch|' + invite.eventId + '|' + (invite.serviceType ?? ''),
+      payload: 'dispatch|${invite.eventId}|${invite.serviceType ?? ''}',
     );
     return;
   }
@@ -23,7 +23,7 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   final nudge = RideFcmNudge.tryParse(message);
   if (nudge == null) return;
   final key = nudge.eventId ?? nudge.rideId;
-  final payload = 'passenger|' + nudge.rideId + '|' + (nudge.eventType ?? '');
+  final payload = 'passenger|${nudge.rideId}|${nudge.eventType ?? ''}';
   switch (nudge.eventType) {
     case 'ride.offer.received':
       await DispatchFcmLocalNotifications.showOfferReceived(

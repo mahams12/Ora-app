@@ -41,6 +41,15 @@ class FirebaseAuthDataSource {
   static const String _emulatorHost =
       String.fromEnvironment('ORA_FIREBASE_EMULATOR_HOST');
 
+  /// The project id the Firebase Emulator Suite was started with. The
+  /// verificationCodes endpoint is project-scoped, so when the emulator's
+  /// project differs from google-services.json's projectId (e.g. emulators
+  /// still running under the legacy oraapp-a9be5 id) OTP lookup must query
+  /// the emulator's project, not the app's.
+  static const String _emulatorProjectId = String.fromEnvironment(
+    'ORA_FIREBASE_EMULATOR_PROJECT',
+  );
+
   Stream<AuthUser?> get authStateChanges =>
       _auth.authStateChanges().map(_mapFirebaseUser);
 
@@ -162,7 +171,9 @@ class FirebaseAuthDataSource {
       ..connectionTimeout = const Duration(seconds: 5);
 
     try {
-      final projectId = _auth.app.options.projectId;
+      final projectId = _emulatorProjectId.isNotEmpty
+          ? _emulatorProjectId
+          : _auth.app.options.projectId;
 
       final uri = Uri(
         scheme: 'http',
