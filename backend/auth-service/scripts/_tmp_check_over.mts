@@ -1,0 +1,11 @@
+process.env.FIREBASE_AUTH_EMULATOR_HOST='127.0.0.1:9099';
+import { initializeApp } from 'firebase-admin/app';
+import { getAuth } from 'firebase-admin/auth';
+initializeApp({ projectId:'oraapp-a9be5' });
+const auth=getAuth();
+const u=await auth.getUserByPhoneNumber('+923001110106');
+const c=await auth.createCustomToken(u.uid);
+const tr=await (await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=fake',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:c,returnSecureToken:true})})).json() as any;
+const r=await fetch('http://localhost:8080/v1/rides/open?serviceType=move&limit=50',{headers:{Authorization:`Bearer ${tr.idToken}`}});
+const j=await r.json() as any;
+for(const x of j?.data?.rides??[]) console.log(x.rideId.slice(0,8), x.cargo?.weightKg+'kg', x.state);

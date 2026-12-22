@@ -1,0 +1,19 @@
+Can we remove car categories from logistics, on logistics we have already selected the category, it should show the selected option and show the price for selected option and for all the other options, like 3 wheelers, truck etc but that too only if the weight falls under that category.
+also as cargo is not going live it should keep the delivery offer valid for 1 day ore some 
+
+We need to put 4 rides in logistics at the end
+
+1. notifications
+
+
+in rides:
+For events:
+6-seater
+7-seater
+van
+bus
+
+during registeration add seating capacity only when  these are selected and also while the customer send 
+
+intercity-(city to city)- prices change, map should only display of that city
+intracity-(one city to another)-price change the only difference
