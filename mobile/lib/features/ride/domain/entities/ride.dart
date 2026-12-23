@@ -72,6 +72,7 @@ class Ride {
     required this.serviceType,
     required this.pickup,
     required this.destination,
+    this.womenOnly = false,
     required this.pricingSnapshotId,
     required this.recommendedFareMinor,
     required this.passengerOfferMinor,
@@ -130,6 +131,9 @@ class Ride {
   final int requestVersion;
   final String category;
   final String serviceType;
+
+  /// Women-Only rides — only admin-flagged women drivers may serve it.
+  final bool womenOnly;
   final LatLngPoint pickup;
   final LatLngPoint destination;
   final String pricingSnapshotId;
@@ -252,6 +256,7 @@ class OpenRide {
     required this.serviceType,
     required this.pickup,
     required this.destination,
+    this.womenOnly = false,
     required this.recommendedFareMinor,
     required this.passengerOfferMinor,
     required this.paymentMethod,
@@ -276,6 +281,9 @@ class OpenRide {
   final int requestVersion;
   final String category;
   final String serviceType;
+
+  /// Women-Only rides — restricted to flagged women drivers.
+  final bool womenOnly;
   final LatLngPoint pickup;
   final LatLngPoint destination;
   final int recommendedFareMinor;
@@ -337,6 +345,7 @@ class DriverInvite {
     required this.currency,
     required this.serviceType,
     required this.category,
+    this.womenOnly = false,
     required this.passengerCount,
     this.inviteExpiresAt,
     this.respondedAt,
@@ -359,6 +368,9 @@ class DriverInvite {
   final String currency;
   final String serviceType;
   final String category;
+
+  /// Women-Only rides — restricted to flagged women drivers.
+  final bool womenOnly;
   final int passengerCount;
   final DateTime? inviteExpiresAt;
   final String? respondedAt;

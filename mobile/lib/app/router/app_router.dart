@@ -28,6 +28,7 @@ import '../../features/marketplace/presentation/views/vendor_bookings_view.dart'
 import '../../features/marketplace/logistics/presentation/views/logistics_home_view.dart';
 import '../../features/marketplace/rental/presentation/views/rental_category_view.dart';
 import '../../features/marketplace/rental/presentation/views/rental_home_view.dart';
+import '../../features/marketplace/services/presentation/views/for_events_services_view.dart';
 import '../../features/marketplace/services/presentation/views/service_providers_view.dart';
 import '../../features/marketplace/services/presentation/views/service_detail_view.dart';
 import '../../features/marketplace/services/presentation/views/service_provider_profile_view.dart';
@@ -273,6 +274,18 @@ GoRouter createAppRouter({
         name: 'services-search',
         builder: (context, state) => ServicesSearchResultsView(
           query: state.uri.queryParameters['q'] ?? '',
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.servicesForEvents,
+        name: 'services-for-events',
+        builder: (context, state) => const ForEventsServicesView(),
+      ),
+      GoRoute(
+        path: AppRoutes.servicesForEventsSub,
+        name: 'services-for-events-sub',
+        builder: (context, state) => ForEventsSubcategoryView(
+          subId: state.pathParameters['subId'] ?? '',
         ),
       ),
       GoRoute(

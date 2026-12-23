@@ -89,6 +89,17 @@ export function driverRideClass(
   return null;
 }
 
+/**
+ * Women-Only — the driver's `drivers/{uid}.womenOnly` flag, written by
+ * admin verification (Edit Driver → Women-only). Anything other than a
+ * literal `true` counts as not flagged — fail closed.
+ */
+export function driverIsWomenOnly(
+  driverDoc: Record<string, unknown> | null | undefined,
+): boolean {
+  return driverDoc?.['womenOnly'] === true;
+}
+
 /** May a driver of [driverClass] serve a ride request of [requestCategory]? */
 export function rideCategoryServedByDriver(
   driverClass: DriverRideClass | null,

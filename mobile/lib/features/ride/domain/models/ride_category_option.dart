@@ -60,6 +60,20 @@ const kRideCategoryOptions = <RideCategoryOption>[
   ),
 ];
 
+/// Women-Only rides — car classes only (Bike/Mini/AC/Premium/Business);
+/// Trio (rickshaw) is excluded from the women-only picker.
+const kWomenOnlyRideCategoryIds = <String>{
+  'zip',
+  'easy',
+  'breeze',
+  'premium',
+  'executive',
+};
+
+final kWomenOnlyRideCategoryOptions = kRideCategoryOptions
+    .where((o) => kWomenOnlyRideCategoryIds.contains(o.id))
+    .toList(growable: false);
+
 /// Ora Move — canonical cargo request categories for `serviceType ==
 /// 'move'`. These mirror the Logistics hub grid (catalogue_v1.json
 /// `logistics` section) one-to-one: the id is sent verbatim as the ride

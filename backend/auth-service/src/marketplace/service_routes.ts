@@ -173,8 +173,26 @@ export function createServicesMarketplaceRouter(db: Firestore): Router {
           typeof req.query.cursor === 'string' ? req.query.cursor : undefined,
       };
       const result = await browseServiceListings(db, filters);
+      // Resolve provider display names for the page — vendor cards show the
+      // business name, not a generic "Service provider" label.
+      const vendorIds = [...new Set(result.items.map((l) => l.vendorId))];
+      const vendorSnaps = await Promise.all(
+        vendorIds.map((id) => db.collection('vendors').doc(id).get()),
+      );
+      const vendorNames = new Map<string, string | null>();
+      for (const snap of vendorSnaps) {
+        vendorNames.set(
+          snap.id,
+          snap.exists
+            ? ((snap.data() as { displayName?: string | null }).displayName ??
+                null)
+            : null,
+        );
+      }
       sendData(req, res, 200, {
-        items: result.items.map((l) => publicServiceSummary(l)),
+        items: result.items.map((l) =>
+          publicServiceSummary(l, vendorNames.get(l.vendorId) ?? undefined),
+        ),
         nextCursor: result.nextCursor,
       });
     } catch (err) {

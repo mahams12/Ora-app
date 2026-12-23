@@ -30,6 +30,7 @@ import {
   cargoPartnerServesMoveCategory,
   cargoWeightWithinCapacity,
   driverRideClass,
+  driverIsWomenOnly,
   rideCategoryServedByDriver,
 } from './vehicle_matching';
 import { RideDomainError } from './types';
@@ -379,18 +380,23 @@ export class DispatchWaveService {
         // Rides vehicle matrix — the driver's registered ride category
         // must serve the request category. Courier/buy_deliver/intercity
         // keep their existing (unrestricted-by-class) behaviour.
-        if (
-          ride.serviceType === 'ride' &&
-          !rideCategoryServedByDriver(
-            driverRideClass(
-              revalidationCtx?.prefetched.driverByDriverId.get(
-                candidate.driverId,
-              ) ?? null,
-            ),
-            ride.category,
-          )
-        ) {
-          continue;
+        if (ride.serviceType === 'ride') {
+          const driverDoc =
+            revalidationCtx?.prefetched.driverByDriverId.get(
+              candidate.driverId,
+            ) ?? null;
+          // Women-Only — only admin-flagged women drivers are invited.
+          if (ride.womenOnly === true && !driverIsWomenOnly(driverDoc)) {
+            continue;
+          }
+          if (
+            !rideCategoryServedByDriver(
+              driverRideClass(driverDoc),
+              ride.category,
+            )
+          ) {
+            continue;
+          }
         }
       }
 

@@ -344,12 +344,6 @@ class _RideRequestViewState extends ConsumerState<RideRequestView> {
                                   onSelectCity: vm.setCitySlug,
                                   onOfferDraftChanged:
                                       vm.setPassengerOfferDraft,
-                                  onPaymentChange: () => _showGateSheet(
-                                    'Payments',
-                                    'Wallet and online payment are not '
-                                        'available in this build. Cash remains '
-                                        'the only honest option.',
-                                  ),
                                 )
                               : _ComposePane(
                                   state: state,
@@ -539,6 +533,7 @@ class _ComposePane extends StatelessWidget {
                 _ServiceTypeSelector(
                   selected: state.serviceType,
                   onSelect: onSelectServiceType,
+                  isWomenOnly: state.isWomenOnly,
                 ),
               ] else ...[
                 // Ora Move — shipment scope (intracity/intercity) leads the
@@ -874,7 +869,6 @@ class _ReviewPane extends StatelessWidget {
     required this.onRetryPricing,
     required this.onSelectCity,
     required this.onOfferDraftChanged,
-    required this.onPaymentChange,
   });
 
   final RideRequestUiState state;
@@ -889,7 +883,6 @@ class _ReviewPane extends StatelessWidget {
   final VoidCallback onRetryPricing;
   final ValueChanged<String> onSelectCity;
   final ValueChanged<String> onOfferDraftChanged;
-  final VoidCallback onPaymentChange;
 
   String? get _selectedPriceLabel {
     final estimate = state.pricingEstimate;
@@ -937,6 +930,7 @@ class _ReviewPane extends StatelessWidget {
                 _ServiceTypeSelector(
                   selected: state.serviceType,
                   onSelect: onSelectServiceType,
+                  isWomenOnly: state.isWomenOnly,
                 ),
                 const SizedBox(height: OraSpacing.sm),
               ],
@@ -947,12 +941,16 @@ class _ReviewPane extends StatelessWidget {
                     ? 'Parcel delivery'
                     : state.isMove
                     ? 'Move cargo'
+                    : state.isWomenOnly
+                    ? 'Women-only ride'
                     : 'Select a ride',
                 action: Text(
                   state.isDelivery
                       ? 'Same-day delivery'
                       : state.isMove
                       ? cargoShipmentTypeLabel(state.cargo.shipmentType)
+                      : state.isWomenOnly
+                      ? 'Women drivers only'
                       : '${kRideCategoryOptions.length} options',
                   style: OraTypography.caption(OraColors.textMuted),
                 ),
@@ -1035,34 +1033,14 @@ class _ReviewPane extends StatelessWidget {
                   onSelect: onSelectCategory,
                   selectedPriceLabel: _selectedPriceLabel,
                   // Ora Move — cargo vehicles, not passenger-car classes.
+                  // Women-Only — car classes only (Trio excluded).
                   options: state.isMove
                       ? kMoveCategoryOptions
+                      : state.isWomenOnly
+                      ? kWomenOnlyRideCategoryOptions
                       : kRideCategoryOptions,
                 ),
               ],
-              const SizedBox(height: OraSpacing.md),
-              Row(
-                children: [
-                  const Icon(
-                    Icons.payments_outlined,
-                    color: OraColors.tealBright,
-                    size: 20,
-                  ),
-                  const SizedBox(width: OraSpacing.xs),
-                  Text(
-                    'Cash',
-                    style: OraTypography.bodyEmphasis(OraColors.textPrimary),
-                  ),
-                  const Spacer(),
-                  TextButton(
-                    onPressed: onPaymentChange,
-                    child: Text(
-                      'Change',
-                      style: OraTypography.label(OraColors.primary),
-                    ),
-                  ),
-                ],
-              ),
             ],
           ),
         ),
@@ -1080,6 +1058,8 @@ class _ReviewPane extends StatelessWidget {
                 ? 'Request courier'
                 : state.isMove
                 ? 'Request cargo move'
+                : state.isWomenOnly
+                ? 'Request Women only'
                 : 'Request ${cat.name}',
             onPressed: onSubmit,
           ),
@@ -1112,13 +1092,38 @@ class _StatusChip extends StatelessWidget {
 /// courier/move too but those stay unexposed until their product
 /// semantics exist.
 class _ServiceTypeSelector extends StatelessWidget {
-  const _ServiceTypeSelector({required this.selected, required this.onSelect});
+  const _ServiceTypeSelector({
+    required this.selected,
+    required this.onSelect,
+    this.isWomenOnly = false,
+  });
 
   final String selected;
   final ValueChanged<String> onSelect;
 
+  /// Women-Only rides keep `serviceType == 'ride'` — the mode is flagged
+  /// separately so the City-ride chip must not look selected in that mode.
+  /// Women-Only is intracity-only: the other service chips are hidden
+  /// entirely; leaving women-only happens via navigation, not the chips.
+  final bool isWomenOnly;
+
   @override
   Widget build(BuildContext context) {
+    if (isWomenOnly) {
+      return const Wrap(
+        children: [
+          OraChip(
+            label: 'Women only',
+            selected: true,
+            leading: Icon(
+              Icons.female_rounded,
+              size: 16,
+              color: OraColors.textSecondary,
+            ),
+          ),
+        ],
+      );
+    }
     return Wrap(
       spacing: OraSpacing.xs,
       runSpacing: OraSpacing.xs,

@@ -22,6 +22,7 @@ import {
   cargoPartnerServesMoveCategory,
   cargoWeightWithinCapacity,
   driverRideClass,
+  driverIsWomenOnly,
   rideCategoryServedByDriver,
   assertPartnerCapacityInsideTx,
   writePartnerJobLockTx,
@@ -1207,6 +1208,7 @@ function publicOpenRide(
     requestVersion: ride.requestVersion,
     category: ride.category,
     serviceType: ride.serviceType,
+    womenOnly: ride.womenOnly === true,
     pickup: publicLatLng(ride.pickup),
     destination: publicLatLng(ride.destination),
     recommendedFareMinor: ride.recommendedFareMinor,
@@ -1307,6 +1309,11 @@ function vehicleMatchAllows(
   driverDoc: Record<string, unknown> | null,
 ): boolean {
   if (ride.serviceType === 'ride') {
+    // Women-Only — only admin-flagged women drivers may discover a
+    // women-only request; the category matrix applies on top.
+    if (ride.womenOnly === true && !driverIsWomenOnly(driverDoc)) {
+      return false;
+    }
     return rideCategoryServedByDriver(
       driverRideClass(driverDoc),
       ride.category,
@@ -1370,6 +1377,7 @@ function publicRide(ride: RideDoc, viewer: RideViewer) {
     requestVersion: ride.requestVersion,
     category: ride.category,
     serviceType: ride.serviceType,
+    womenOnly: ride.womenOnly === true,
     ...(typeof ride.city === 'string' ? { city: ride.city } : {}),
     pickup: ride.pickup,
     destination: ride.destination,
@@ -1763,6 +1771,7 @@ export class RideService {
         'shopping',
         'courierVehicle',
         'cargo',
+        'womenOnly',
       ]),
     );
 
@@ -1886,6 +1895,27 @@ export class RideService {
         400,
         'cargo vehicle categories are only valid for move bookings.',
       );
+    }
+
+    // Women-Only — restricted to plain ride bookings. Non-boolean input is
+    // rejected; `womenOnly: false` normalizes to absent (no flag written).
+    let womenOnly = false;
+    if (body.womenOnly !== undefined) {
+      if (typeof body.womenOnly !== 'boolean') {
+        throw new RideDomainError(
+          'VALIDATION_ERROR',
+          400,
+          'womenOnly must be a boolean.',
+        );
+      }
+      if (body.womenOnly && serviceType !== 'ride') {
+        throw new RideDomainError(
+          'VALIDATION_ERROR',
+          400,
+          'womenOnly is only valid for ride bookings.',
+        );
+      }
+      womenOnly = body.womenOnly;
     }
 
     // Ora Courier v2 — stops itinerary. `buy_deliver` requires stops;
@@ -2069,6 +2099,7 @@ export class RideService {
       ...(parcel ? { parcel } : {}),
       ...(courierVehicle ? { courierVehicle } : {}),
       ...(cargo ? { cargo } : {}),
+      ...(womenOnly ? { womenOnly: true } : {}),
       // Ora Courier v2 — protocol stamp + itinerary. v1 (no stops) keeps the
       // OTP-era contract so the shipped APK continues to work.
       ...(stops
@@ -2994,6 +3025,8 @@ export class RideService {
         // (drivers/{uid}.vehicle.category) must serve the request
         // category. Unknown/missing classes fail closed. Courier,
         // buy_deliver and intercity keep their existing behaviour.
+        // Women-Only requests additionally require the admin-flagged
+        // drivers/{uid}.womenOnly marker.
         if (ride.serviceType === 'ride') {
           const driverSnap = await tx.get(
             this.db.collection('drivers').doc(input.caller.uid),
@@ -3011,6 +3044,13 @@ export class RideService {
               'DRIVER_VEHICLE_MISMATCH',
               422,
               `This ride request needs a ${ride.category} vehicle class.`,
+            );
+          }
+          if (ride.womenOnly === true && !driverIsWomenOnly(driverDoc)) {
+            throw new RideDomainError(
+              'DRIVER_NOT_ELIGIBLE',
+              422,
+              'Only verified women drivers can offer on women-only rides.',
             );
           }
         }
@@ -3919,6 +3959,16 @@ export class RideService {
               'DRIVER_VEHICLE_MISMATCH',
               422,
               'Driver vehicle class no longer matches this ride request.',
+            );
+          }
+          if (
+            ride.womenOnly === true &&
+            !driverIsWomenOnly(driverProfile)
+          ) {
+            throw new RideDomainError(
+              'DRIVER_NOT_ELIGIBLE',
+              422,
+              'Only verified women drivers can be assigned women-only rides.',
             );
           }
         }

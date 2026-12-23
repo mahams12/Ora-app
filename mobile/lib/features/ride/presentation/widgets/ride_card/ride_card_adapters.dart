@@ -402,6 +402,9 @@ class RideCardAdapters {
         : historyServiceTypeLabel(ride.serviceType);
     final parts = <String>[
       if (base != null) base,
+      // Women-Only rides — flagged badge so the driver sees the
+      // restriction before offering (server enforces eligibility too).
+      if (ride.womenOnly) 'women only',
       ..._v2Parts(stops: ride.stops, shopping: ride.shopping),
       ..._courierVehicleParts(ride.courierVehicle),
       if (ride.parcel != null) ..._courierParcelParts(ride.parcel!),
@@ -416,6 +419,8 @@ class RideCardAdapters {
         : historyServiceTypeLabel(invite.serviceType);
     final parts = <String>[
       if (base != null) base,
+      // Women-Only rides — visible on the invite before accepting.
+      if (invite.womenOnly) 'women only',
       ..._v2Parts(stops: invite.stops, shopping: invite.shopping),
       ..._courierVehicleParts(invite.courierVehicle),
       if (invite.parcel != null) ..._courierParcelParts(invite.parcel!),

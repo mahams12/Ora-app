@@ -146,6 +146,13 @@ class _InvitePreviewSheet extends ConsumerWidget {
                         icon: Icons.directions_car_rounded,
                         label: invite.serviceType,
                       ),
+                      if (invite.womenOnly) ...[
+                        const SizedBox(width: OraSpacing.xs),
+                        const DriverStatPill(
+                          icon: Icons.female_rounded,
+                          label: 'Women only',
+                        ),
+                      ],
                     ],
                   ),
                   const SizedBox(height: OraSpacing.sm),

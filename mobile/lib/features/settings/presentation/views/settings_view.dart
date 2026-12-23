@@ -36,14 +36,11 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
   /// Legal pages live on the hosted marketing site — open externally so the
   /// app always shows the current published copy.
   Future<void> _openLegal(Uri url) async {
-    final opened = await launchUrl(
-      url,
-      mode: LaunchMode.externalApplication,
-    );
+    final opened = await launchUrl(url, mode: LaunchMode.externalApplication);
     if (!opened && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not open the link.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Could not open the link.')));
     }
   }
 
@@ -57,8 +54,7 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
   }
 
   Future<void> _refreshPermissions() async {
-    final notif =
-        await FirebaseMessaging.instance.getNotificationSettings();
+    final notif = await FirebaseMessaging.instance.getNotificationSettings();
     final loc = await Geolocator.checkPermission();
     if (!mounted) return;
     setState(() {
@@ -68,20 +64,17 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
   }
 
   String get _notifLabel => switch (_notifStatus) {
-        AuthorizationStatus.authorized ||
-        AuthorizationStatus.provisional =>
-          'On',
-        AuthorizationStatus.denied => 'Off',
-        _ => 'Ask',
-      };
+    AuthorizationStatus.authorized || AuthorizationStatus.provisional => 'On',
+    AuthorizationStatus.denied => 'Off',
+    _ => 'Ask',
+  };
 
   String get _locLabel => switch (_locStatus) {
-        LocationPermission.always || LocationPermission.whileInUse =>
-          'Allowed',
-        LocationPermission.deniedForever => 'Blocked',
-        LocationPermission.denied => 'Off',
-        _ => 'Ask',
-      };
+    LocationPermission.always || LocationPermission.whileInUse => 'Allowed',
+    LocationPermission.deniedForever => 'Blocked',
+    LocationPermission.denied => 'Off',
+    _ => 'Ask',
+  };
 
   bool get _locOn =>
       _locStatus == LocationPermission.always ||
@@ -161,10 +154,7 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const _SectionLabel(
-                  Icons.person_outline_rounded,
-                  'Account',
-                ),
+                const _SectionLabel(Icons.person_outline_rounded, 'Account'),
                 _Card(
                   children: [
                     _Row(
@@ -175,10 +165,7 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
                     ),
                   ],
                 ),
-                const _SectionLabel(
-                  Icons.shield_outlined,
-                  'Permissions',
-                ),
+                const _SectionLabel(Icons.shield_outlined, 'Permissions'),
                 _Card(
                   children: [
                     _Row(
@@ -200,10 +187,7 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
                     ),
                   ],
                 ),
-                const _SectionLabel(
-                  Icons.support_agent_rounded,
-                  'Support',
-                ),
+                const _SectionLabel(Icons.support_agent_rounded, 'Support'),
                 _Card(
                   children: [
                     _Row(
@@ -219,12 +203,6 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
                       onTap: () => context.push(AppRoutes.contactSupport),
                     ),
                     _Row(
-                      icon: Icons.flag_outlined,
-                      title: 'Report a problem',
-                      subtitle: 'Something broken or unsafe?',
-                      onTap: () => context.push(AppRoutes.reportProblem),
-                    ),
-                    _Row(
                       icon: Icons.quiz_outlined,
                       title: 'FAQs',
                       subtitle: 'Rides, rental, services & account',
@@ -232,10 +210,7 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
                     ),
                   ],
                 ),
-                const _SectionLabel(
-                  Icons.info_outline_rounded,
-                  'About',
-                ),
+                const _SectionLabel(Icons.info_outline_rounded, 'About'),
                 _Card(
                   children: [
                     _Row(
@@ -260,6 +235,8 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
                 const SizedBox(height: OraSpacing.lg),
                 Material(
                   color: OraColors.surface,
+                  elevation: 6,
+                  shadowColor: const Color(0x40B33B36),
                   borderRadius: BorderRadius.circular(18),
                   child: InkWell(
                     borderRadius: BorderRadius.circular(18),
@@ -270,10 +247,7 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
                       ),
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(18),
-                        border: Border.all(
-                          color: OraColors.danger,
-                          width: 1.4,
-                        ),
+                        border: Border.all(color: OraColors.danger, width: 1.4),
                       ),
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.center,
@@ -346,9 +320,7 @@ class _HeaderWithProfile extends StatelessWidget {
           ),
           SafeArea(
             child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: OraSpacing.xs,
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: OraSpacing.xs),
               child: Row(
                 children: [
                   IconButton(
@@ -395,130 +367,89 @@ class _ProfileCard extends StatelessWidget {
         .map((p) => p[0].toUpperCase())
         .join();
     return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: OraSpacing.sm,
-        vertical: OraSpacing.xs,
-      ),
       decoration: BoxDecoration(
-        color: OraColors.surface,
+        color: OraColors.surfaceElevated,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: OraColors.border),
+        border: Border.all(color: const Color(0xFFF0A12C), width: 1.2),
         boxShadow: const [
           BoxShadow(
-            color: Color(0x1FB33B36),
-            blurRadius: 18,
-            offset: Offset(0, 8),
+            color: Color(0x33B33B36),
+            blurRadius: 22,
+            offset: Offset(0, 10),
+          ),
+          BoxShadow(
+            color: Color(0x14B33B36),
+            blurRadius: 5,
+            offset: Offset(0, 2),
           ),
         ],
       ),
       clipBehavior: Clip.antiAlias,
-      child: Row(
+      child: Stack(
         children: [
-          OraAvatar(initials: initials.isEmpty ? 'O' : initials, size: 54),
-          const SizedBox(width: OraSpacing.sm),
-          Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  name,
-                  style: OraTypography.title(OraColors.textPrimary),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+          const Positioned.fill(
+            child: Image(
+              image: AssetImage('assets/brand/settings_card_scene.png'),
+              fit: BoxFit.cover,
+              alignment: Alignment.centerRight,
+            ),
+          ),
+          // Cream-to-clear veil over the left text zone — keeps the
+          // name/phone/Verified pill on clean card background while the
+          // waves + car + pin art stays on the right.
+          const Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.centerLeft,
+                  end: Alignment.centerRight,
+                  colors: [
+                    OraColors.surfaceElevated,
+                    Color(0xE6FBEAD8),
+                    Color(0x00FBEAD8),
+                  ],
+                  stops: [0.0, 0.55, 0.88],
                 ),
-                const SizedBox(height: 2),
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        phone ?? '',
-                        style: OraTypography.caption(
-                          OraColors.textSecondary,
-                        ),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: OraSpacing.sm,
+              vertical: OraSpacing.xs,
+            ),
+            child: Row(
+              children: [
+                OraAvatar(
+                  initials: initials.isEmpty ? 'O' : initials,
+                  size: 54,
+                ),
+                const SizedBox(width: OraSpacing.sm),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        name,
+                        style: OraTypography.title(OraColors.textPrimary),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
-                    ),
-                    if (phone != null) ...[
-                      const SizedBox(width: 6),
-                      const _VerifiedPill(),
+                      const SizedBox(height: 2),
+                      Text(
+                        phone ?? '',
+                        style: OraTypography.caption(OraColors.textSecondary),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ],
-                  ],
+                  ),
                 ),
+                // Reserve the right zone for the car + pin artwork so the
+                // text never collides with it.
+                const SizedBox(width: 112),
               ],
-            ),
-          ),
-          const _CardArt(),
-        ],
-      ),
-    );
-  }
-}
-
-/// Mini skyline + car + pin scene on the profile card's right edge.
-class _CardArt extends StatelessWidget {
-  const _CardArt();
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: 118,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          Positioned.fill(
-            child: CustomPaint(painter: _SkylinePainter(baseline: 0.88)),
-          ),
-          const Positioned(
-            right: 0,
-            top: 2,
-            child: Icon(
-              Icons.location_on_rounded,
-              size: 22,
-              color: OraColors.goldDeep,
-            ),
-          ),
-          Positioned(
-            right: 4,
-            bottom: 4,
-            child: Image.asset(
-              'assets/branding/ride_card/car_silver.png',
-              width: 86,
-              fit: BoxFit.contain,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _VerifiedPill extends StatelessWidget {
-  const _VerifiedPill();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-      decoration: BoxDecoration(
-        color: OraColors.goldMuted,
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(
-            Icons.verified_rounded,
-            size: 11,
-            color: OraColors.goldDeep,
-          ),
-          const SizedBox(width: 3),
-          Text(
-            'Verified',
-            style: OraTypography.caption(OraColors.goldDeep).copyWith(
-              fontSize: 10,
-              fontWeight: FontWeight.w800,
             ),
           ),
         ],
@@ -548,10 +479,9 @@ class _SectionLabel extends StatelessWidget {
           const SizedBox(width: 6),
           Text(
             text.toUpperCase(),
-            style: OraTypography.caption(OraColors.textMuted).copyWith(
-              letterSpacing: 1.1,
-              fontWeight: FontWeight.w800,
-            ),
+            style: OraTypography.caption(
+              OraColors.textMuted,
+            ).copyWith(letterSpacing: 1.1, fontWeight: FontWeight.w800),
           ),
         ],
       ),
@@ -570,6 +500,18 @@ class _Card extends StatelessWidget {
         color: OraColors.surface,
         borderRadius: BorderRadius.circular(OraRadius.card),
         border: Border.all(color: OraColors.border),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x2EB33B36),
+            blurRadius: 20,
+            offset: Offset(0, 9),
+          ),
+          BoxShadow(
+            color: Color(0x12B33B36),
+            blurRadius: 4,
+            offset: Offset(0, 2),
+          ),
+        ],
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
@@ -630,7 +572,10 @@ class _Row extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(title, style: OraTypography.bodyEmphasis(OraColors.textPrimary)),
+                  Text(
+                    title,
+                    style: OraTypography.bodyEmphasis(OraColors.textPrimary),
+                  ),
                   if (subtitle != null)
                     Text(
                       subtitle!,
@@ -678,145 +623,20 @@ class _StatusPill extends StatelessWidget {
   }
 }
 
-/// Waves + skyline + car + pin illustration pinned under the footer.
+/// Footer landscape art — last item in the scroll; bare transparent PNG,
+/// no background at all, waves flush with the content end.
 class _BottomArt extends StatelessWidget {
   const _BottomArt();
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: 150,
-      child: Stack(
-        children: [
-          Positioned.fill(child: CustomPaint(painter: _WavesPainter())),
-          Positioned.fill(
-            child: CustomPaint(painter: _SkylinePainter(baseline: 0.30)),
-          ),
-          const Positioned(
-            right: 20,
-            top: 14,
-            child: Icon(
-              Icons.location_on_rounded,
-              size: 30,
-              color: OraColors.goldDeep,
-            ),
-          ),
-          Positioned(
-            right: 26,
-            bottom: 24,
-            child: Image.asset(
-              'assets/branding/ride_card/car_silver.png',
-              width: 120,
-              fit: BoxFit.contain,
-            ),
-          ),
-          Positioned(
-            top: 22,
-            left: 0,
-            right: 0,
-            child: Center(
-              child: Text(
-                'ORA',
-                style: OraTypography.caption(OraColors.textMuted).copyWith(
-                  letterSpacing: 0.8,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
+    return Image.asset(
+      'assets/brand/settings_footer_art.png',
+      width: double.infinity,
+      fit: BoxFit.fitWidth,
+      alignment: Alignment.bottomCenter,
     );
   }
-}
-
-/// Layered orange waves forming the footer landscape.
-class _WavesPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final back = Path()
-      ..moveTo(0, size.height * 0.52)
-      ..cubicTo(
-        size.width * 0.28, size.height * 0.30,
-        size.width * 0.55, size.height * 0.72,
-        size.width, size.height * 0.42,
-      )
-      ..lineTo(size.width, size.height)
-      ..lineTo(0, size.height)
-      ..close();
-    canvas.drawPath(
-      back,
-      Paint()..color = OraColors.gold400.withValues(alpha: 0.45),
-    );
-
-    final front = Path()
-      ..moveTo(0, size.height * 0.66)
-      ..cubicTo(
-        size.width * 0.32, size.height * 0.48,
-        size.width * 0.62, size.height * 0.88,
-        size.width, size.height * 0.60,
-      )
-      ..lineTo(size.width, size.height)
-      ..lineTo(0, size.height)
-      ..close();
-    canvas.drawPath(
-      front,
-      Paint()
-        ..shader = const LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [OraColors.gold400, OraColors.goldDeep],
-        ).createShader(
-          Rect.fromLTWH(0, size.height * 0.5, size.width, size.height * 0.5),
-        ),
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
-/// Faint peach skyline silhouette drawn along a baseline fraction.
-class _SkylinePainter extends CustomPainter {
-  _SkylinePainter({this.baseline = 0.5});
-
-  /// Vertical position of the skyline's base as a 0..1 height fraction.
-  final double baseline;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final base = size.height * baseline;
-    final paint = Paint()..color = OraColors.canvasDeep.withValues(alpha: 0.85);
-    // Hand-tuned building run — varied widths/heights like a city edge.
-    const widths = [0.055, 0.038, 0.062, 0.045, 0.05, 0.036, 0.058, 0.042];
-    const heights = [0.55, 0.85, 0.42, 0.68, 0.95, 0.5, 0.72, 0.38];
-    var x = size.width * 0.06;
-    final maxH = size.height * 0.22;
-    for (var i = 0; i < widths.length; i++) {
-      final w = size.width * widths[i];
-      final h = maxH * heights[i];
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTWH(x, base - h, w, h),
-          const Radius.circular(2.5),
-        ),
-        paint,
-      );
-      // Tiny spire on every third building for a minaret accent.
-      if (i % 3 == 1) {
-        canvas.drawRect(
-          Rect.fromLTWH(x + w * 0.38, base - h - maxH * 0.16, w * 0.24,
-              maxH * 0.16),
-          paint,
-        );
-      }
-      x += w + size.width * 0.022;
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _SkylinePainter oldDelegate) =>
-      oldDelegate.baseline != baseline;
 }
 
 /// Soft wave accents inside the orange header band.
@@ -831,18 +651,27 @@ class _HeaderWavesPainter extends CustomPainter {
     final p1 = Path()
       ..moveTo(size.width * 0.55, size.height * 0.95)
       ..cubicTo(
-        size.width * 0.7, size.height * 0.6,
-        size.width * 0.85, size.height * 1.05,
-        size.width * 1.05, size.height * 0.75,
+        size.width * 0.7,
+        size.height * 0.6,
+        size.width * 0.85,
+        size.height * 1.05,
+        size.width * 1.05,
+        size.height * 0.75,
       );
     canvas.drawPath(p1, paint);
-    canvas.drawPath(p1, paint..color = OraColors.onPhoto.withValues(alpha: 0.06));
+    canvas.drawPath(
+      p1,
+      paint..color = OraColors.onPhoto.withValues(alpha: 0.06),
+    );
     final p2 = Path()
       ..moveTo(-10, size.height * 1.05)
       ..cubicTo(
-        size.width * 0.15, size.height * 0.7,
-        size.width * 0.3, size.height * 1.1,
-        size.width * 0.45, size.height * 0.9,
+        size.width * 0.15,
+        size.height * 0.7,
+        size.width * 0.3,
+        size.height * 1.1,
+        size.width * 0.45,
+        size.height * 0.9,
       );
     canvas.drawPath(p2, paint);
   }
@@ -878,11 +707,7 @@ class AboutView extends StatelessWidget {
               padding: const EdgeInsets.all(OraSpacing.lg),
               children: [
                 const Center(
-                  child: OraAvatar(
-                    initials: 'O',
-                    size: 72,
-                    fontSize: 28,
-                  ),
+                  child: OraAvatar(initials: 'O', size: 72, fontSize: 28),
                 ),
                 const SizedBox(height: OraSpacing.sm),
                 Center(

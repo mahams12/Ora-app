@@ -118,6 +118,7 @@ class OraModuleBottomBar extends StatelessWidget {
                         top: 0,
                         child: IgnorePointer(
                           child: _FloatingBadge(
+                            key: ValueKey(index),
                             icon: _navItems[index].selectedIcon,
                           ),
                         ),
@@ -135,7 +136,7 @@ class OraModuleBottomBar extends StatelessWidget {
 
 /// The popped-up circular icon that sits inside the notch.
 class _FloatingBadge extends StatelessWidget {
-  const _FloatingBadge({required this.icon});
+  const _FloatingBadge({required this.icon, super.key});
 
   final IconData icon;
 

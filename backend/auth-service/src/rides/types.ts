@@ -697,6 +697,14 @@ export interface RideDoc {
    */
   courierVehicle?: CourierVehicle;
   /**
+   * Women-Only rides — present only when serviceType === 'ride'.
+   * Set at create; immutable thereafter. Only drivers flagged
+   * `drivers/{uid}.womenOnly === true` (admin-verified) may see, be
+   * invited to, offer on, or be assigned this request. Women drivers
+   * still see and serve every regular request.
+   */
+  womenOnly?: boolean;
+  /**
    * Ora Move — present only when serviceType === 'move'.
    * Validated at create; immutable thereafter (cargo contents can't change
    * once partners have quoted on it).

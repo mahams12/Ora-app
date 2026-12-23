@@ -1189,7 +1189,7 @@ class _LogisticsReviewPane extends StatelessWidget {
             OraSpacing.sm + MediaQuery.viewPaddingOf(context).bottom,
           ),
           child: OraButton(
-            label: 'Confirm request',
+            label: 'Request ${vehicleName ?? state.selectedCategory.name}',
             leadingIcon: Icons.check_circle_outline,
             onPressed: onSubmit,
           ),

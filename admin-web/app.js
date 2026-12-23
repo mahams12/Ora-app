@@ -504,6 +504,7 @@ function vDriverReview(id, d) {
         ${d.availabilityRestriction?.active ? `<div class="p-line">${I.ban}<span style="color:#B33B36;font-weight:600">Restricted — cannot go online${d.availabilityRestriction.reason ? `: ${esc(d.availabilityRestriction.reason)}` : ''}</span></div>` : ''}
         ${d.activeRideId ? `<div class="p-line">${I.car}<span>Active Ride: ${esc(d.activeRideId.slice(0, 8))}…</span></div>` : ''}
         ${(d.preferredCategories || []).length ? `<div class="p-line">${I.layers}<span>Categories: ${esc(d.preferredCategories.join(', '))}</span></div>` : ''}
+        ${d.womenOnly ? `<div class="p-line">${I.shield}<span>Women-only driver — serves women-only requests</span></div>` : ''}
       </div>
       <div class="profile-metrics">
         <div class="pm">${I.car}<div class="pmv">${fmtNum(d.totalRides)}</div><div class="pml">Total Rides</div></div>
@@ -2613,6 +2614,7 @@ function dEditModal(d, errMsg) {
           ${DRIVER_CATEGORIES.map(c => `<option value="${c}" ${d.vehicle?.category === c ? 'selected' : ''}>${c}</option>`).join('')}
         </select></div>
       <div class="form-field" style="margin-bottom:14px"><label>Preferred Categories (comma-separated)</label><input id="dedit-prefcats" value="${esc((d.preferredCategories || []).join(', '))}" placeholder="easy, breeze" style="width:100%;font:inherit;font-size:13px;padding:9px 12px;border:1.5px solid #f0dcc8;border-radius:10px;background:#fffdf9"></div>
+      <label style="display:flex;align-items:center;gap:9px;font-size:13.5px;margin-bottom:14px;cursor:pointer"><input type="checkbox" id="dedit-womenonly" ${d.womenOnly ? 'checked' : ''} style="width:16px;height:16px;accent-color:#e8622a"> Women-only driver — can serve women-only ride requests</label>
       <div style="display:flex;gap:10px;justify-content:flex-end">
         <button type="button" class="btn" data-modal-close>Cancel</button>
         <button type="submit" class="btn btn-primary">Save Changes</button>
@@ -3410,6 +3412,7 @@ document.addEventListener('submit', e => {
         homeCity: document.getElementById('dedit-city').value.trim() || undefined,
         vehicleCategory: document.getElementById('dedit-cat').value,
         preferredCategories: prefCats.length ? prefCats : undefined,
+        womenOnly: document.getElementById('dedit-womenonly').checked,
       }),
     }).then(() => { closeModal(); loadDriverReview(f.dataset.did); })
       .catch(err => { openModal(dEditModal({ ...CURRENT_DRIVER, driverId: f.dataset.did }, err?.message)); });

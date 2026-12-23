@@ -643,6 +643,7 @@ class RideRemoteDataSource {
       destination: _parseLatLng(
         Map<Object?, Object?>.from(json['destination'] as Map),
       ),
+      womenOnly: json['womenOnly'] == true,
       recommendedFareMinor: json['recommendedFareMinor'] as int,
       passengerOfferMinor: json['passengerOfferMinor'] as int,
       paymentMethod: json['paymentMethod'] as String,
@@ -703,6 +704,7 @@ class RideRemoteDataSource {
       currency: json['currency'] as String? ?? 'PKR',
       serviceType: json['serviceType'] as String,
       category: json['category'] as String,
+      womenOnly: json['womenOnly'] == true,
       passengerCount: json['passengerCount'] as int,
       inviteExpiresAt: rawExpiry is String
           ? DateTime.tryParse(rawExpiry)
@@ -735,6 +737,7 @@ class RideRemoteDataSource {
       requestVersion: json['requestVersion'] as int,
       category: json['category'] as String,
       serviceType: json['serviceType'] as String,
+      womenOnly: json['womenOnly'] == true,
       city: json['city'] as String?,
       pickup: _parseLatLng(Map<Object?, Object?>.from(json['pickup'] as Map)),
       destination: _parseLatLng(
