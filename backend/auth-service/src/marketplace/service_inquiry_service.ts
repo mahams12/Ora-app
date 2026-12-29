@@ -26,6 +26,7 @@ export interface ServiceInquiryThread {
   listingTitle: string;
   vendorId: string;
   ownerUid: string;
+  vendorDisplayName?: string | null;
   guestUid: string;
   guestName: string;
   city: string;
@@ -56,6 +57,16 @@ function err(code: string, status: number, message: string): never {
 
 function nowIso(): string {
   return new Date().toISOString();
+}
+
+async function vendorDisplayName(
+  db: Firestore,
+  vendorId: string,
+): Promise<string | null> {
+  const snap = await db.collection('vendors').doc(vendorId).get();
+  if (!snap.exists) return null;
+  const name = (snap.data() as { displayName?: string | null }).displayName;
+  return typeof name === 'string' && name.trim() !== '' ? name.trim() : null;
 }
 
 function messageBody(raw: unknown): string {
@@ -94,6 +105,7 @@ export function publicServiceThread(t: ServiceInquiryThread) {
     listingId: t.listingId,
     listingTitle: t.listingTitle,
     vendorId: t.vendorId,
+    vendorDisplayName: t.vendorDisplayName ?? null,
     guestUid: t.guestUid,
     guestName: t.guestName,
     city: t.city,
@@ -154,6 +166,7 @@ export async function createServiceInquiry(
   if (listing.ownerUid === uid) {
     err('FORBIDDEN', 403, 'You cannot inquire about your own listing.');
   }
+  const vendorName = await vendorDisplayName(db, listing.vendorId);
 
   return db.runTransaction(async (tx) => {
     const existing = await tx.get(
@@ -175,6 +188,7 @@ export async function createServiceInquiry(
       tx.set(threadDoc.ref.collection('messages').doc(message.messageId), message);
       const next: ServiceInquiryThread = {
         ...thread,
+        vendorDisplayName: thread.vendorDisplayName ?? vendorName,
         messageCount: thread.messageCount + 1,
         lastMessageAt: at,
         lastMessageBy: uid,
@@ -198,6 +212,7 @@ export async function createServiceInquiry(
       listingTitle: listing.title,
       vendorId: listing.vendorId,
       ownerUid: listing.ownerUid,
+      vendorDisplayName: vendorName,
       guestUid: uid,
       guestName,
       city: listing.city,
@@ -240,6 +255,10 @@ async function loadThreadForCaller(
   if (thread.guestUid !== uid && thread.ownerUid !== uid) {
     err('INQUIRY_NOT_FOUND', 404, 'Inquiry not found.');
   }
+  // Backfill for threads written before the name was denormalized.
+  if (thread.vendorDisplayName === undefined) {
+    thread.vendorDisplayName = await vendorDisplayName(db, thread.vendorId);
+  }
   return thread;
 }
 
@@ -280,8 +299,24 @@ export async function listServiceInquiries(
     .where(field, '==', uid)
     .limit(PAGE_MAX)
     .get();
-  return snap.docs
-    .map((d) => d.data() as ServiceInquiryThread)
+  const items = snap.docs.map((d) => d.data() as ServiceInquiryThread);
+  const missing = [
+    ...new Set(
+      items
+        .filter((t) => t.vendorDisplayName === undefined)
+        .map((t) => t.vendorId),
+    ),
+  ];
+  const names = new Map<string, string | null>();
+  await Promise.all(
+    missing.map(async (id) => names.set(id, await vendorDisplayName(db, id))),
+  );
+  for (const t of items) {
+    if (t.vendorDisplayName === undefined) {
+      t.vendorDisplayName = names.get(t.vendorId) ?? null;
+    }
+  }
+  return items
     .sort((a, b) => b.lastMessageAt.localeCompare(a.lastMessageAt))
     .slice(0, Math.min(Math.max(opts.limit ?? PAGE_MAX, 1), PAGE_MAX));
 }

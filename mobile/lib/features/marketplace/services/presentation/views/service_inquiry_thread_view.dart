@@ -261,7 +261,9 @@ class _ServiceInquiryThreadViewState
     final isCustomer = thread == null || thread.guestUid == _myUid;
     final otherPartyName = thread == null
         ? (widget.otherPartyName ?? 'Service provider')
-        : (isCustomer ? 'Service provider' : thread.guestName);
+        : (isCustomer
+              ? (thread.vendorDisplayName ?? 'Service provider')
+              : thread.guestName);
 
     return Scaffold(
       appBar: AppBar(
