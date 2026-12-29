@@ -767,6 +767,17 @@ class _HomeShellViewState extends ConsumerState<HomeShellView> {
             },
           ),
           OraDrawerItem(
+            title: '3D Tiles PoC',
+            subtitle: 'GL JS + Three.js buildings — not production',
+            icon: Icons.location_city_rounded,
+            iconBackground: OraColors.infoMuted,
+            iconColor: OraColors.info,
+            onTap: () {
+              _closeDrawer();
+              context.push(AppRoutes.tiles3dPoc);
+            },
+          ),
+          OraDrawerItem(
             title: 'Settings',
             icon: Icons.settings_rounded,
             iconBackground: OraColors.surfaceElevated,

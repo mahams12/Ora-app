@@ -113,6 +113,9 @@ class AppRoutes {
   /// Disposable MapLibre renderer PoC — NOT production map / NOT ride flow.
   static const mapLibrePoc = '/devtools/maplibre-poc';
 
+  /// Disposable 3D-Tiles WebView PoC — NOT production map / NOT ride flow.
+  static const tiles3dPoc = '/devtools/tiles3d-poc';
+
   /// Driver shell (Slice L) — approved drivers only.
   static const driverHome = '/driver';
 

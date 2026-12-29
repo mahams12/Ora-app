@@ -13,6 +13,7 @@ import '../../features/driver/presentation/views/driver_shell_view.dart';
 import '../../features/driver/presentation/views/driver_wallet_view.dart';
 import '../../features/onboarding/presentation/views/onboarding_view.dart';
 import '../../features/maps/poc/maplibre_poc_view.dart';
+import '../../features/maps/poc/tiles3d_poc_view.dart';
 import '../../features/passenger/presentation/views/home_shell_view.dart';
 import '../../features/registration/views/cargo_registration_view.dart';
 import '../../features/registration/views/rental_registration_view.dart';
@@ -352,6 +353,11 @@ GoRouter createAppRouter({
         path: AppRoutes.mapLibrePoc,
         name: 'maplibre-poc',
         builder: (context, state) => const MapLibrePoCView(),
+      ),
+      GoRoute(
+        path: AppRoutes.tiles3dPoc,
+        name: 'tiles3d-poc',
+        builder: (context, state) => const Tiles3dPoCView(),
       ),
       GoRoute(
         path: AppRoutes.rideRequest,

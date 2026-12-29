@@ -1,0 +1,256 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>ORA 3D Tiles PoC — Lahore / Paragon City</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@6.23.1/dist/maplibre-gl.css">
+<style>
+  html,body,#map{margin:0;height:100%;width:100%;overscroll-behavior:none;touch-action:none}
+  #hud{position:fixed;top:8px;left:8px;z-index:10;background:rgba(10,14,24,.82);color:#dfe6f5;
+       font:11px/1.4 monospace;padding:8px 10px;border-radius:8px;max-width:300px;white-space:pre-wrap;
+       pointer-events:none;transition:opacity .8s}
+  #hud.done{opacity:0}
+  #loc{position:fixed;left:8px;bottom:8px;z-index:10}
+  #loc button{margin:0 6px 0 0;background:rgba(28,39,64,.88);color:#cfe0ff;border:1px solid #3a4a75;
+              border-radius:14px;padding:9px 14px;cursor:pointer;font:12px monospace;
+              backdrop-filter:blur(4px)}
+  #loc button:active{background:#3a4a75}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="hud"></div>
+<div id="loc"></div>
+<script type="module">
+import {Map} from "https://esm.sh/maplibre-gl@6.23.1";
+import * as THREE from "https://esm.sh/three@0.188.0";
+import {MeshoptDecoder} from "https://esm.sh/three@0.188.0/examples/jsm/libs/meshopt_decoder.module.js";
+import {ThreeDManager} from "https://esm.sh/maplibre-gl-three@3.1.0?deps=three@0.188.0,maplibre-gl@6.23.1,3d-tiles-renderer@0.5.5";
+
+const LOC = {
+  lahore:  { name:'Lahore',    center:[74.3587, 31.5204], zoom:16,   pitch:58, bearing:-20 },
+  paragon: { name:'Paragon',   center:[74.4531, 31.5310], zoom:17,   pitch:58, bearing:-20 },
+  city:    { name:'City view', center:[74.3895, 31.5204], zoom:14.2, pitch:55, bearing:-15 },
+};
+
+const hud = document.getElementById('hud');
+const lines = [];
+function log(s){ lines.push(s); hud.innerHTML = lines.slice(-10).join('\n'); }
+window.__t = { status:'booting', logs:lines };
+
+// --- bridge to Flutter: stats/fps stream ---
+function postToFlutter(obj){
+  try{ if (window.OraPerf) window.OraPerf.postMessage(JSON.stringify(obj)); }catch(_){}
+}
+
+// WebGL renderer string for the perf report
+let glInfo = '';
+try {
+  const c = document.createElement('canvas');
+  const g = c.getContext('webgl2') || c.getContext('webgl');
+  const ext = g && g.getExtension('WEBGL_debug_renderer_info');
+  glInfo = ext ? g.getParameter(ext.UNMASKED_RENDERER_WEBGL) : (g ? 'webgl, no debug info' : 'NO WEBGL');
+} catch(e){ glInfo = 'err:'+e; }
+
+const map = new Map({
+  container:'map',
+  style:'https://tiles.openfreemap.org/styles/liberty',
+  center: LOC.lahore.center, zoom: 16, pitch: 58, bearing: -20,
+  maxPitch: 85, antialias: true, canvasContextAttributes:{antialias:true}
+});
+window.__t.map = map;
+map.on('error', e => { const m = e && (e.error?.message || e.message) || 'map error'; log('MAPERR: '+m); window.__t.lastError = m; });
+
+// atmospheric depth at high pitch + terrain + driver marker.
+// driver layers must be added AFTER the custom three.js layer or the
+// 3D buildings draw over them.
+map.once('load', () => {
+  try {
+    map.addSource('mapterhorn', { type:'raster-dem', url:'https://tiles.mapterhorn.com/tilejson.json' });
+    map.setTerrain({ source:'mapterhorn', exaggeration:1.0 });
+  } catch(e){ log('terrain: '+e); }
+  try {
+    map.setSky({
+      'sky-color': '#dbe7f7',
+      'horizon-color': '#eef3f9',
+      'fog-color': '#dfe7f2',
+      'sky-horizon-blend': 0.7,
+      'horizon-fog-blend': 0.5,
+      'fog-ground-blend': 0.35,
+    });
+  } catch(e){ /* older maplibre — skip */ }
+});
+function addDriverLayers(){
+  if (map.getSource('ora_driver')) return;
+  map.addSource('ora_driver', { type:'geojson',
+    data:{ type:'FeatureCollection', features:[] } });
+  map.addLayer({ id:'driver-ring', type:'circle', source:'ora_driver',
+    filter:['==',['geometry-type'],'Point'],
+    paint:{ 'circle-radius':30, 'circle-color':'rgba(245,166,35,0.30)' }});
+  map.addLayer({ id:'driver-heading', type:'line', source:'ora_driver',
+    filter:['==',['geometry-type'],'LineString'],
+    layout:{ 'line-cap':'round' },
+    paint:{ 'line-color':'#f5a623', 'line-width':5 }});
+  map.addLayer({ id:'driver-dot', type:'circle', source:'ora_driver',
+    filter:['==',['geometry-type'],'Point'],
+    paint:{ 'circle-radius':14, 'circle-color':'#f5a623',
+            'circle-stroke-color':'#1c2740', 'circle-stroke-width':4 }});
+}
+
+// Flutter → page: push a driver position (RTDB-style tick)
+window.__oraSetDriver = (lat, lng, heading) => {
+  try {
+    const s = map.getSource('ora_driver');
+    if (!s){ postToFlutter({type:'driver', err:'no source'}); return; }
+    // heading tick drawn as short line via a second feature
+    const rad = (heading||0) * Math.PI/180;
+    const d = 0.0008; // ~85m nose line
+    s.setData({ type:'FeatureCollection', features:[
+      { type:'Feature', properties:{ rot: heading||0 },
+        geometry:{ type:'LineString', coordinates:[[lng,lat],[lng + d*Math.sin(rad), lat + d*Math.cos(rad)]] } },
+      { type:'Feature', properties:{ rot: heading||0 },
+        geometry:{ type:'Point', coordinates:[lng,lat] } },
+    ]});
+    postToFlutter({type:'driver', lat:+lat.toFixed(4), lng:+lng.toFixed(4), h:heading|0});
+  } catch(e){ postToFlutter({type:'driver', err:String(e)}); }
+};
+
+// ---------- building styling ----------
+const _v = new THREE.Vector3(), _p = new THREE.Vector3(), _c = new THREE.Color();
+// ORA brand gold (#F88733) desaturated — approved premium terracotta/sand palette
+const WALL_LO = new THREE.Color(0xc09a80);
+const WALL_HI = new THREE.Color(0xd8bfa9);
+const ROOF_LO = new THREE.Color(0xf7f1e8);
+const ROOF_HI = new THREE.Color(0xd9c2ad);
+// deterministic warm wall tints so blocks don't read as one uniform slab
+const WALL_TINTS = [0xffffff, 0xf7ead9, 0xf2e2cf, 0xf5e9dd, 0xeedccc];
+
+function hash01(str){
+  let h = 0;
+  for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) | 0;
+  return ((h >>> 0) % 1000) / 1000;
+}
+
+function paintMesh(mesh){
+  const g = mesh.geometry;
+  if (!g || !g.attributes.position || !g.attributes.normal || g.userData._painted) return;
+  g.userData._painted = true;
+  mesh.updateWorldMatrix(true,false);
+  const nm = new THREE.Matrix3().getNormalMatrix(mesh.matrixWorld);
+  const pos = g.attributes.position, nor = g.attributes.normal;
+  const colors = new Float32Array(pos.count * 3);
+  // deterministic per-mesh tint — warm/cool variation like real facades
+  const tint = new THREE.Color(WALL_TINTS[(hash01(mesh.uuid) * WALL_TINTS.length) | 0]);
+  const jit = 0.94 + hash01(mesh.uuid + 'j') * 0.12; // ±6% lightness
+  for (let i = 0; i < pos.count; i++){
+    _v.fromBufferAttribute(nor, i).applyMatrix3(nm).normalize();
+    _p.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+    const h = Math.min(1, Math.max(0, _p.y / 60));
+    if (_v.y > 0.55) _c.copy(ROOF_LO).lerp(ROOF_HI, h);
+    else             _c.copy(WALL_LO).lerp(WALL_HI, h * 0.5).multiply(tint);
+    colors[i*3]   = Math.min(1, _c.r * jit);
+    colors[i*3+1] = Math.min(1, _c.g * jit);
+    colors[i*3+2] = Math.min(1, _c.b * jit);
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+  for (const m of mats){
+    if (!m || m.userData._styled) continue;
+    m.userData._styled = true;
+    if ('roughness' in m){ m.roughness = 0.95; m.metalness = 0; }
+    m.vertexColors = true;
+    m.needsUpdate = true;
+  }
+}
+function stylizeScene(root){
+  root.updateMatrixWorld(true);
+  root.traverse(o => { if (o.isMesh) paintMesh(o); });
+}
+
+async function boot(){
+  log('init ThreeDManager…');
+  const threeDManager = new ThreeDManager();
+  await threeDManager.init();
+  const layer = threeDManager.createLayer();
+  window.__t.layer = layer;
+
+  layer.scene.add(new THREE.HemisphereLight(0xdfe9ff, 0x8f8674, 1.25));
+  const sun = new THREE.DirectionalLight(0xfff0d8, 2.1);
+  sun.position.set(-250, 500, 380);
+  layer.scene.add(sun); layer.scene.add(sun.target);
+  const fill = new THREE.DirectionalLight(0xe8f0ff, 0.55);
+  fill.position.set(300, 260, -320);
+  layer.scene.add(fill); layer.scene.add(fill.target);
+  layer.scene.add(new THREE.AmbientLight(0xffffff, 0.28));
+
+  await new Promise(r => map.loaded() ? r() : map.once('load', r));
+  map.addLayer(layer);
+  addDriverLayers();            // above the 3D layer so it stays visible
+  map.on('remove', () => threeDManager.destroy());
+
+  const r3 = layer.three.getRenderer();
+  r3.toneMapping = THREE.ACESFilmicToneMapping;
+  r3.toneMappingExposure = 1.0;
+  log('tileset loading…');
+
+  let asset;
+  try {
+    asset = await layer.load3dTiles({
+      tilesetUrl: 'https://buildings.reearth.land/tileset.json',
+      offset: { east:0, up:0, south:0 }
+    });
+  } catch(err){
+    window.__t.status='tileset-failed'; window.__t.lastError=String(err);
+    log('TILESET FAIL: '+err);
+    postToFlutter({type:'error', message:String(err)});
+    return;
+  }
+  window.__t.status='tiles-loading';
+  window.__t.asset = asset;
+  const tr = asset.tilesRenderer;
+  tr.addEventListener('load-model', e => { stylizeScene(e.scene); map.triggerRepaint(); });
+  stylizeScene(tr.group);
+
+  try {
+    await MeshoptDecoder.ready;
+    asset.gltfLoader.setMeshoptDecoder(MeshoptDecoder);
+    asset.tilesRenderer.retryFailedTiles?.();
+    map.triggerRepaint();
+  } catch(e){ log('meshopt: '+e); }
+
+  // fps + stats → Flutter, once per second
+  let frames = 0;
+  const loop = () => { frames++; requestAnimationFrame(loop); };
+  requestAnimationFrame(loop);
+  setInterval(()=>{
+    const st = tr.stats || {};
+    postToFlutter({ type:'stats',
+      fps: frames, loaded: st.loaded||0, visible: st.visible||0,
+      failed: st.failed||0, inCache: st.inCache||0, downloading: st.downloading||0,
+      heapMB: performance.memory ? (performance.memory.usedJSHeapSize/1048576)|0 : -1,
+      gl: glInfo });
+    frames = 0;
+  }, 1000);
+
+  window.__t.tilesRenderer = tr;
+  window.__t.ready = true;
+  hud.classList.add('done');   // fade the debug log once everything is live
+  log('ready.');
+  postToFlutter({type:'ready', gl: glInfo});
+}
+
+window.__t.flyTo = k => {
+  const l = LOC[k]; if(!l) return;
+  map.easeTo({center:l.center, zoom:l.zoom, pitch:l.pitch, bearing:l.bearing, duration:1600});
+};
+
+const wrap = document.getElementById('loc');
+for (const k of Object.keys(LOC)){
+  const b=document.createElement('button'); b.textContent=LOC[k].name; b.onclick=()=>window.__t.flyTo(k); wrap.appendChild(b);
+}
+
+boot().catch(e => { window.__t.status='boot-failed'; window.__t.lastError=String(e&&e.stack||e); log('BOOT FAIL: '+(e&&e.stack||e)); postToFlutter({type:'error', message:String(e&&e.stack||e)}); });
+</script>
+</body>
+</html>
