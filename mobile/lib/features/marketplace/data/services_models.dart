@@ -176,6 +176,7 @@ class ServiceInquiryThread {
     required this.listingId,
     required this.listingTitle,
     required this.vendorId,
+    this.vendorDisplayName,
     required this.guestUid,
     required this.guestName,
     required this.messageCount,
@@ -190,6 +191,7 @@ class ServiceInquiryThread {
   final String listingId;
   final String listingTitle;
   final String vendorId;
+  final String? vendorDisplayName;
   final String guestUid;
   final String guestName;
   final int messageCount;
@@ -210,6 +212,7 @@ class ServiceInquiryThread {
       listingId: json['listingId'] as String? ?? '',
       listingTitle: json['listingTitle'] as String? ?? '',
       vendorId: json['vendorId'] as String? ?? '',
+      vendorDisplayName: json['vendorDisplayName'] as String?,
       guestUid: json['guestUid'] as String? ?? '',
       guestName: json['guestName'] as String? ?? '',
       messageCount: (json['messageCount'] as num?)?.toInt() ?? 0,
