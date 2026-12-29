@@ -30,6 +30,11 @@ function seedApprovedDriver(
     driverStatus: 'approved',
     ...overrides,
   });
+  db.seed('walletAccounts', uid, {
+    userId: uid,
+    balanceMinor: 100_000,
+    currency: 'PKR',
+  });
 }
 
 function seedCargoPartner(
@@ -40,6 +45,11 @@ function seedCargoPartner(
   seedUser(db, uid, {
     vendorApplications: { cargo: { status: 'approved' } },
     ...overrides,
+  });
+  db.seed('walletAccounts', uid, {
+    userId: uid,
+    balanceMinor: 100_000,
+    currency: 'PKR',
   });
 }
 

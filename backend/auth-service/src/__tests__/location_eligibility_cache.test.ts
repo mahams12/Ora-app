@@ -30,6 +30,11 @@ function seedApprovedOnline(
     userId: uid,
     availabilityState: 'online',
   });
+  db.seed('walletAccounts', uid, {
+    userId: uid,
+    balanceMinor: 100_000,
+    currency: 'PKR',
+  });
 }
 
 function caller(uid: string): AuthenticatedCaller {

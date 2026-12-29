@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lottie/lottie.dart';
 
+import '../../../../app/di/providers.dart';
 import '../../../../app/router/routes.dart';
 import '../../../../app/theme/ora_colors.dart';
 import '../../../../app/theme/ora_elevation.dart';
@@ -58,12 +59,13 @@ class _DriverWalletViewState extends ConsumerState<DriverWalletView> {
           ),
         ),
       );
-    } catch (_) {
+    } catch (error, stack) {
       if (!mounted) return;
+      final failure = ref
+          .read(failureMapperProvider)
+          .fromException(error, stack);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Could not send the withdrawal request.'),
-        ),
+        SnackBar(content: Text(failure.userMessage)),
       );
     }
   }

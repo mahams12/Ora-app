@@ -21,6 +21,7 @@ import {
 } from './types';
 
 const USERS = 'users';
+const DRIVERS = 'drivers';
 const MAX_TOPUP_POINTS = 500_000;
 const MIN_TOPUP_POINTS = 50;
 const LIST_LIMIT = 100;
@@ -92,6 +93,13 @@ export function parseWalletConfig(raw: unknown): WalletConfig {
     raw.welcomeBonusPoints <= 1_000_000
       ? raw.welcomeBonusPoints
       : cfg.welcomeBonusPoints;
+  const minOnlineBalanceMinor =
+    typeof raw.minOnlineBalanceMinor === 'number' &&
+    Number.isInteger(raw.minOnlineBalanceMinor) &&
+    raw.minOnlineBalanceMinor >= 0 &&
+    raw.minOnlineBalanceMinor <= 100_000_000
+      ? raw.minOnlineBalanceMinor
+      : cfg.minOnlineBalanceMinor;
   return {
     minorPerPoint,
     commissionBps: bps,
@@ -99,12 +107,63 @@ export function parseWalletConfig(raw: unknown): WalletConfig {
     rentalListingFeePoints,
     serviceListingFeePoints,
     welcomeBonusPoints,
+    minOnlineBalanceMinor,
   };
 }
 
-/** Resolved wallet config — for admin display and vendor fee previews. */
-export async function loadWalletConfig(db: Firestore): Promise<WalletConfig> {
-  return loadConfig(db);
+/** Resolved wallet config — for admin display and vendor fee previews.
+ * Pass `tx` to read inside a transaction's read phase. */
+export async function loadWalletConfig(
+  db: Firestore,
+  tx?: FirebaseFirestore.Transaction,
+): Promise<WalletConfig> {
+  return loadConfig(db, tx);
+}
+
+/**
+ * Automatic-offline enforcement (N-availability). Every transaction that
+ * debits a partner wallet calls `readDriverAvailabilityInsideTx` during its
+ * READ phase, then `applyLowBalanceOfflineInsideTx` once the post-mutation
+ * balance is known — the debit and the offline transition commit atomically,
+ * so a sub-minimum account can never be observed online.
+ */
+export interface DriverAvailabilityRead {
+  ref: FirebaseFirestore.DocumentReference;
+  snap: FirebaseFirestore.DocumentSnapshot;
+}
+
+export async function readDriverAvailabilityInsideTx(
+  db: Firestore,
+  tx: FirebaseFirestore.Transaction,
+  uid: string,
+): Promise<DriverAvailabilityRead> {
+  const ref = db.collection(DRIVERS).doc(uid);
+  return { ref, snap: await tx.get(ref) };
+}
+
+/** Returns true when the driver was taken offline by this call. */
+export function applyLowBalanceOfflineInsideTx(
+  tx: FirebaseFirestore.Transaction,
+  driver: DriverAvailabilityRead,
+  balanceAfterMinor: number,
+  config: WalletConfig,
+  nowIso: string,
+): boolean {
+  const state = driver.snap.exists
+    ? (driver.snap.data() as Record<string, unknown>).availabilityState
+    : null;
+  if (
+    state === 'online' &&
+    balanceAfterMinor < config.minOnlineBalanceMinor
+  ) {
+    tx.update(driver.ref, {
+      availabilityState: 'offline',
+      offlineReason: 'low_balance',
+      updatedAt: nowIso,
+    });
+    return true;
+  }
+  return false;
 }
 
 /**
@@ -555,6 +614,24 @@ export async function createTopup(
       const doc = existing.docs[0];
       return toTopup(doc.id, doc.data());
     }
+    // Withdrawals are validated against the live balance at request time —
+    // otherwise an account could queue debits it can never cover. Read
+    // inside the tx so a concurrent deduction can't slip the request in.
+    if (kind === 'debit') {
+      const accountSnap = await tx.get(
+        db.collection(WALLET_ACCOUNTS).doc(caller.uid),
+      );
+      const balanceMinor = accountSnap.exists
+        ? Number((accountSnap.data() ?? {}).balanceMinor ?? 0)
+        : 0;
+      if (balanceMinor < amountMinor) {
+        err(
+          'INSUFFICIENT_BALANCE',
+          409,
+          'Wallet balance cannot cover this withdrawal.',
+        );
+      }
+    }
     const id = `topup-${randomUUID()}`;
     const topup: WalletTopup = {
       topupId: id,
@@ -618,8 +695,14 @@ export async function resolveTopup(
       return rejected;
     }
     // Approve — post the ledger entry and move the balance atomically.
+    const onlineCfg = await loadConfig(db, tx);
     const accountRef = db.collection(WALLET_ACCOUNTS).doc(topup.userId);
     const accountSnap = await tx.get(accountRef);
+    const driverAvail = await readDriverAvailabilityInsideTx(
+      db,
+      tx,
+      topup.userId,
+    );
     const account = accountSnap.exists
       ? toAccount(topup.userId, accountSnap.data() ?? {})
       : ({
@@ -674,6 +757,15 @@ export async function resolveTopup(
       updatedAt: nowIso,
       version: account.version + 1,
     });
+    if (isDebit) {
+      applyLowBalanceOfflineInsideTx(
+        tx,
+        driverAvail,
+        balanceAfterMinor,
+        onlineCfg,
+        nowIso,
+      );
+    }
     tx.update(topupRef, {
       status: 'CREDITED',
       ledgerEntryId: entryId,
@@ -748,6 +840,11 @@ export async function chargeCommissionInsideTx(
 
   const accountRef = db.collection(WALLET_ACCOUNTS).doc(input.uid);
   const accountSnap = await tx.get(accountRef);
+  const driverAvail = await readDriverAvailabilityInsideTx(
+    db,
+    tx,
+    input.uid,
+  );
   const nowIso = now.toISOString();
   const account = accountSnap.exists
     ? toAccount(input.uid, accountSnap.data() ?? {})
@@ -791,6 +888,13 @@ export async function chargeCommissionInsideTx(
     updatedAt: nowIso,
     version: account.version + 1,
   });
+  applyLowBalanceOfflineInsideTx(
+    tx,
+    driverAvail,
+    balanceAfterMinor,
+    config,
+    nowIso,
+  );
   return {
     entryId,
     commissionPoints,
@@ -844,6 +948,11 @@ export async function chargeListingFeeInsideTx(
 
   const accountRef = db.collection(WALLET_ACCOUNTS).doc(input.uid);
   const accountSnap = await tx.get(accountRef);
+  const driverAvail = await readDriverAvailabilityInsideTx(
+    db,
+    tx,
+    input.uid,
+  );
   const nowIso = now.toISOString();
   const account = accountSnap.exists
     ? toAccount(input.uid, accountSnap.data() ?? {})
@@ -902,6 +1011,13 @@ export async function chargeListingFeeInsideTx(
     updatedAt: nowIso,
     version: account.version + 1,
   });
+  applyLowBalanceOfflineInsideTx(
+    tx,
+    driverAvail,
+    balanceAfterMinor,
+    config,
+    nowIso,
+  );
   return { entryId, feePoints, balanceAfterMinor };
 }
 

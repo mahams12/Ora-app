@@ -91,6 +91,11 @@ function seedPartner(
     },
     ...overrides,
   });
+  db.seed('drivers', uid, {
+    driverId: uid,
+    userId: uid,
+    availabilityState: 'online',
+  });
 }
 
 function seedPricing(

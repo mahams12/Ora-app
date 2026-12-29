@@ -33,6 +33,11 @@ class DriverHomeView extends ConsumerStatefulWidget {
     required this.availabilityBusy,
     required this.availabilityLoaded,
     required this.onToggleAvailability,
+    this.availabilityRestricted = false,
+    this.restrictionReason,
+    this.walletBalanceMinor,
+    this.minOnlineBalanceMinor,
+    this.availabilityError,
     this.heroAsset = 'assets/driver_tiles/driver_hero.png',
     this.requestsTileLabel = 'Open ride requests',
     this.requestsTileAsset = 'assets/marketplace/modules/rides.webp',
@@ -57,6 +62,17 @@ class DriverHomeView extends ConsumerStatefulWidget {
   final bool availabilityLoaded;
   final VoidCallback onToggleAvailability;
 
+  /// Admin force-offline restriction + server-reported wallet numbers —
+  /// all authoritative backend fields, never client-computed.
+  final bool availabilityRestricted;
+  final String? restrictionReason;
+  final int? walletBalanceMinor;
+  final int? minOnlineBalanceMinor;
+
+  /// Last toggle/status error (e.g. insufficient balance) — rendered
+  /// persistently under the status line so the reason is never lost.
+  final String? availabilityError;
+
   /// Hero artwork + quick-tile copy — logistics partners reuse this view
   /// with their own imagery and delivery wording.
   final String heroAsset;
@@ -76,6 +92,21 @@ class DriverHomeView extends ConsumerStatefulWidget {
 
 class _DriverHomeViewState extends ConsumerState<DriverHomeView> {
   bool _warmupRequested = false;
+
+  bool _balanceBelowMinimum() =>
+      widget.walletBalanceMinor != null &&
+      widget.minOnlineBalanceMinor != null &&
+      widget.walletBalanceMinor! < widget.minOnlineBalanceMinor!;
+
+  String _balanceCaption() {
+    final min = 'Rs ${widget.minOnlineBalanceMinor! ~/ 100}';
+    final bal = widget.walletBalanceMinor == null
+        ? null
+        : 'Rs ${widget.walletBalanceMinor! ~/ 100}';
+    return bal == null
+        ? 'Minimum $min wallet balance required to go online'
+        : 'Wallet $bal — minimum $min required to go online';
+  }
 
   @override
   void initState() {
@@ -173,6 +204,38 @@ class _DriverHomeViewState extends ConsumerState<DriverHomeView> {
                                       : OraColors.textMuted,
                                 ).copyWith(fontWeight: FontWeight.w600),
                               ),
+                              if (widget.availabilityRestricted)
+                                Text(
+                                  'Restricted by Ora support'
+                                  '${widget.restrictionReason != null ? ' — ${widget.restrictionReason}' : ''}',
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: OraTypography.caption(
+                                    OraColors.danger,
+                                  ).copyWith(
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: 11,
+                                  ),
+                                )
+                              else if (widget.availabilityError != null)
+                                Text(
+                                  widget.availabilityError!,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: OraTypography.caption(
+                                    OraColors.danger,
+                                  ).copyWith(fontSize: 11),
+                                )
+                              else if (!widget.availabilityOnline &&
+                                  _balanceBelowMinimum())
+                                Text(
+                                  _balanceCaption(),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: OraTypography.caption(
+                                    OraColors.danger,
+                                  ).copyWith(fontSize: 11),
+                                ),
                             ],
                           ),
                         ),

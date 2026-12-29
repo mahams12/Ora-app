@@ -658,16 +658,42 @@ describe('partner wallet — withdrawals', () => {
     const entry = ledgerEntries(db).find((e) => e.type === 'WITHDRAWAL_DEBIT');
     expect(entry?.pointsDelta).toBe(-500);
 
-    // A second withdrawal larger than the balance cannot be approved.
+    // A withdrawal larger than the balance is refused at request time —
+    // it never becomes a pending request.
     const big = await authed(app)
       .post('/v1/wallet/topups')
       .set('Idempotency-Key', 'withdraw-key-2')
       .send({ kind: 'debit', points: 900, method: 'easypaisa' });
+    expect(big.status).toBe(409);
+    expect(big.body.error.code).toBe('INSUFFICIENT_BALANCE');
+    expect(walletBalanceMinor(db, 'v1')).toBe(50_000);
+
+    // Resolve still guards against a balance that dropped after the
+    // request was created (e.g. a second withdrawal approved first).
+    db.seed('walletTopups', 'topup-seeded', {
+      topupId: 'topup-seeded',
+      userId: 'v1',
+      kind: 'debit',
+      points: 400,
+      amountMinor: 40_000,
+      method: 'easypaisa',
+      status: 'PENDING',
+      idempotencyKey: 'seeded-1',
+      createdAt: 'x',
+    });
+    db.seed('walletAccounts', 'v1', {
+      userId: 'v1',
+      balanceMinor: 10_000,
+      currency: 'PKR',
+      createdAt: 'x',
+      updatedAt: 'x',
+      version: 2,
+    });
     const denied = await worker(app)
-      .post(`/v1/internal/wallet/topups/${big.body.topup.topupId}/resolve`)
+      .post('/v1/internal/wallet/topups/topup-seeded/resolve')
       .send({ action: 'approve', resolvedBy: 'ops-1' });
     expect(denied.status).toBe(409);
     expect(denied.body.error.code).toBe('INSUFFICIENT_BALANCE');
-    expect(walletBalanceMinor(db, 'v1')).toBe(50_000);
+    expect(walletBalanceMinor(db, 'v1')).toBe(10_000);
   });
 });

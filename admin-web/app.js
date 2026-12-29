@@ -501,6 +501,7 @@ function vDriverReview(id, d) {
         <div class="p-line">${I.cal}<span>Applied: ${d.review?.submittedAt ? timeAgo(d.review.submittedAt) : '—'}</span></div>
         <div class="p-line">${I.layers}<span>Application Version: ${esc(d.applicationVersion)}</span></div>
         <div class="p-line">${I.activity}<span>Availability: ${esc(d.availabilityState)}${d.activeRideId ? ' · active ride' : ''}</span></div>
+        ${d.availabilityRestriction?.active ? `<div class="p-line">${I.ban}<span style="color:#B33B36;font-weight:600">Restricted — cannot go online${d.availabilityRestriction.reason ? `: ${esc(d.availabilityRestriction.reason)}` : ''}</span></div>` : ''}
         ${d.activeRideId ? `<div class="p-line">${I.car}<span>Active Ride: ${esc(d.activeRideId.slice(0, 8))}…</span></div>` : ''}
         ${(d.preferredCategories || []).length ? `<div class="p-line">${I.layers}<span>Categories: ${esc(d.preferredCategories.join(', '))}</span></div>` : ''}
         ${d.womenOnly ? `<div class="p-line">${I.shield}<span>Women-only driver — serves women-only requests</span></div>` : ''}
@@ -565,7 +566,8 @@ function vDriverReview(id, d) {
   } else if (d.status === 'approved') {
     actions = `
       <div class="review-actions">
-        ${d.availabilityState === 'online' ? `<button class="btn btn-outline" data-daction="force-offline" data-did="${esc(id)}">${I.info} Force Offline</button>` : ''}
+        <button class="btn btn-outline" data-daction="force-offline" data-did="${esc(id)}">${I.info} Force Offline</button>
+        ${d.availabilityRestriction?.active ? `<button class="btn btn-outline" data-daction="unrestrict" data-did="${esc(id)}">${I.check} Remove Restriction</button>` : ''}
         <button class="btn btn-outline" data-dedit="${esc(id)}">${I.note} Edit Details</button>
         <button class="btn btn-outline-danger" data-daction="suspend" data-did="${esc(id)}">${I.ban} Suspend Driver</button>
       </div>`;
@@ -800,6 +802,7 @@ function vVendorDetail(id, d) {
         ${d.propertyType ? infoItem(I.building, 'Property Type', esc(d.propertyType)) : ''}
         ${d.about ? infoItem(I.info, d.kind === 'rental' ? 'Property Details' : 'About', esc(d.about)) : ''}
         ${infoItem(I.check, 'Public Contact Consent', d.publicContactConsent ? 'Yes' : 'No')}
+        ${d.kind === 'logistics' ? infoItem(I.activity, 'Availability', `${esc(d.availabilityState || 'offline')}${d.availabilityRestriction?.active ? ' · <span style="color:#B33B36;font-weight:600">Restricted</span>' : ''}`) : ''}
       </div>
     </div>`;
 
@@ -883,6 +886,8 @@ function vVendorDetail(id, d) {
   } else if (d.status === 'approved') {
     actions = `
       <div class="review-actions">
+        ${d.kind === 'logistics' ? `<button class="btn btn-outline" data-vaction="force-offline" data-vid="${esc(id)}">${I.info} Force Offline</button>` : ''}
+        ${d.kind === 'logistics' && d.availabilityRestriction?.active ? `<button class="btn btn-outline" data-vaction="unrestrict" data-vid="${esc(id)}">${I.check} Remove Restriction</button>` : ''}
         <button class="btn btn-outline" data-vedit="${esc(id)}">${I.note} Edit Details</button>
         <button class="btn btn-outline-danger" data-vaction="suspend" data-vid="${esc(id)}">${I.ban} Suspend Vendor</button>
       </div>`;
@@ -910,6 +915,8 @@ const VACTION_META = {
   'request-info': { title: 'Request More Info', verb: 'Send Request', cls: 'btn-primary', text: 'Tell the vendor what to fix or provide.', needsText: 'Note for the vendor (what to fix)', endpoint: 'applications' },
   reopen: { title: 'Reopen Application', verb: 'Reopen', cls: 'btn-primary', text: 'Move this application back to the pending queue.', needsText: false, endpoint: 'applications' },
   suspend: { title: 'Suspend Vendor', verb: 'Suspend', cls: 'btn-danger', text: 'The vendor is suspended immediately — requires a recent sign-in (step-up).', needsText: 'Suspension reason (required)', endpoint: 'vendors' },
+  'force-offline': { title: 'Force Partner Offline', verb: 'Force Offline', cls: 'btn-danger', text: 'Take this partner offline immediately and restrict them — they cannot go online again until an operator removes the restriction.', needsText: 'Restriction reason (shown to partner)', endpoint: 'vendors' },
+  unrestrict: { title: 'Remove Availability Restriction', verb: 'Remove Restriction', cls: 'btn-primary', text: 'Lift the force-offline restriction. The partner stays offline and must go online manually (balance rules still apply).', needsText: false, endpoint: 'vendors' },
   reactivate: { title: 'Reactivate Vendor', verb: 'Reactivate', cls: 'btn-primary', text: 'Restore the vendor to approved status.', needsText: false, endpoint: 'vendors' },
 };
 
@@ -2591,7 +2598,8 @@ const DACTION_META = {
   reopen: { title: 'Reopen Application', verb: 'Reopen', cls: 'btn-primary', text: 'Move this application back to the pending queue.', needsText: false },
   suspend: { title: 'Suspend Driver', verb: 'Suspend', cls: 'btn-danger', text: 'The driver goes offline immediately and cannot take rides.', needsText: 'Suspension reason (required)' },
   reactivate: { title: 'Reactivate Driver', verb: 'Reactivate', cls: 'btn-primary', text: 'Restore the driver to approved status. They can go online manually.', needsText: false },
-  'force-offline': { title: 'Force Driver Offline', verb: 'Force Offline', cls: 'btn-danger', text: 'Take this driver offline immediately without changing their status. Their geo presence is cleared.', needsText: false },
+  'force-offline': { title: 'Force Driver Offline', verb: 'Force Offline', cls: 'btn-danger', text: 'Take this driver offline immediately and restrict them — they cannot go online again until an operator removes the restriction.', needsText: 'Restriction reason (shown to driver)' },
+  unrestrict: { title: 'Remove Availability Restriction', verb: 'Remove Restriction', cls: 'btn-primary', text: 'Lift the force-offline restriction. The driver stays offline and must go online manually (balance rules still apply).', needsText: false },
 };
 
 function dEditModal(d, errMsg) {
@@ -2635,7 +2643,8 @@ async function submitDriverAction(id, action, expectedVersion, text) {
   if (action === 'reject') body.reason = text;
   if (action === 'request-info') body.note = text;
   if (action === 'suspend') body.reason = text;
-  if (action === 'force-offline') delete body.expectedApplicationVersion;
+  if (action === 'force-offline') body.reason = text;
+  if (action === 'force-offline' || action === 'unrestrict') delete body.expectedApplicationVersion;
   await OraApi.apiFetch(`/v1/admin/drivers/${id}/${action}`, {
     method: 'POST',
     body: JSON.stringify(body),
@@ -2680,6 +2689,8 @@ async function submitVendorAction(id, action, expectedVersion, text) {
   if (action === 'reject') body.reason = text;
   if (action === 'request-info') body.note = text;
   if (action === 'suspend') body.reason = text;
+  if (action === 'force-offline') body.reason = text;
+  if (action === 'force-offline' || action === 'unrestrict') delete body.expectedApplicationVersion;
   const base = m.endpoint === 'applications' ? 'applications' : '';
   const path = base
     ? `/v1/admin/vendors/applications/${id}/${action}`

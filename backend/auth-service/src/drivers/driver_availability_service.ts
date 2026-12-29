@@ -8,6 +8,8 @@ import {
 } from '../rides/eligibility';
 import { RideDomainError } from '../rides/types';
 import type { GeoProjectionService } from '../geo/geo_projection';
+import { loadWalletConfig } from '../wallet/wallet';
+import { WALLET_ACCOUNTS } from '../wallet/types';
 import {
   DriverDomainError,
   type AvailabilityState,
@@ -54,13 +56,38 @@ export class DriverAvailabilityService {
   }): Promise<{ httpStatus: number; body: { data: DriverAvailabilitySnapshot } }> {
     const actor = await this.loadApprovedDriver(input.caller.uid);
     const snap = await this.db.collection(DRIVERS).doc(actor.uid).get();
+    const d = snap.exists ? (snap.data() ?? {}) : {};
     const state: AvailabilityState =
-      snap.exists && snap.data()?.availabilityState === 'online'
-        ? 'online'
-        : 'offline';
+      d.availabilityState === 'online' ? 'online' : 'offline';
+    const restriction =
+      d.availabilityRestriction != null &&
+      typeof d.availabilityRestriction === 'object'
+        ? (d.availabilityRestriction as Record<string, unknown>)
+        : null;
+    const config = await loadWalletConfig(this.db);
+    const accountSnap = await this.db
+      .collection(WALLET_ACCOUNTS)
+      .doc(actor.uid)
+      .get();
+    const balanceMinor = accountSnap.exists
+      ? Number((accountSnap.data() ?? {}).balanceMinor ?? 0)
+      : 0;
     return {
       httpStatus: 200,
-      body: { data: { driverId: actor.uid, availabilityState: state } },
+      body: {
+        data: {
+          driverId: actor.uid,
+          availabilityState: state,
+          restricted: restriction?.active === true,
+          restrictionReason:
+            typeof restriction?.reason === 'string'
+              ? restriction.reason
+              : null,
+          balanceMinor,
+          minOnlineBalanceMinor: config.minOnlineBalanceMinor,
+          currency: 'PKR',
+        },
+      },
     };
   }
 
@@ -143,6 +170,15 @@ export class DriverAvailabilityService {
     return this.db.runTransaction(async (tx) => {
       const ref = this.db.collection(DRIVERS).doc(driverId);
       const snap = await tx.get(ref);
+      // Online transitions re-read the wallet account + config inside the
+      // transaction so a concurrent debit can't slip a sub-minimum account
+      // online between the check and the write.
+      const onlineCfg =
+        target === 'online' ? await loadWalletConfig(this.db, tx) : null;
+      const accountSnap =
+        target === 'online'
+          ? await tx.get(this.db.collection(WALLET_ACCOUNTS).doc(driverId))
+          : null;
       const existing = snap.exists ? (snap.data() ?? {}) : null;
       const current: AvailabilityState =
         existing && existing.availabilityState === 'online'
@@ -154,6 +190,38 @@ export class DriverAvailabilityService {
           driverId,
           availabilityState: current,
         };
+      }
+
+      if (target === 'online') {
+        const restriction =
+          existing?.availabilityRestriction != null &&
+          typeof existing.availabilityRestriction === 'object'
+            ? (existing.availabilityRestriction as Record<string, unknown>)
+            : null;
+        if (restriction?.active === true) {
+          throw new DriverDomainError(
+            'AVAILABILITY_RESTRICTED',
+            403,
+            'Your account has been restricted by the operations team ' +
+              'and cannot go online.' +
+              (typeof restriction.reason === 'string' && restriction.reason
+                ? ` Reason: ${restriction.reason}`
+                : ''),
+          );
+        }
+        const balanceMinor = accountSnap?.exists
+          ? Number((accountSnap.data() ?? {}).balanceMinor ?? 0)
+          : 0;
+        const minimum = onlineCfg?.minOnlineBalanceMinor ?? 0;
+        if (balanceMinor < minimum) {
+          const pkr = (minor: number) => `Rs ${Math.floor(minor / 100)}`;
+          throw new DriverDomainError(
+            'INSUFFICIENT_ONLINE_BALANCE',
+            402,
+            `You need a minimum wallet balance of ${pkr(minimum)} to go ` +
+              `online. Your current balance is ${pkr(balanceMinor)}.`,
+          );
+        }
       }
 
       if (existing) {
