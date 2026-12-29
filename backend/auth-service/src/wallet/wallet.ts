@@ -167,6 +167,49 @@ export function applyLowBalanceOfflineInsideTx(
 }
 
 /**
+ * Applies a newly configured `minOnlineBalanceMinor` to accounts already
+ * online — the config write alone would leave sub-minimum drivers online
+ * until their next debit. Each driver flips inside its own transaction:
+ * the state and balance are re-read there so a concurrent go-online or
+ * debit can't race the sweep. Restricted/offline docs are untouched;
+ * active jobs are never modified. Returns the count taken offline.
+ */
+export async function offlineDriversBelowMinimum(
+  db: Firestore,
+  minOnlineBalanceMinor: number,
+): Promise<number> {
+  const nowIso = new Date().toISOString();
+  const snap = await db
+    .collection(DRIVERS)
+    .where('availabilityState', '==', 'online')
+    .get();
+  let swept = 0;
+  for (const doc of snap.docs) {
+    const flipped = await db.runTransaction(async (tx) => {
+      const dSnap = await tx.get(doc.ref);
+      if (!dSnap.exists) return false;
+      const d = dSnap.data() as Record<string, unknown>;
+      if (d.availabilityState !== 'online') return false;
+      const accSnap = await tx.get(
+        db.collection(WALLET_ACCOUNTS).doc(doc.id),
+      );
+      const balanceMinor = accSnap.exists
+        ? Number((accSnap.data() ?? {}).balanceMinor ?? 0)
+        : 0;
+      if (balanceMinor >= minOnlineBalanceMinor) return false;
+      tx.update(doc.ref, {
+        availabilityState: 'offline',
+        offlineReason: 'low_balance',
+        updatedAt: nowIso,
+      });
+      return true;
+    });
+    if (flipped) swept += 1;
+  }
+  return swept;
+}
+
+/**
  * Reads the configured commission bps for `role` inside a transaction.
  * Used by ride assignment to enforce fee-policy/commission mutual
  * exclusion (SUPERSEDED_BY_COMMISSION) — a driver must never be charged by

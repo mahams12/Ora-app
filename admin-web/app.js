@@ -2023,8 +2023,29 @@ function vPricing(data) {
     </form>` : `<div class="muted" style="padding:10px 0">Wallet configuration unavailable — requires the config.read permission.</div>`}
   </div>`;
 
+  // Minimum online balance — drivers/logistics partners must hold at
+  // least this wallet balance (paisa) to go or stay online. Raising it
+  // takes currently-online accounts below the new floor offline
+  // immediately; the backend reports how many were swept.
+  const minBalRs = ((w && w.minOnlineBalanceMinor) ?? 50000) / 100;
+  const minBalanceCard = `<div class="card" style="margin-bottom:16px">
+    <div class="card-head"><div><h3>Minimum Balance to Go Online</h3>
+      <div class="small muted" style="margin-top:4px">Drivers and logistics partners need at least this wallet balance to go Online and are switched Offline automatically when they fall below it. Applies to both roles. Raising it offlines sub-minimum accounts immediately — active jobs are never interrupted.</div></div></div>
+    ${w ? `<form id="minonlinebal-form" style="display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap;padding:4px 0 8px">
+      <div>
+        <label class="small muted" for="minonlinebal">Minimum balance (Rs)</label><br>
+        <input id="minonlinebal" name="minOnlineBalanceRs" type="number" min="0" max="1000000" step="1" required
+          value="${minBalRs}" style="width:140px;padding:8px 10px;border:1px solid #eadfd2;border-radius:9px;font-size:14px">
+      </div>
+      <div class="small" style="padding-bottom:8px">
+        = <b>${fmtNum(Math.round(minBalRs * 100))}</b> paisa stored server-side
+      </div>
+      <button type="submit" class="btn btn-primary">${I.check} Update Minimum</button>
+    </form>` : `<div class="muted" style="padding:10px 0">Wallet configuration unavailable — requires the config.read permission.</div>`}
+  </div>`;
+
   shell('<h1>Pricing & Fees</h1><p>Configure fares, commissions, service fees and platform charges</p>', '', 'pricing',
-    heroPhoto('hero-pricing.png') + stats + feeCards + commissionCard +
+    heroPhoto('hero-pricing.png') + stats + feeCards + commissionCard + minBalanceCard +
     `<div class="list-detail">${table}<div class="card detail-panel"><div class="muted" style="padding:20px;text-align:center">Select a rule to edit</div></div></div>`);
 }
 
@@ -3556,6 +3577,25 @@ document.addEventListener('submit', e => {
     })
       .then(() => loadPricing())
       .catch(err => { alert(err?.message || 'Failed to update commissions.'); btn.disabled = false; });
+  }
+  if (e.target.id === 'minonlinebal-form') {
+    e.preventDefault();
+    const f = e.target;
+    const btn = f.querySelector('[type=submit]');
+    btn.disabled = true;
+    const rs = Number(new FormData(f).get('minOnlineBalanceRs'));
+    OraApi.apiFetch('/v1/admin/wallet-config', {
+      method: 'PUT',
+      body: JSON.stringify({ minOnlineBalanceMinor: Math.round(rs * 100) }),
+    })
+      .then(r => {
+        const swept = r?.data?.sweptOfflineDrivers ?? 0;
+        if (swept > 0) {
+          alert(`${swept} driver/partner account(s) below the new minimum were taken offline.`);
+        }
+        loadPricing();
+      })
+      .catch(err => { alert(err?.message || 'Failed to update the minimum online balance.'); btn.disabled = false; });
   }
   if (e.target.id === 'prule-form') {
     e.preventDefault();

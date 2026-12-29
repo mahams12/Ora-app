@@ -584,3 +584,120 @@ describe('admin force-offline + restriction', () => {
     expect(db.getDoc('drivers', 'lp-new')!.availabilityState).toBe('offline');
   });
 });
+
+describe('configurable minimum balance — threshold change applies to existing accounts', () => {
+  function putMin(
+    db: ReturnType<typeof memoryDb>,
+    minor: number,
+  ) {
+    return request(appFor(db, OP_UID))
+      .put('/v1/admin/wallet-config')
+      .set(AUTH)
+      .send({ minOnlineBalanceMinor: minor });
+  }
+
+  it('raising the threshold takes online sub-minimum drivers offline immediately', async () => {
+    const db = memoryDb();
+    seedOperator(db, ['admin.access', 'config.write']);
+    seedApprovedDriver(db, 'd1', { online: true, balanceMinor: 75_000 }); // Rs 750
+    const res = await putMin(db, 100_000); // raise to Rs 1,000
+    expect(res.status).toBe(200);
+    expect(res.body.data.minOnlineBalanceMinor).toBe(100_000);
+    expect(res.body.data.sweptOfflineDrivers).toBe(1);
+    const doc = db.getDoc('drivers', 'd1')!;
+    expect(doc.availabilityState).toBe('offline');
+    expect(doc.offlineReason).toBe('low_balance');
+    // They cannot come back online until topped up past the new floor.
+    const on = await goOnline(db, 'd1');
+    expect(on.status).toBe(402);
+    expect(on.body.error.code).toBe('INSUFFICIENT_ONLINE_BALANCE');
+    // Audit records the sweep count alongside the config change.
+    const audits = [...db.store.keys()].filter((k) =>
+      k.startsWith('adminAuditLogs/'),
+    );
+    const audit = db.store.get(audits[0]!) as Record<string, unknown>;
+    expect(audit.action).toBe('config.wallet.update');
+    expect(
+      (audit.newState as Record<string, unknown>).sweptOfflineDrivers,
+    ).toBe(1);
+  });
+
+  it('raise leaves above-minimum accounts online and untouched roles alone', async () => {
+    const db = memoryDb();
+    seedOperator(db, ['admin.access', 'config.write']);
+    seedApprovedDriver(db, 'rich', { online: true, balanceMinor: 150_000 });
+    seedApprovedDriver(db, 'poor', { online: true, balanceMinor: 60_000 });
+    seedApprovedDriver(db, 'already-off', {
+      online: false,
+      balanceMinor: 60_000,
+    });
+    seedPartner(db, 'lp1', { online: true, balanceMinor: 90_000 });
+    const res = await putMin(db, 100_000);
+    expect(res.status).toBe(200);
+    expect(res.body.data.sweptOfflineDrivers).toBe(2); // poor + lp1
+    expect(db.getDoc('drivers', 'rich')!.availabilityState).toBe('online');
+    expect(db.getDoc('drivers', 'poor')!.availabilityState).toBe('offline');
+    expect(db.getDoc('drivers', 'already-off')!.availabilityState).toBe(
+      'offline',
+    );
+    expect(db.getDoc('drivers', 'lp1')!.availabilityState).toBe('offline');
+  });
+
+  it('online driver with no wallet account is swept offline (zero balance)', async () => {
+    const db = memoryDb();
+    seedOperator(db, ['admin.access', 'config.write']);
+    seedApprovedDriver(db, 'd1', { online: true, balanceMinor: null });
+    const res = await putMin(db, 50_000);
+    expect(res.status).toBe(200);
+    expect(res.body.data.sweptOfflineDrivers).toBe(1);
+    expect(db.getDoc('drivers', 'd1')!.availabilityState).toBe('offline');
+  });
+
+  it('sweep preserves restrictions and never touches active jobs', async () => {
+    const db = memoryDb();
+    seedOperator(db, ['admin.access', 'config.write', 'drivers.suspend']);
+    seedApprovedDriver(db, 'd1', {
+      online: true,
+      balanceMinor: 60_000,
+      driverOverrides: {
+        availabilityRestriction: {
+          active: true,
+          reason: 'hold',
+          by: OP_UID,
+          at: 'x',
+        },
+      },
+    });
+    seedRide(db, 'r-active', {
+      assignedDriverId: 'd1',
+      state: 'RIDE_STARTED',
+    });
+    const res = await putMin(db, 100_000);
+    expect(res.status).toBe(200);
+    const doc = db.getDoc('drivers', 'd1')!;
+    expect(doc.availabilityState).toBe('offline');
+    expect(
+      (doc.availabilityRestriction as Record<string, unknown>).active,
+    ).toBe(true);
+    // The in-flight job is untouched.
+    const ride = db.getDoc('rides', 'r-active')!;
+    expect(ride.state).toBe('RIDE_STARTED');
+    expect(ride.assignedDriverId).toBe('d1');
+  });
+
+  it('lowering the threshold offlines nobody; next go-online uses the new floor', async () => {
+    const db = memoryDb();
+    seedOperator(db, ['admin.access', 'config.write']);
+    seedApprovedDriver(db, 'd1', { online: true, balanceMinor: 30_000 });
+    const res = await putMin(db, 20_000); // lower to Rs 200
+    expect(res.status).toBe(200);
+    expect(res.body.data.sweptOfflineDrivers).toBe(0);
+    expect(db.getDoc('drivers', 'd1')!.availabilityState).toBe('online');
+    // And the new floor governs go-online immediately.
+    const on = await goOnline(db, 'd1');
+    expect(on.status).toBe(200); // already online → idempotent no-op
+    seedApprovedDriver(db, 'd2', { online: false, balanceMinor: 30_000 });
+    const on2 = await goOnline(db, 'd2');
+    expect(on2.status).toBe(200); // Rs 300 ≥ Rs 200
+  });
+});

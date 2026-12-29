@@ -31,7 +31,10 @@ import { AdminVendorsService } from './vendors_service';
 import { writeAuditLog } from './audit';
 import { RideDomainError } from '../rides/types';
 import { WALLET_CONFIG, WALLET_CONFIG_DOC } from '../wallet/types';
-import { parseWalletConfig } from '../wallet/wallet';
+import {
+  offlineDriversBelowMinimum,
+  parseWalletConfig,
+} from '../wallet/wallet';
 import {
   adminGetListing,
   adminListListings,
@@ -1848,6 +1851,17 @@ export function createAdminRouter(
         { merge: true },
       );
       const next = parseWalletConfig((await ref.get()).data() ?? null);
+      // Threshold changes apply to accounts already online — sweep any
+      // online driver/partner whose balance is now below the minimum so a
+      // raise takes effect immediately, not only on the next debit.
+      // Per-driver transactions keep the check race-safe.
+      let sweptOfflineDrivers = 0;
+      if (patch.minOnlineBalanceMinor !== undefined) {
+        sweptOfflineDrivers = await offlineDriversBelowMinimum(
+          db,
+          next.minOnlineBalanceMinor,
+        );
+      }
       await writeAuditLog(db, req, req.admin!, {
         action: 'config.wallet.update',
         targetType: 'config',
@@ -1858,11 +1872,18 @@ export function createAdminRouter(
             before[k as keyof typeof before],
           ]),
         ),
-        newState: Object.fromEntries(
-          Object.keys(patch).map((k) => [k, next[k as keyof typeof next]]),
-        ),
+        newState: {
+          ...Object.fromEntries(
+            Object.keys(patch).map((k) => [k, next[k as keyof typeof next]]),
+          ),
+          ...(patch.minOnlineBalanceMinor !== undefined
+            ? { sweptOfflineDrivers }
+            : {}),
+        },
       });
-      res.status(200).json({ data: next });
+      res
+        .status(200)
+        .json({ data: { ...next, sweptOfflineDrivers } });
     } catch (err) {
       sendApiError(req, res, 500, 'INTERNAL', 'Failed to update wallet config.', {
         message: err instanceof Error ? err.message : String(err),
