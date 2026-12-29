@@ -460,6 +460,9 @@ export const MOVE_REQUEST_GROUPS = [
   'trailers',
   'specialized',
   'freight',
+  'freight_air',
+  'freight_rail',
+  'freight_sea',
 ] as const;
 export type MoveRequestGroup = (typeof MOVE_REQUEST_GROUPS)[number];
 

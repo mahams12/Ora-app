@@ -321,7 +321,14 @@ class RideRequestUiState {
   bool get hasConfirmedDestination => confirmedDestination != null;
 
   /// Review requires passenger-confirmed coordinates (not free text alone).
-  bool get canAdvanceToReview => hasConfirmedPickup && hasConfirmedDestination;
+  /// Freight bookings must also pick a concrete mode — the bare `freight`
+  /// group id from the hub card is not a submittable request category on
+  /// the passenger path (air / rail / sea each price + dispatch on their
+  /// own category).
+  bool get canAdvanceToReview =>
+      hasConfirmedPickup &&
+      hasConfirmedDestination &&
+      !(isMove && categoryId == 'freight');
 
   bool get hasUsablePricing {
     final estimate = pricingEstimate;
@@ -897,6 +904,12 @@ class RideRequestViewModel extends AutoDisposeNotifier<RideRequestUiState> {
     final normalized = serviceType.trim().toLowerCase();
     if (!kRideRequestServiceTypes.contains(normalized)) return;
     if (normalized == state.serviceType) return;
+    // Bike (zip) and rickshaw (trio) are intracity-only — the Intercity
+    // chip is hidden for them and a stray call must not enable it.
+    if (normalized == 'intercity' &&
+        kIntracityOnlyRideCategoryIds.contains(state.categoryId)) {
+      return;
+    }
     _invalidatePricing();
     var next = state.copyWith(
       serviceType: normalized,
@@ -962,6 +975,12 @@ class RideRequestViewModel extends AutoDisposeNotifier<RideRequestUiState> {
     final normalized = shipmentType.trim().toLowerCase();
     if (!kCargoShipmentTypes.contains(normalized)) return;
     if (normalized == state.cargo.shipmentType) return;
+    // Bikes, three-wheelers and loader rickshaws ship intracity only —
+    // the Intercity chip is hidden for them.
+    if (normalized == 'intercity' &&
+        kIntracityOnlyMoveCategoryIds.contains(state.categoryId)) {
+      return;
+    }
     state = state.copyWith(
       cargo: state.cargo.copyWith(
         shipmentType: normalized,
@@ -1891,6 +1910,21 @@ class RideRequestViewModel extends AutoDisposeNotifier<RideRequestUiState> {
     state = state.copyWith(
       categoryId: categoryId,
       moveVehicleOptionId: state.isMove ? categoryId : null,
+      // Switching to an intracity-only class drops an intercity
+      // selection — ride → city ride, move → intracity shipment.
+      serviceType: !state.isMove &&
+              state.serviceType == 'intercity' &&
+              kIntracityOnlyRideCategoryIds.contains(categoryId)
+          ? 'ride'
+          : null,
+      cargo: state.isMove &&
+              state.cargo.shipmentType == 'intercity' &&
+              kIntracityOnlyMoveCategoryIds.contains(categoryId)
+          ? state.cargo.copyWith(
+              shipmentType: 'intracity',
+              clearDestinationCity: true,
+            )
+          : null,
       clearBlock: true,
       clearError: true,
     );
@@ -1911,6 +1945,15 @@ class RideRequestViewModel extends AutoDisposeNotifier<RideRequestUiState> {
     state = state.copyWith(
       categoryId: categoryId,
       moveVehicleOptionId: optionId,
+      // Switching to an intracity-only vehicle group (bikes /
+      // three-wheeler / loader) drops an intercity shipment selection.
+      cargo: state.cargo.shipmentType == 'intercity' &&
+              kIntracityOnlyMoveCategoryIds.contains(categoryId)
+          ? state.cargo.copyWith(
+              shipmentType: 'intracity',
+              clearDestinationCity: true,
+            )
+          : null,
       clearBlock: true,
       clearError: true,
     );

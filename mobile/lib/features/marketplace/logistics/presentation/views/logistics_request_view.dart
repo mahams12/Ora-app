@@ -143,6 +143,9 @@ class _LogisticsRequestViewState extends ConsumerState<LogisticsRequestView> {
     'trailers' => Icons.inventory_2_outlined,
     'specialized' => Icons.precision_manufacturing,
     'freight' => Icons.public,
+    'freight_air' => Icons.flight_takeoff_rounded,
+    'freight_rail' => Icons.train_rounded,
+    'freight_sea' => Icons.directions_boat_rounded,
     _ => Icons.local_shipping_rounded,
   };
 
@@ -280,16 +283,21 @@ class _LogisticsRequestViewState extends ConsumerState<LogisticsRequestView> {
                       selected: state.cargo.shipmentType == 'intracity',
                       onTap: () => vm.selectShipmentType('intracity'),
                     ),
-                    OraChip(
-                      label: 'Intercity',
-                      leading: const Icon(
-                        Icons.public_outlined,
-                        size: 16,
-                        color: OraColors.textSecondary,
+                    // Bikes, three-wheelers and loader rickshaws ship
+                    // intracity only — hide Intercity for those groups.
+                    if (!kIntracityOnlyMoveCategoryIds.contains(
+                      state.categoryId,
+                    ))
+                      OraChip(
+                        label: 'Intercity',
+                        leading: const Icon(
+                          Icons.public_outlined,
+                          size: 16,
+                          color: OraColors.textSecondary,
+                        ),
+                        selected: state.cargo.shipmentType == 'intercity',
+                        onTap: () => vm.selectShipmentType('intercity'),
                       ),
-                      selected: state.cargo.shipmentType == 'intercity',
-                      onTap: () => vm.selectShipmentType('intercity'),
-                    ),
                   ],
                 ),
               ),
@@ -322,6 +330,38 @@ class _LogisticsRequestViewState extends ConsumerState<LogisticsRequestView> {
                   selected: true,
                 ),
               ),
+
+              // Freight requests must name the mode — air, rail or sea —
+              // so pricing and partner offers match the real shipment.
+              if (kFreightMoveCategoryIds.contains(state.categoryId)) ...[
+                const SizedBox(height: OraSpacing.md),
+                _SectionCard(
+                  title: 'Freight mode',
+                  subtitle: 'How is this shipment actually moving?',
+                  child: Wrap(
+                    spacing: OraSpacing.xs,
+                    runSpacing: OraSpacing.xs,
+                    children: [
+                      for (final mode in const [
+                        'freight_air',
+                        'freight_rail',
+                        'freight_sea',
+                      ])
+                        OraChip(
+                          label:
+                              moveCategoryById(mode)?.name ?? mode,
+                          leading: Icon(
+                            _vehicleGroupIcon(mode),
+                            size: 16,
+                            color: OraColors.textSecondary,
+                          ),
+                          selected: state.categoryId == mode,
+                          onTap: () => vm.selectCategory(mode),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
               const SizedBox(height: OraSpacing.md),
 
               // ── D/F/G. Cargo details + contacts + instructions ────────

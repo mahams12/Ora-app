@@ -58,6 +58,30 @@ const kRideCategoryOptions = <RideCategoryOption>[
     blurb: 'Luxury feel',
     icon: Icons.workspace_premium_rounded,
   ),
+  RideCategoryOption(
+    id: 'six_seater',
+    name: '6-Seater',
+    blurb: 'Group travel option',
+    icon: Icons.airline_seat_recline_extra_rounded,
+  ),
+  RideCategoryOption(
+    id: 'seven_seater',
+    name: '7-Seater',
+    blurb: 'Room for a larger group',
+    icon: Icons.family_restroom_rounded,
+  ),
+  RideCategoryOption(
+    id: 'van',
+    name: 'Van',
+    blurb: 'Space for a group',
+    icon: Icons.airport_shuttle_rounded,
+  ),
+  RideCategoryOption(
+    id: 'bus',
+    name: 'Bus',
+    blurb: 'Group transport option',
+    icon: Icons.directions_bus_rounded,
+  ),
 ];
 
 /// Women-Only rides — car classes only (Bike/Mini/AC/Premium/Business);
@@ -73,6 +97,30 @@ const kWomenOnlyRideCategoryIds = <String>{
 final kWomenOnlyRideCategoryOptions = kRideCategoryOptions
     .where((o) => kWomenOnlyRideCategoryIds.contains(o.id))
     .toList(growable: false);
+
+/// Ride classes that only serve intracity trips — bike (zip) and
+/// rickshaw (trio) never take intercity bookings, so the composer
+/// hides the Intercity chip for them.
+const kIntracityOnlyRideCategoryIds = <String>{'zip', 'trio'};
+
+/// Move (cargo) categories that only serve intracity shipments —
+/// two-wheelers and loader rickshaws stay inside the city; every
+/// other logistics category can run both intracity and intercity.
+const kIntracityOnlyMoveCategoryIds = <String>{
+  'bikes',
+  'three_wheeler',
+  'move_loader',
+};
+
+/// Freight-family move categories — the "Air, Rail & Sea Freight"
+/// group splits into per-mode request categories so each booking
+/// prices and dispatches on the real mode.
+const kFreightMoveCategoryIds = <String>{
+  'freight',
+  'freight_air',
+  'freight_rail',
+  'freight_sea',
+};
 
 /// Ora Move — canonical cargo request categories for `serviceType ==
 /// 'move'`. These mirror the Logistics hub grid (catalogue_v1.json
@@ -128,6 +176,24 @@ const kMoveCategoryOptions = <RideCategoryOption>[
     name: 'Air, Rail & Sea Freight',
     blurb: 'National and international freight',
     icon: Icons.flight_takeoff_rounded,
+  ),
+  RideCategoryOption(
+    id: 'freight_air',
+    name: 'Air Freight',
+    blurb: 'Airport-to-airport cargo',
+    icon: Icons.flight_takeoff_rounded,
+  ),
+  RideCategoryOption(
+    id: 'freight_rail',
+    name: 'Rail Freight',
+    blurb: 'Cargo train consignments',
+    icon: Icons.train_rounded,
+  ),
+  RideCategoryOption(
+    id: 'freight_sea',
+    name: 'Sea Freight',
+    blurb: 'Port-to-port shipments',
+    icon: Icons.directions_boat_rounded,
   ),
 ];
 
@@ -186,6 +252,9 @@ const kMoveCategoryByVehicleGroup = <String, String>{
   'trailers': 'trailers',
   'specialized': 'specialized',
   'freight': 'freight',
+  'freight_air': 'freight_air',
+  'freight_rail': 'freight_rail',
+  'freight_sea': 'freight_sea',
   'move_loader': 'move_loader',
   'move_pickup': 'move_pickup',
   'move_van': 'move_van',

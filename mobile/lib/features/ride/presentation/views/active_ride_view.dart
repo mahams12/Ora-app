@@ -13,6 +13,7 @@ import '../../../../app/theme/ora_typography.dart';
 import '../../../../app/theme/widgets/widgets.dart';
 import '../../../../core/utils/responsive.dart';
 import '../../domain/entities/ride.dart';
+import '../../domain/models/ride_category_option.dart';
 import '../active_ride/active_ride_display.dart';
 import '../history/ride_history_display.dart';
 import '../offers/offer_display.dart';
@@ -312,7 +313,7 @@ class _ActiveBody extends ConsumerWidget {
                   ),
                   Text(
                     '${historyServiceTypeLabel(ride.serviceType)} · '
-                    'Category ${ride.category}',
+                    'Category ${anyCategoryById(ride.category)?.name ?? ride.category}',
                     style: OraTypography.caption(OraColors.textMuted),
                   ),
                   if (fare != null) ...[

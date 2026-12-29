@@ -382,6 +382,10 @@ const DRIVER_CATEGORIES = [
   ['breeze', 'AC'],
   ['premium', 'Premium'],
   ['executive', 'Business class'],
+  ['six_seater', '6-Seater'],
+  ['seven_seater', '7-Seater'],
+  ['van', 'Van'],
+  ['bus', 'Bus'],
 ];
 const LOGISTICS_CATEGORIES = [
   ['bikes', 'Bikes & Two-Wheelers'],
@@ -1839,6 +1843,10 @@ function vPricing(data) {
     { cat: 'breeze', name: 'AC', blurb: 'Comfortable rides', img: 'ac' },
     { cat: 'premium', name: 'Premium', blurb: 'A refined ride experience', img: 'premium' },
     { cat: 'executive', name: 'Business class', blurb: 'Extra room for the ride', img: 'business_class' },
+    { cat: 'six_seater', name: '6-Seater', blurb: 'Group travel option', img: 'six_seater' },
+    { cat: 'seven_seater', name: '7-Seater', blurb: 'Room for a larger group', img: 'seven_seater' },
+    { cat: 'van', name: 'Van', blurb: 'Space for a group', img: 'van' },
+    { cat: 'bus', name: 'Bus', blurb: 'Group transport option', img: 'bus' },
     { cat: 'courier', name: 'Courier', blurb: 'Send a parcel across the city — covers parcels & Buy / Deliver', img: 'courier' },
   ];
   const LOGISTICS_TILES = [
@@ -1850,6 +1858,9 @@ function vPricing(data) {
     { cat: 'trailers', name: 'Trailers & Container Transport', blurb: 'Containers, port and industrial cargo', img: 'trailers' },
     { cat: 'specialized', name: 'Specialized Vehicles & Machinery', blurb: 'Construction, towing and special cargo', img: 'specialized' },
     { cat: 'freight', name: 'Air, Rail & Sea Freight', blurb: 'National and international freight', img: 'freight' },
+    { cat: 'freight_air', name: 'Air Freight', blurb: 'Airport-to-airport cargo', img: 'freight' },
+    { cat: 'freight_rail', name: 'Rail Freight', blurb: 'Cargo train consignments', img: 'freight' },
+    { cat: 'freight_sea', name: 'Sea Freight', blurb: 'Port-to-port shipments', img: 'freight' },
   ];
   const PRICE_GROUPS = [
     { label: 'Rides', cats: RIDE_TILES.map(t => [t.cat, t.name, t.blurb]) },

@@ -534,6 +534,7 @@ class _ComposePane extends StatelessWidget {
                   selected: state.serviceType,
                   onSelect: onSelectServiceType,
                   isWomenOnly: state.isWomenOnly,
+                  categoryId: state.categoryId,
                 ),
               ] else ...[
                 // Ora Move — shipment scope (intracity/intercity) leads the
@@ -541,6 +542,7 @@ class _ComposePane extends StatelessWidget {
                 _ShipmentTypeSelector(
                   selected: state.cargo.shipmentType,
                   onSelect: vm.selectShipmentType,
+                  categoryId: state.categoryId,
                 ),
               ],
               const SizedBox(height: OraSpacing.md),
@@ -931,6 +933,7 @@ class _ReviewPane extends StatelessWidget {
                   selected: state.serviceType,
                   onSelect: onSelectServiceType,
                   isWomenOnly: state.isWomenOnly,
+                  categoryId: state.categoryId,
                 ),
                 const SizedBox(height: OraSpacing.sm),
               ],
@@ -1096,6 +1099,7 @@ class _ServiceTypeSelector extends StatelessWidget {
     required this.selected,
     required this.onSelect,
     this.isWomenOnly = false,
+    this.categoryId,
   });
 
   final String selected;
@@ -1106,6 +1110,10 @@ class _ServiceTypeSelector extends StatelessWidget {
   /// Women-Only is intracity-only: the other service chips are hidden
   /// entirely; leaving women-only happens via navigation, not the chips.
   final bool isWomenOnly;
+
+  /// Currently selected ride class — bike (zip) and rickshaw (trio) are
+  /// intracity-only, so the Intercity chip is hidden for them.
+  final String? categoryId;
 
   @override
   Widget build(BuildContext context) {
@@ -1124,6 +1132,27 @@ class _ServiceTypeSelector extends StatelessWidget {
         ],
       );
     }
+    // Courier and Buy & Deliver are their own modules — their chip shows
+    // only while that mode is active (leaving happens via navigation,
+    // same as women-only), never on ordinary ride bookings.
+    if (selected == 'courier' || selected == 'buy_deliver') {
+      return Wrap(
+        children: [
+          OraChip(
+            label: rideRequestServiceTypeLabel(selected),
+            selected: true,
+            leading: Icon(
+              selected == 'courier'
+                  ? Icons.inventory_2_outlined
+                  : Icons.shopping_bag_outlined,
+              size: 16,
+              color: OraColors.textSecondary,
+            ),
+          ),
+        ],
+      );
+    }
+    final intracityOnly = kIntracityOnlyRideCategoryIds.contains(categoryId);
     return Wrap(
       spacing: OraSpacing.xs,
       runSpacing: OraSpacing.xs,
@@ -1133,36 +1162,17 @@ class _ServiceTypeSelector extends StatelessWidget {
           selected: selected == 'ride',
           onTap: () => onSelect('ride'),
         ),
-        OraChip(
-          label: rideRequestServiceTypeLabel('intercity'),
-          selected: selected == 'intercity',
-          onTap: () => onSelect('intercity'),
-          leading: const Icon(
-            Icons.route_rounded,
-            size: 16,
-            color: OraColors.textSecondary,
+        if (!intracityOnly)
+          OraChip(
+            label: rideRequestServiceTypeLabel('intercity'),
+            selected: selected == 'intercity',
+            onTap: () => onSelect('intercity'),
+            leading: const Icon(
+              Icons.route_rounded,
+              size: 16,
+              color: OraColors.textSecondary,
+            ),
           ),
-        ),
-        OraChip(
-          label: rideRequestServiceTypeLabel('courier'),
-          selected: selected == 'courier',
-          onTap: () => onSelect('courier'),
-          leading: const Icon(
-            Icons.inventory_2_outlined,
-            size: 16,
-            color: OraColors.textSecondary,
-          ),
-        ),
-        OraChip(
-          label: rideRequestServiceTypeLabel('buy_deliver'),
-          selected: selected == 'buy_deliver',
-          onTap: () => onSelect('buy_deliver'),
-          leading: const Icon(
-            Icons.shopping_bag_outlined,
-            size: 16,
-            color: OraColors.textSecondary,
-          ),
-        ),
       ],
     );
   }
@@ -2160,10 +2170,15 @@ class _ShipmentTypeSelector extends StatelessWidget {
   const _ShipmentTypeSelector({
     required this.selected,
     required this.onSelect,
+    this.categoryId,
   });
 
   final String selected;
   final ValueChanged<String> onSelect;
+
+  /// Selected cargo vehicle group — bikes and three-wheelers run
+  /// intracity only, so the Intercity chip is hidden for them.
+  final String? categoryId;
 
   @override
   Widget build(BuildContext context) {
@@ -2196,16 +2211,17 @@ class _ShipmentTypeSelector extends StatelessWidget {
                 selected: selected == 'intracity',
                 onTap: () => onSelect('intracity'),
               ),
-              OraChip(
-                label: 'Intercity',
-                leading: const Icon(
-                  Icons.route_rounded,
-                  size: 16,
-                  color: OraColors.textSecondary,
+              if (!kIntracityOnlyMoveCategoryIds.contains(categoryId))
+                OraChip(
+                  label: 'Intercity',
+                  leading: const Icon(
+                    Icons.route_rounded,
+                    size: 16,
+                    color: OraColors.textSecondary,
+                  ),
+                  selected: selected == 'intercity',
+                  onTap: () => onSelect('intercity'),
                 ),
-                selected: selected == 'intercity',
-                onTap: () => onSelect('intercity'),
-              ),
             ],
           ),
         ],

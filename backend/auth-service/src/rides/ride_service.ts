@@ -24,6 +24,7 @@ import {
   driverRideClass,
   driverIsWomenOnly,
   rideCategoryServedByDriver,
+  maxPassengersForCategory,
   assertPartnerCapacityInsideTx,
   writePartnerJobLockTx,
 } from './vehicle_matching';
@@ -2005,15 +2006,16 @@ export class RideService {
     }
     const passengerCount =
       body.passengerCount == null ? 1 : Number(body.passengerCount);
+    const maxPassengers = maxPassengersForCategory(category);
     if (
       !Number.isInteger(passengerCount) ||
       passengerCount < 1 ||
-      passengerCount > 6
+      passengerCount > maxPassengers
     ) {
       throw new RideDomainError(
         'VALIDATION_ERROR',
         400,
-        'passengerCount must be an integer from 1 to 6.',
+        `passengerCount must be an integer from 1 to ${maxPassengers}.`,
       );
     }
     const pricingSnapshotId =

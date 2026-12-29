@@ -784,7 +784,8 @@ class _OfferGivenCard extends StatelessWidget {
           if (ride != null) ...[
             const SizedBox(height: OraSpacing.xxs),
             Text(
-              '${historyServiceTypeLabel(ride.serviceType)} · ${ride.category}',
+              '${historyServiceTypeLabel(ride.serviceType)} · '
+              '${anyCategoryById(ride.category)?.name ?? ride.category}',
               style: OraTypography.caption(OraColors.textMuted),
             ),
           ],

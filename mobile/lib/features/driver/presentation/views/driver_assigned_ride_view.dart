@@ -14,6 +14,7 @@ import '../../../../app/theme/ora_typography.dart';
 import '../../../../app/theme/widgets/widgets.dart';
 import '../../../../core/utils/responsive.dart';
 import '../../../ride/domain/entities/ride.dart';
+import '../../../ride/domain/models/ride_category_option.dart';
 import '../../../ride/presentation/history/ride_history_display.dart';
 import '../../../ride/presentation/widgets/ride_card/ride_card.dart';
 import '../../../ride/presentation/widgets/ride_card/ride_card_assets.dart';
@@ -2074,7 +2075,7 @@ class _ServiceFareCard extends StatelessWidget {
           Expanded(
             child: Text(
               '${historyServiceTypeLabel(ride.serviceType)} · '
-              '${ride.category}',
+              '${anyCategoryById(ride.category)?.name ?? ride.category}',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: OraTypography.bodyEmphasis(

@@ -13,6 +13,10 @@ export const DRIVER_VEHICLE_CATEGORIES = [
   'breeze',
   'premium',
   'executive',
+  'six_seater',
+  'seven_seater',
+  'van',
+  'bus',
 ] as const;
 
 export type DriverVehicleCategory =

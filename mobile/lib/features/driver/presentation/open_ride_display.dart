@@ -2,6 +2,7 @@
 library;
 
 import '../../ride/domain/entities/ride.dart';
+import '../../ride/domain/models/ride_category_option.dart';
 import '../../ride/presentation/history/ride_history_display.dart';
 import '../../ride/presentation/offers/offer_display.dart';
 
@@ -30,10 +31,11 @@ String openRideStateLabel(String state) {
 }
 
 String openRideServiceLine(OpenRide ride) {
+  final categoryLabel = anyCategoryById(ride.category)?.name ?? ride.category;
   return [
     historyServiceTypeLabel(ride.serviceType),
     '·',
-    ride.category,
+    categoryLabel,
   ].join(' ');
 }
 

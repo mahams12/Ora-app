@@ -42,6 +42,10 @@ export const DRIVER_RIDE_CLASSES = [
   'breeze',
   'premium',
   'executive',
+  'six_seater',
+  'seven_seater',
+  'van',
+  'bus',
 ] as const;
 export type DriverRideClass = (typeof DRIVER_RIDE_CLASSES)[number];
 
@@ -53,6 +57,10 @@ export type DriverRideClass = (typeof DRIVER_RIDE_CLASSES)[number];
  * - AC (breeze)           → AC + Premium
  * - Premium               → Premium + AC
  * - Business (executive)  → Business Class only
+ * - 6-Seater / 7-Seater / Van → pooled group-coverage: any of the three
+ *   classes may serve a request for any of the three categories (the
+ *   sizes overlap enough that passengers accept cross-class offers)
+ * - Bus                   → Bus requests only
  */
 const RIDE_CLASS_ALLOWED_CATEGORIES: Record<
   DriverRideClass,
@@ -64,6 +72,10 @@ const RIDE_CLASS_ALLOWED_CATEGORIES: Record<
   breeze: ['breeze', 'premium'],
   premium: ['premium', 'breeze'],
   executive: ['executive'],
+  six_seater: ['six_seater', 'seven_seater', 'van'],
+  seven_seater: ['six_seater', 'seven_seater', 'van'],
+  van: ['six_seater', 'seven_seater', 'van'],
+  bus: ['bus'],
 };
 
 function isDriverRideClass(value: unknown): value is DriverRideClass {
@@ -109,6 +121,23 @@ export function rideCategoryServedByDriver(
   return RIDE_CLASS_ALLOWED_CATEGORIES[driverClass].includes(requestCategory);
 }
 
+/**
+ * Passenger-count ceiling per request category — larger vehicles legitimately
+ * carry more than the legacy 6-seat cap. Unknown categories keep the legacy
+ * default so existing classes never loosen silently.
+ */
+const MAX_PASSENGERS_BY_CATEGORY: Record<string, number> = {
+  six_seater: 6,
+  seven_seater: 7,
+  van: 15,
+  bus: 40,
+};
+const DEFAULT_MAX_PASSENGERS = 6;
+
+export function maxPassengersForCategory(category: string): number {
+  return MAX_PASSENGERS_BY_CATEGORY[category] ?? DEFAULT_MAX_PASSENGERS;
+}
+
 // ---------------------------------------------------------------------------
 // Logistics — partner vehicle class → move request category matrix
 // ---------------------------------------------------------------------------
@@ -148,7 +177,9 @@ export type CargoPartnerClass = (typeof CARGO_PARTNER_CLASSES)[number];
  * - Trailers & Containers      → trailers + trucks + vans + pickups,
  *                                subject to capacity + the 4-job cap
  * - Specialized Vehicles       → specialized only
- * - Air/Rail & Sea Freight     → freight only
+ * - Air/Rail & Sea Freight     → freight + the per-mode request
+ *                                categories (freight_air / freight_rail /
+ *                                freight_sea)
  */
 const PARTNER_ALLOWED_MOVE_GROUPS: Record<
   CargoPartnerClass,
@@ -161,7 +192,7 @@ const PARTNER_ALLOWED_MOVE_GROUPS: Record<
   trucks: ['trucks', 'vans', 'pickups'],
   trailers: ['trailers', 'trucks', 'vans', 'pickups'],
   specialized: ['specialized'],
-  freight: ['freight'],
+  freight: ['freight', 'freight_air', 'freight_rail', 'freight_sea'],
 };
 
 /**

@@ -637,6 +637,12 @@ class RideCardAdapters {
         return ('Specialized Vehicles & Machinery', RideCardCategoryTone.none);
       case 'freight':
         return ('Air, Rail & Sea Freight', RideCardCategoryTone.none);
+      case 'freight_air':
+        return ('Air Freight', RideCardCategoryTone.none);
+      case 'freight_rail':
+        return ('Rail Freight', RideCardCategoryTone.none);
+      case 'freight_sea':
+        return ('Sea Freight', RideCardCategoryTone.none);
       default:
         final t = raw.trim();
         if (t.isEmpty) return (null, RideCardCategoryTone.none);

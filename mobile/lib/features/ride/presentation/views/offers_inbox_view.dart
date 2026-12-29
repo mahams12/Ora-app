@@ -11,6 +11,7 @@ import '../../../../app/theme/ora_typography.dart';
 import '../../../../app/theme/widgets/widgets.dart';
 import '../../../../core/utils/responsive.dart';
 import '../../domain/entities/ride.dart';
+import '../../domain/models/ride_category_option.dart';
 import '../offers/offer_display.dart';
 import '../view_models/offers_inbox_view_model.dart';
 import '../widgets/offer_card.dart';
@@ -375,7 +376,7 @@ class _RideContextHeader extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
             ),
             Text(
-              'Category ${current.category}',
+              'Category ${anyCategoryById(current.category)?.name ?? current.category}',
               style: OraTypography.caption(OraColors.textMuted),
             ),
           ],

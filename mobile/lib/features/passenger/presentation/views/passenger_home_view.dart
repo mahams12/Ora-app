@@ -116,9 +116,9 @@ class _MoreOnOraStrip extends StatelessWidget {
 
   // Taller, near-square tiles: the art anchors high on the right so its
   // float can never reach the bottom title/subtitle.
-  static const double _tileImageW = 0.5;
-  static const double _tileImageH = 0.58;
-  static const Alignment _tileImageAlign = Alignment(1, -0.4);
+  static const double _tileImageW = 0.62;
+  static const double _tileImageH = 0.68;
+  static const Alignment _tileImageAlign = Alignment(0.95, -0.35);
 
   @override
   Widget build(BuildContext context) {

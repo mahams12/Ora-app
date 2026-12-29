@@ -143,6 +143,10 @@ const RIDE_CATEGORIES = [
   'breeze',
   'premium',
   'executive',
+  'six_seater',
+  'seven_seater',
+  'van',
+  'bus',
 ] as const;
 
 // Granular catalogue group ids + the four legacy move_* classes — every
@@ -156,6 +160,9 @@ const MOVE_CATEGORIES = [
   'trailers',
   'specialized',
   'freight',
+  'freight_air',
+  'freight_rail',
+  'freight_sea',
   'move_loader',
   'move_pickup',
   'move_van',
@@ -279,7 +286,9 @@ async function selectOffer(
 describe('rides vehicle matrix (pure)', () => {
   // Approved matrix:
   // zip→zip, trio→trio, easy→{easy,breeze}, breeze→{breeze,premium},
-  // premium→{premium,breeze}, executive→executive
+  // premium→{premium,breeze}, executive→executive,
+  // six_seater/seven_seater/van→{six_seater,seven_seater,van} (pooled),
+  // bus→bus
   const EXPECTED: Record<string, readonly string[]> = {
     zip: ['zip'],
     trio: ['trio'],
@@ -287,6 +296,10 @@ describe('rides vehicle matrix (pure)', () => {
     breeze: ['breeze', 'premium'],
     premium: ['premium', 'breeze'],
     executive: ['executive'],
+    six_seater: ['six_seater', 'seven_seater', 'van'],
+    seven_seater: ['six_seater', 'seven_seater', 'van'],
+    van: ['six_seater', 'seven_seater', 'van'],
+    bus: ['bus'],
   };
 
   it('covers every driver class × every request category', () => {
@@ -352,7 +365,7 @@ describe('logistics vehicle matrix (pure)', () => {
       'move_truck',
     ],
     specialized: ['specialized', 'move_truck'],
-    freight: ['freight'],
+    freight: ['freight', 'freight_air', 'freight_rail', 'freight_sea'],
   };
 
   it('covers every partner class × every move category', () => {

@@ -10,11 +10,9 @@ import '../../../../../app/theme/ora_radius.dart';
 import '../../../../../app/theme/ora_spacing.dart';
 import '../../../../../app/theme/ora_typography.dart';
 import '../../../../../app/theme/widgets/ora_section_header.dart';
-import '../../../../../core/constants/app_constants.dart';
 import '../../../../../core/utils/responsive.dart';
 import '../../../../super_app/domain/ride_type_catalogue.dart';
 import '../../../../super_app/presentation/widgets/ora_module_bottom_bar.dart';
-import '../../../../super_app/presentation/widgets/ride_service_tiles.dart';
 import '../../../../super_app/presentation/widgets/ride_type_photo_card.dart';
 import '../../../../super_app/recent/recent_activity.dart';
 import '../../../catalogue/catalogue_provider.dart';
@@ -85,40 +83,6 @@ class LogisticsHomeView extends ConsumerWidget {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       const _LogisticsHero(),
-                      const SizedBox(height: OraSpacing.lg),
-                      Column(
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: RideServiceTile(
-                                  title: 'Move cargo',
-                                  subtitle: 'Trucks, vans & freight',
-                                  imageAsset:
-                                      AppConstants.serviceMoveAsset,
-                                  icon: Icons.local_shipping_rounded,
-                                  badgeColor: OraColors.primary,
-                                  onTap: () => _openComposer(
-                                    context,
-                                    ref,
-                                    service: 'move',
-                                    recentId: 'move',
-                                    title: 'Move cargo',
-                                    subtitle: 'Book a delivery',
-                                    imageAsset:
-                                        AppConstants.serviceMoveAsset,
-                                  ),
-                                ),
-                              ),
-                              // Parcel delivery is owned by the Courier
-                              // service under Rides, and Buy & Deliver sits
-                              // next to it there — Logistics keeps only the
-                              // cargo/move flow.
-                              const Spacer(),
-                            ],
-                          ),
-                        ],
-                      ),
                       const SizedBox(height: OraSpacing.lg),
                       const OraSectionHeader(title: 'Choose a vehicle'),
                     ],

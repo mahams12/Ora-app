@@ -8,6 +8,7 @@ import '../../../../../app/theme/widgets/widgets.dart';
 import '../../../../../core/media/adaptive_image.dart';
 import '../../../domain/entities/ride.dart';
 import '../../../domain/models/cargo_draft.dart';
+import '../../../domain/models/ride_category_option.dart';
 import '../../view_models/offers_inbox_view_model.dart';
 import '../offer_display.dart';
 import 'logistics_offer_details_view.dart';
@@ -270,11 +271,12 @@ class _LogisticsRequestSummaryCard extends StatelessWidget {
 
   String get _vehicleClassLabel {
     final category = ride?.category ?? '';
-    if (!category.startsWith('move_')) {
-      return category.isEmpty ? '—' : category;
-    }
-    final cleaned = category.replaceFirst('move_', '').replaceAll('_', ' ');
-    if (cleaned.isEmpty) return '—';
+    final named = moveCategoryById(category)?.name ??
+        anyCategoryById(category)?.name;
+    if (named != null) return named;
+    if (category.isEmpty) return '—';
+    final cleaned =
+        category.replaceFirst('move_', '').replaceAll('_', ' ');
     return cleaned[0].toUpperCase() + cleaned.substring(1);
   }
 
